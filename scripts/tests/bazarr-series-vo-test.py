@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Essai hors ligne (qualite-lot-20261225) : bazarr-series-vo.py (choix et ordre des épisodes en VO sans sous-titre français, relances,
-épisodes à sous-titre recalé écartés, file prioritaire respectée, rythme 30 par jour, minuterie hors 17:00-23:00 et hors nuit).
+épisodes à sous-titre recalé écartés, file prioritaire respectée, rythme 30 par jour, minuterie hors 17:00-23:00 et hors nuit ;
+audits-20261227 : liste des introuvables après ESSAIS_MAX recherches et rendement par passage, faux Sonarr/Bazarr en mémoire).
 Aucun réseau : fonctions pures seulement, faux épisodes Sonarr / Bazarr, dossier d'état temporaire."""
 import importlib.util, json, os, re, sys, tempfile
-PILE = "/srv/media-stack"
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 os.environ["BAZARR_SERIES_VO_ETAT"] = tempfile.mkdtemp(prefix="bazarr-series-vo-")
 sys.path.insert(0, PILE + "/scripts")
 sp = importlib.util.spec_from_file_location("bsv", PILE + "/scripts/bazarr-series-vo.py"); B = importlib.util.module_from_spec(sp); sp.loader.exec_module(B)
@@ -66,5 +67,37 @@ svc = open(PILE + "/scripts/media-bazarr-series-vo.service", encoding="utf-8").r
 verifier("service : --appliquer sans autre nombre (PAR_PASSAGE)", "bazarr-series-vo.py --appliquer\n" in svc, svc)
 B.sauver({"episodes": {"1": {"res": "trouve"}}, "passages": []})
 verifier("état : écrit puis relu", B.charger()["episodes"]["1"]["res"] == "trouve")
+# audits-20261227 : épisodes sans sous-titre après ESSAIS_MAX recherches -> liste « introuvables » ; rendement par passage
+import io, contextlib
+SER2 = [serie(1)]
+EPS2 = {1: [(ep(10, 1, 1), fic("/data/trident/series/A/a1.mkv")), (ep(11, 1, 2), fic("/data/trident/series/A/a2.mkv")),
+            (ep(13, 1, 4), fic("/data/trident/series/A/a4.mkv"))]}
+BZ2 = {10: {"subtitles": []}, 11: {"subtitles": []}, 13: {"subtitles": [FR_EXT]}}
+appels = []
+def faux_http(base, k, chemin, entete, methode="GET", delai=300):
+    appels.append((methode, chemin))
+    if methode == "PATCH": return None
+    if chemin.startswith("/api/episodes?episodeid"): return {"data": [{"subtitles": []}]}
+    raise AssertionError(chemin)
+B.BFV.http, B.PAUSE, B.ATTENTE = faux_http, 0, -1
+B.collecter = lambda: (SER2, EPS2, BZ2, {}, "cle-essai")
+B.charger_recales, B.charger_prio = (lambda: set()), (lambda: {})
+B.BFV.lc.ntfy = lambda *a, **k: True
+B.sauver({"episodes": {"10": {"t": 1, "essais": 2, "res": "rien", "serie": "S1", "code": "S01E01"},
+                       "11": {"t": 1, "essais": 3, "res": "rien", "serie": "S1", "code": "S01E02"},
+                       "13": {"t": 1, "essais": 3, "res": "rien", "serie": "S1", "code": "S01E04"}}, "passages": []})
+code = B.main(["--appliquer"])
+li = json.load(open(B.INTROUVABLES, encoding="utf-8"))
+verifier("passage : 3e échec -> introuvable avec son chemin ; ancien gardé (chemin repris de Sonarr) ; résolu depuis (S01E04) retiré",
+         code == 0 and sorted((x["cle"], x["chemin"]) for x in li["elements"]) == [("10", "/data/trident/series/A/a1.mkv"), ("11", "/data/trident/series/A/a2.mkv")], li)
+der = B.charger()["passages"][-1]
+verifier("rendement du passage et nombre d'introuvables dans l'état", der.get("rendement") == 0.0 and der.get("introuvables") == 2 and der["cherches"] == 1, der)
+verifier("une seule recherche Bazarr (PATCH), rien d'autre en écriture", [m for m, _ in appels if m != "GET"] == ["PATCH"], appels)
+sortie = io.StringIO()
+with contextlib.redirect_stdout(sortie):
+    B.bilan()
+verifier("--etat : introuvables présentés dans le bilan de --etat (pas le Bilan du matin)",   # audits-20261227 (remarques) : intitulé précisé
+         "sous-titres introuvables après 3 recherches : 2" in sortie.getvalue() and "S1 S01E02" in sortie.getvalue(),
+         sortie.getvalue())
 print("bazarr-series-vo : %d ok, %d KO" % (ok, ko))
 sys.exit(1 if ko else 0)

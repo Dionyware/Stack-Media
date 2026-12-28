@@ -229,8 +229,11 @@ def audio_txt(nom):
 
 
 def rang_audio(a):
-    """Même échelle que qualite_lib.rang_audio : TrueHD Atmos 6 > DTS:X 5 > TrueHD 4 > DTS-HD MA 3 > DD+ Atmos 2 > reste 1."""
-    return {"TrueHD Atmos": 6, "DTS:X": 5, "TrueHD": 4, "DTS-HD MA": 3, "DD+ Atmos": 2}.get(a, 1 if a else 0)
+    """Même échelle que qualite_lib.rang_audio : TrueHD Atmos 6 > DTS:X 5 > TrueHD 4 > DTS-HD MA = PCM = FLAC 3 > DD+ Atmos 2 > reste 1.
+    vague1-20261226 : PCM et FLAC sans perte = 3 comme à la station (avant : 1) ; parité vérifiée par scripts/tests/versions/parite-echelle-test.py.
+    « DTS-HD » sans MA reste 1 : audio_txt y range aussi le DTS-HD HRA (avec perte), qu'on ne sait pas distinguer ici. DTS:X reste 5
+    (le secours « barre sans DTS » de la station, endormi, n'est pas lisible depuis le conteneur)."""
+    return {"TrueHD Atmos": 6, "DTS:X": 5, "TrueHD": 4, "DTS-HD MA": 3, "PCM": 3, "FLAC": 3, "DD+ Atmos": 2}.get(a, 1 if a else 0)
 
 
 def langues_nom(nom):
@@ -272,27 +275,50 @@ def debit_mbits(taille, duree_min):
     return round(t * 8 / (d * 60) / 1e6, 1)
 
 
-def tier(a):
-    """Rang d'image (échelle de qualite_lib.tier_fichier : 100 = remux 4K DV FEL … 5 = SD)."""
-    res, src, dvp = a["res"], a["source"], a.get("dv_eff") or "aucun"
-    hdr = a.get("hdr10") or a.get("hlg")
-    if res >= 2160:
-        if src == "remux":
-            return {"7-FEL": 100.0, "7-MEL": 90.0, "7-?": 88.0, "8": 80.0, "5": 62.0}.get(dvp, 70.0 if hdr else 65.0)
-        if src in ("web", "webrip"):
-            if dvp == "5":
-                return 58.0
-            if dvp != "aucun":
-                return 60.0
-            return 48.0 if hdr else 42.0
-        if dvp != "aucun":
-            return 52.0
-        return 50.0 if hdr else 45.0
-    if res >= 1080:
-        return 40.0 if src == "remux" else (30.0 if src in ("bluray", "light") else 25.0)
-    if res >= 720:
+# vague1-20261226 : COPIE EXACTE de scripts/qualite/qualite_lib.tier_fichier (le conteneur media-demandes ne voit que config/demandes/app,
+# il ne peut pas l'importer). L'ancienne table d'ici avait dérivé (remux P5 62 contre 72, P7 sans précision 88 contre 92, encode Blu-ray DV
+# 52 contre 61...). Toute modification de l'une se reporte dans l'autre : scripts/tests/versions/parite-echelle-test.py compare les deux.
+def tier_fichier(hauteur, qualite, dv, hdr):
+    q = (qualite or '').lower()
+    remux, web, blu = 'remux' in q, ('web' in q), q.startswith('bluray')
+    dvp = dv if dv else 'aucun'
+    if hauteur >= 2000 or '2160' in q:
+        if remux:
+            if dvp == '7-FEL': return 100.0
+            if dvp == '7-?': return 92.0
+            if dvp == '7-MEL': return 90.0
+            if dvp == '8': return 80.0
+            if dvp.startswith('autre') or dvp == '?': return 78.0
+            if dvp == '5': return 72.0
+            return 70.0 if hdr in ('HDR10', 'HLG') else 65.0
+        src = 1.0 if blu else (0.5 if 'webrip' not in q else 0.0)
+        if dvp == '5': return 56.0 + src
+        if dvp not in ('aucun',): return 60.0 + src
+        return (48.0 if hdr in ('HDR10', 'HLG') else 42.0) + src
+    if hauteur >= 1000 or '1080' in q:
+        return 40.0 if remux else (30.0 if blu else 25.0)
+    if hauteur >= 700 or '720' in q:
         return 15.0
-    return 5.0 if res else 0.0
+    return 5.0 if (hauteur or q not in ('', 'unknown')) else 0.0
+
+
+NOM_QUALITE = {"remux": "Remux", "bluray": "Bluray", "light": "Bluray", "web": "WEBDL", "webrip": "WEBRip", "hdtv": "HDTV", "dvd": "DVD"}
+
+
+def qualite_radarr(a):
+    """Nom de qualité à la Radarr (Remux-2160p, Bluray-1080p, WEBDL-2160p, WEBRip-720p, HDTV-1080p, DVD) déduit de l'analyse ; '' si source inconnue."""
+    src, res = NOM_QUALITE.get(a.get("source") or ""), a.get("res") or 0
+    if not src:
+        return ""
+    return src if src == "DVD" or not res else "%s-%dp" % (src, res)
+
+
+def tier(a):
+    """Rang d'image : échelle de qualite_lib.tier_fichier (100 = remux 4K DV FEL … 5 = SD). Une version allégée (« light ») est rangée un
+    demi-palier sous l'encode Blu-ray, comme un fichier allégé possédé à la station (qualite_lib.etat_film, erreurs-optimisation-20261225 F2)."""
+    hdr = "HDR10" if a.get("hdr10") else ("HLG" if a.get("hlg") else "SDR")
+    t = tier_fichier(a.get("res") or 0, qualite_radarr(a), a.get("dv_eff") or "aucun", hdr)
+    return t - 0.5 if a.get("source") == "light" and t > 0 else t
 
 
 # ---------------------------------------------------------------- libellés

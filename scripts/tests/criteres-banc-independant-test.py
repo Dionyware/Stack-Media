@@ -28,9 +28,12 @@ BANC = json.load(open(os.path.join(ICI, "criteres-banc-independant.json"), encod
 
 
 def lexique():
-    f = os.path.join(PILE, "config/demandes/data/intelligence/recherche/catalogue-criteres.json")
+    # essais-donnees-20261227 : catalogue de la station (MEDIA_STACK_RACINE) s'il existe, sinon celui de l'extrait versionné
+    sys.path.insert(0, ICI)
+    import donnees_essai as DE
+    f, essai = DE.catalogue_criteres(PILE)
     try:
-        return json.load(open(f, encoding="utf-8"))["lexique"], "catalogue de la station"
+        return json.load(open(f, encoding="utf-8"))["lexique"], ("extrait versionné (scripts/tests/donnees/catalogue)" if essai else "catalogue de la station")
     except Exception:
         return {"personnes": {}, "noms_famille": {}, "roles": {}, "affichage": {}, "titres": []}, "lexique vide"
 

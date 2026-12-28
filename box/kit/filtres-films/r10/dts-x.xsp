@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<!-- R10 : la base garde « truehd », « eac3 » ou « dtshd_ma » et range Atmos et DTS:X dans le profil. Champ inconnu de T5a -->
+<smartplaylist type="movies">
+    <name>DTS:X</name>
+    <match>all</match>
+    <rule field="audioprofile" operator="is"><value>DTS:X</value><value>DTS:X IMAX</value></rule>
+    <group>none</group>
+    <order direction="descending">year</order>
+</smartplaylist>

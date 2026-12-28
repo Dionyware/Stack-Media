@@ -37,8 +37,14 @@ def traiter(req):
     m, p, i = req.get("method"), req.get("params") or {}, req.get("id")
     ok = lambda r: {"jsonrpc": "2.0", "id": i, "result": r}
     err = lambda msg: {"jsonrpc": "2.0", "id": i, "error": {"code": -32602, "message": msg}}
+    # reprise-20261227 (lot kodi-verrous) : états pilotés par fichiers de RACINE/run/ : « muet » (Kodi tourne mais ne répond plus : effacé par
+    # l'arrêt du faux systemctl, comme un vrai redémarrage), « lecture » (un film en cours), « occupe » (télécommande touchée < 2 min)
+    if os.path.exists(RAC + "/run/muet"): return err("muet (essai)")
     if m == "JSONRPC.Ping": return ok("pong")
-    if m == "Player.GetActivePlayers": return ok([])   # faux Kodi au repos : aucune lecture
+    if m == "Player.GetActivePlayers":
+        return ok([{"playerid": 1, "playertype": "internal", "type": "video"}] if os.path.exists(RAC + "/run/lecture") else [])   # sinon au repos
+    if m == "XBMC.GetInfoBooleans":
+        return ok({b: not os.path.exists(RAC + "/run/occupe") for b in p.get("booleans", [])})
     if m == "Profiles.GetCurrentProfile": return ok({"label": "home"})
     if m == "Settings.GetSettings":
         return ok({"settings": [{"id": k, "value": VAL[k], **({"options": [{"label": l, "value": v} for l, v in o]} if o else {})}

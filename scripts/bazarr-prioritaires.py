@@ -8,8 +8,12 @@ les episodes disponibles (fichier present) sans sous-titre francais (aucun FR no
 Recherche Bazarr (PATCH /api/episodes/subtitles, fr, non force, non malentendant) une par une, espacee de 20 s, plafond 30 par passage.
 Un episode cherche depuis moins de 24 h n'est pas relance. Etat : /var/lib/media-bazarr-prio/etat.json. ntfy court seulement si un
 sous-titre est trouve pour un episode « suivant a regarder ».
-usage : python3 -I bazarr-prioritaires.py --etat | --simuler [--n N] | --appliquer [--n N]"""
-import json, os, re, sys, time, unicodedata, urllib.error, urllib.parse, urllib.request
+sous-titres-20261227 : un episode reste « rien » ESSAIS_RAPIDES fois de suite -> relance espacee a RELANCE_LENTE (7 j) au lieu de 24 h
+(28 episodes de Naruto Shippuden reprenaient chaque jour la place des episodes nouveaux, sans resultat) ; un « trouve » remet a zero.
+--couverture : bilan en LECTURE SEULE de la couverture FR des series en cours (FR externe, FR integre, sans FR, EN), aucune recherche.
+--retour : arrete la minuterie media-bazarr-prio (les .srt deja poses restent : fichiers a cote, sans effet sur la video).
+usage : python3 -I bazarr-prioritaires.py --etat | --couverture | --simuler [--n N] | --appliquer [--n N] | --retour"""
+import json, os, re, subprocess, sys, time, unicodedata, urllib.error, urllib.parse, urllib.request
 from datetime import date, datetime, timedelta
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib_commun as lc
@@ -20,6 +24,7 @@ JOURNAL = DOSSIER + "/prio.log"
 BAZARR, SONARR = "http://127.0.0.1:6767", "http://127.0.0.1:8989/api/v3"
 PAUSE, PLAFOND, SILENCE = 20, 30, 24 * 3600
 JOURS_VU, JOURS_SORTIE, NB_SUIVANTS = 30, 14, 3
+ESSAIS_RAPIDES, RELANCE_LENTE = 3, 7 * 24 * 3600   # sous-titres-20261227 : apres 3 « rien » de suite, une relance par semaine
 
 def cle(nom):
     v = lc.env(nom, fichiers=("apps.env",))
@@ -151,15 +156,63 @@ def plan(etat, kb, ks):
         rs = [item(e, "reste") for e in rest if not a_fr(e)]
         suivants += sn; restes += rs
         series.append((titre, c["raison"], anc, len(sn), len(rs)))
+        COUV[titre] = compter(eps)
     return source, series, suivants + restes
 
-def candidats(liste, etat):
-    maintenant = time.time(); out, ignores = [], 0
+def delai_relance(d):
+    """Delai avant de relancer un episode deja cherche : 24 h, puis 7 j apres ESSAIS_RAPIDES « rien » de suite (sous-titres-20261227).
+    Les anciens etats sans compteur valent 1 essai."""
+    if not d: return 0
+    n = d.get("n", 1) if d.get("res") == "rien" else 0
+    return RELANCE_LENTE if n >= ESSAIS_RAPIDES else SILENCE
+
+COUV = {}   # titre -> compteurs (rempli par plan, lu par --couverture)
+
+def compter(eps):
+    """Couverture d'une serie (episodes avec fichier) : FR externe (.srt), FR integre seulement, sans FR, EN (lecture seule)."""
+    c = {"episodes": len(eps), "fr_externe": 0, "fr_integre": 0, "sans_fr": 0, "en": 0}
+    for e in eps:
+        fr = [s for s in e.get("subtitles", []) if s.get("code2") == "fr" and not s.get("forced")]
+        if any(s.get("path") for s in fr): c["fr_externe"] += 1
+        elif fr: c["fr_integre"] += 1
+        else: c["sans_fr"] += 1
+        if any(s.get("code2") == "en" and not s.get("forced") for s in e.get("subtitles", [])): c["en"] += 1
+    return c
+
+def couverture():
+    kb, ks = cle("BAZARR_API_KEY"), cle("SONARR_API_KEY")
+    source, series, liste = plan(charger(), kb, ks)   # plan ne fait que lire (ancres mises a jour en memoire seulement : rien n'est sauve)
+    print("series en cours (%s) : %d" % (source, len(series)))
+    tot = {"episodes": 0, "fr_externe": 0, "fr_integre": 0, "sans_fr": 0, "en": 0}
+    for titre in sorted(COUV):
+        c = COUV[titre]
+        for k in tot: tot[k] += c[k]
+        print("  %-28s %4d ep. | FR %4d (externe %d, integre %d) | sans FR %d | EN %d" % (titre[:28], c["episodes"], c["fr_externe"] + c["fr_integre"],
+              c["fr_externe"], c["fr_integre"], c["sans_fr"], c["en"]))
+    print("  %-28s %4d ep. | FR %4d (externe %d, integre %d) | sans FR %d | EN %d" % ("TOTAL", tot["episodes"], tot["fr_externe"] + tot["fr_integre"],
+          tot["fr_externe"], tot["fr_integre"], tot["sans_fr"], tot["en"]))
+    print("  (integre = piste dans le fichier : peut etre en IMAGE, PGS/VobSub, non affichable sur le telephone)")
+
+def retour():
+    """Arrete la minuterie (les .srt poses restent)."""
+    r = subprocess.run(["systemctl", "disable", "--now", "media-bazarr-prio.timer"], capture_output=True, text=True)
+    print("minuterie media-bazarr-prio arretee" if r.returncode == 0 else "echec : " + (r.stderr or r.stdout).strip())
+    return r.returncode
+
+def candidats(liste, etat, maintenant=None):
+    maintenant = time.time() if maintenant is None else maintenant; out, ignores = [], 0
     for x in liste:
         d = etat["ep"].get(str(x["eid"]))
-        if d and maintenant - d["t"] < SILENCE: ignores += 1; continue
+        if d and maintenant - d["t"] < delai_relance(d): ignores += 1; continue
         out.append(x)
     return out, ignores
+
+def noter(etat, x, ok):
+    """Resultat d'une recherche : compteur d'echecs consecutifs « n » (remis a zero par un « trouve »)."""
+    prec = etat["ep"].get(str(x["eid"])) or {}
+    n = 0 if ok else (prec.get("n", 1) if prec.get("res") == "rien" else 0) + 1
+    etat["ep"][str(x["eid"])] = {"t": time.time(), "date": time.strftime("%F %T"), "res": "trouve" if ok else "rien", "n": n,
+                                 "serie": x["serie"], "code": x["code"], "role": x["role"]}
 
 # ---------------------------------------------------------------- execution
 def passage(simuler, n):
@@ -170,7 +223,7 @@ def passage(simuler, n):
     for titre, raison, anc, ns, nr in sorted(series):
         log("  %s [%s]%s : %d suivants, %d reste de saison sans FR" % (titre, raison, " apres S%02dE%02d" % anc if anc else "", ns, nr))
     cand, ign = candidats(liste, etat)
-    log("%d episodes sans FR, %d ignores (cherches depuis moins de 24 h), %d a chercher (plafond %d)%s" % (len(liste), ign, len(cand), n, "  [simulation]" if simuler else ""))
+    log("%d episodes sans FR, %d ignores (cherches depuis moins de 24 h, ou 7 j apres 3 echecs), %d a chercher (plafond %d)%s" % (len(liste), ign, len(cand), n, "  [simulation]" if simuler else ""))
     if simuler:
         for x in cand[:n]: log("  chercherait %s %s (%s)" % (x["serie"], x["code"], x["role"]))
         return
@@ -191,7 +244,7 @@ def passage(simuler, n):
             except Exception: ok = False
             if ok or time.time() - t0 > 60: break
             time.sleep(5)
-        etat["ep"][str(x["eid"])] = {"t": time.time(), "date": time.strftime("%F %T"), "res": "trouve" if ok else "rien", "serie": x["serie"], "code": x["code"], "role": x["role"]}
+        noter(etat, x, ok)
         sauver(etat)
         (trouves if ok else rien).append(x)
         log("  %s %s (%s) : %s%s" % (x["serie"], x["code"], x["role"], "TROUVE" if ok else "pas encore disponible", "" if res == "ok" or ok else " [" + res + "]"))
@@ -220,6 +273,8 @@ if __name__ == "__main__":
     except OSError: pass
     n = int(a[a.index("--n") + 1]) if "--n" in a else PLAFOND
     if "--etat" in a: bilan()
+    elif "--couverture" in a: couverture()
+    elif "--retour" in a: sys.exit(retour())
     elif "--simuler" in a: passage(True, n)
     elif "--appliquer" in a: passage(False, n)
     else: print(__doc__)

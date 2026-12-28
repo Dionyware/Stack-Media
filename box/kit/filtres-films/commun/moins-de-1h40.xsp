@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<!-- durée inconnue (0) écartée -->
+<smartplaylist type="movies">
+    <name>Moins de 1 h 40</name>
+    <match>all</match>
+    <rule field="time" operator="lessthan"><value>01:40:00</value></rule>
+    <rule field="time" operator="greaterthan"><value>00:00:00</value></rule>
+    <group>none</group>
+    <order direction="descending">year</order>
+</smartplaylist>

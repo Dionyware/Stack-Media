@@ -10,7 +10,7 @@ const ic_=n=>`<svg class="ic" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 async function lire(){if(enf())return null;try{const r=await fetch("/w/facon",{credentials:"same-origin"});const d=r.ok?await r.json():null;FACON=d&&d.ok?d:null}catch(e){}return FACON}
 window.faconFavoris=()=>!!(FACON&&FACON.garder==="favoris"&&!enf());
 lire();
-document.addEventListener("visibilitychange",()=>{if(!document.hidden)lire()});
+document.addEventListener("retour-app",()=>lire());   /* lot A 26/12 : retour au premier plan limité (page.html) */
 async function reglages(f){
   if(enf())return;
   const c=f.querySelector(".d-feuille-c")||f;if(c.querySelector(".fc-bloc"))return;

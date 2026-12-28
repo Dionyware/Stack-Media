@@ -3,7 +3,11 @@
    1. profil choisi sur cet appareil (localStorage « qui ») ; le filtre de catalogue de la page (« profil » : parent / enfants) en découle ;
    2. chaque requête de la page vers /w/* et /a/* porte l'en-tête X-Profil (notes, Ma liste, Pour toi, vus, Bilan… du profil) ;
    3. après chargement : écran « Qui regarde ? » tant qu'aucun profil n'est choisi sur l'appareil, feuille de profil (avatar de l'en-tête),
-      Réglages › Profils (créer, renommer, couleur, profil enfant, supprimer = archiver), « La TV est utilisée par ».
+      Réglages › Profils (créer, renommer, couleur, profil enfant, supprimer = archiver), « La TV est utilisée par » ;
+   4. (vague 3, lot 13) profil d'OUVERTURE de cet appareil (localStorage « qui-ouverture ») : vide = le dernier profil utilisé (comme avant),
+      « demander » = « Qui regarde ? » à chaque ouverture, sinon l'identifiant d'un profil (tablette des enfants : Enfants). Une ouverture = un
+      lancement de la page (sessionStorage vide) ; le rechargement qui suit un changement de profil n'en est pas une. Ni le cookie signé ni le
+      serveur ne changent : on passe par le même chemin qu'un toucher sur un profil. Revenir à un autre profil reste un seul toucher.
    Aucun mot de passe ni code (décision de jmorin : réseau de la maison sans mot de passe). */
 (()=>{"use strict";
 const LS={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
@@ -14,6 +18,21 @@ const liste=()=>(REG&&Array.isArray(REG.profils)&&REG.profils.length?REG.profils
 const trouve=id=>liste().find(p=>p.id===id);
 let QUI=LS.get("qui");
 if(QUI&&!/^[a-z][a-z0-9-]{1,23}$/.test(QUI))QUI=null;
+/* lot 13 : décision d'ouverture, fonction pure (essai : scripts/tests/pwa-enfants-20261226-tests.py) ;
+   -> rien | demander | poser (profil posé avant le premier affichage) | recharger (quitter Enfants : le cookie doit d'abord être retiré) */
+function decideOuverture(pref,qui,deja,trouveF){
+  if(deja||!pref)return {action:"rien"};
+  if(pref==="demander")return {action:"demander"};
+  const p=/^[a-z][a-z0-9-]{1,23}$/.test(pref)?trouveF(pref):null;
+  if(!p||p.id===qui)return {action:"rien"};
+  const q=qui?trouveF(qui):null;
+  if(q&&q.enfant&&!p.enfant)return {action:"recharger",id:p.id};
+  return {action:"poser",id:p.id,enfant:!!p.enfant};
+}
+const SS={get(k){try{return sessionStorage.getItem(k)}catch(e){return "1"}},set(k,v){try{sessionStorage.setItem(k,v)}catch(e){}}};   /* sans sessionStorage : comme avant */
+const OUV=decideOuverture(LS.get("qui-ouverture")||"",QUI,!!SS.get("qui-session"),trouve);
+SS.set("qui-session","1");
+if(OUV.action==="poser"){QUI=OUV.id;LS.set("qui",QUI)}
 if(QUI){const p=trouve(QUI);LS.set("profil",p&&p.enfant?"enfants":"parent")}
 window.QUI=QUI;
 window.profilActif=()=>trouve(window.QUI||"parent")||DEF[0];
@@ -32,6 +51,7 @@ const ENT={"Content-Type":"application/json","X-Requested-With":"demandes"};
 async function lireRegistre(){try{const r=await fetch("/w/profils",{credentials:"same-origin",cache:"no-store"});if(!r.ok)throw 0;REG=await r.json();LS.set("profils-reg",JSON.stringify({profils:REG.profils,couleurs:REG.couleurs}));return REG}catch(e){return REG}}
 async function poster(u,c){try{const r=await fetch(u,{method:"POST",credentials:"same-origin",headers:ENT,body:JSON.stringify(c)});const d=await r.json().catch(()=>({}));return Object.assign({ok:r.ok},d)}catch(e){return {ok:false,message:"Service injoignable"}}}
 const msg=t=>{const m=document.getElementById("msg");if(m&&window.msg){window.msg(t)}else if(m){m.textContent=t}};
+if(OUV.action==="poser"&&OUV.enfant)poster("/w/profil",{profil:OUV.id});   /* lot 13 : filtre Enfants posé tout de suite (la page le vérifie aussi) */
 
 /* changer de profil : le filtre (cookie Enfants) suit, puis la page se recharge sur les données du profil */
 async function choisir(id){
@@ -46,6 +66,7 @@ async function choisir(id){
 
 /* ---------- styles (jetons de la direction de design : --s1, --s2, --t1, --laiton…) ---------- */
 const CSS=`
+html body.pf-second #menu-plus :is([data-mv="sante"],[data-mv="nuit"],[data-mv="disques"]){display:none!important}
 .pf-av{display:inline-flex;align-items:center;justify-content:center;border-radius:50%;font-weight:700;flex:none;width:32px;height:32px;font-size:16px;line-height:1}
 .pf-av.pf-l{width:84px;height:84px;font-size:40px;border-radius:50%}   /* revue design (24) : rond partout */
 .pf-av.pf-m{width:40px;height:40px;font-size:20px}
@@ -74,11 +95,23 @@ const CSS=`
 .pf-coul button[aria-checked=true]{border-color:var(--t1);box-shadow:0 0 0 2px var(--s1) inset}
 .pf-case{display:flex;align-items:center;gap:12px;min-height:44px;margin-top:10px;color:var(--t1);font-size:16px}
 .pf-case input{width:22px;height:22px;accent-color:var(--laiton)}
+/* vague 3, lot 11 : « Profil enfant » en interrupteur (avant : case de 22 px) ; toute la ligne (44 px au moins) se touche */
+.pf-case.pf-int{justify-content:space-between;cursor:pointer}.pf-case.pf-int>span{flex:1;min-width:0}.pf-case.pf-int small{display:block;color:var(--t2);font-size:14px}
+.pf-case.pf-int input{-webkit-appearance:none;appearance:none;flex:none;width:51px;height:31px;margin:0;border-radius:16px;cursor:pointer;border:1px solid var(--line);
+  background:radial-gradient(circle at 15px 50%,#fff 0 12px,transparent 12.5px),var(--s3)}
+.pf-case.pf-int input:checked{background:radial-gradient(circle at 35px 50%,#fff 0 12px,transparent 12.5px),var(--laiton);border-color:var(--laiton)}
+.pf-case.pf-int input:disabled{opacity:.5;cursor:default}
+.pf-case.pf-int input:focus-visible{outline:2px solid var(--laiton);outline-offset:2px}
 .pf-bts{display:flex;flex-direction:column;gap:10px;margin-top:20px}
 .pf-bts button{min-height:48px;border-radius:12px;border:0;font:inherit;font-weight:600;font-size:16px;cursor:pointer}
 .pf-bts .pf-ok-bt{background:var(--laiton);color:var(--sur-laiton,#15100A)}
 .pf-bts .pf-suppr{background:var(--s2);color:var(--danger,#E5484D)}
 .pf-note2{font-size:14px;color:var(--t2);margin:8px 0 0}
+/* vague 3, lot 13 : profil Enfants, rien de technique ni de gestion du disque (parcours vérifié le 26/12 : accueil, fiche film, fiche série,
+   Bientôt, Ma liste). Uniquement du CSS : aucun bloc de la fiche n'est réécrit (leçon du 25/12). « Choisir la version » est déjà masqué
+   pour Enfants par design.js ; rien ici ne le concerne. */
+html body.enfants :is(#nt-statut,#vi-une,#vi-bloc,#f-options .d-fichier,#f-corps .rg-entree,#f-options .bloc.eps>p.n.detail,#f-options .ep .tt>.ok,
+  #f-options .ep .st-alerte,#se-bloc .se-l2,#se-bloc .se-leg,#se-bloc .se-bande,#se-bloc .se-ft){display:none!important}
 `;
 function poserCss(){if(document.getElementById("pf-css"))return;const s=document.createElement("style");s.id="pf-css";s.textContent=CSS;document.head.appendChild(s)}
 
@@ -93,7 +126,7 @@ function ouvrirQui(){
     <p class="pf-note">Le choix est gardé sur cet appareil. Pour changer plus tard : la pastille en haut à droite.</p>`;
   o.hidden=false;document.documentElement.style.overflow="hidden";
   precedent=document.activeElement;
-  o.onclick=e=>{const b=e.target.closest("[data-pf]");if(b){choisir(b.dataset.pf);return}if(e.target.closest("[data-pf-gerer]")){fermerQui();gerer()}};
+  o.onclick=e=>{const b=e.target.closest("[data-pf]");if(b){if(window.QUI&&b.dataset.pf===window.QUI&&trouve(window.QUI)){fermerQui();return}choisir(b.dataset.pf);return}if(e.target.closest("[data-pf-gerer]")){fermerQui();gerer()}};
   o.onkeydown=e=>{if(e.key==="Escape"&&window.QUI){fermerQui()}
     if(e.key==="Tab"){const f=[...o.querySelectorAll("button")];if(!f.length)return;const i=f.indexOf(document.activeElement);
       if(e.shiftKey&&i<=0){e.preventDefault();f[f.length-1].focus()}else if(!e.shiftKey&&i===f.length-1){e.preventDefault();f[0].focus()}}};
@@ -104,22 +137,34 @@ window.quiRegarde=ouvrirQui;
 
 /* ---------- avatar de l'en-tête et feuille « Profil » ---------- */
 function majAvatar(){
+  {const q=trouve(window.QUI||"parent");document.body.classList.toggle("pf-second",!!(q&&!q.enfant&&q.id!=="parent"))}   /* vague 3, lot 13 (constat 4) : adulte non titulaire */
   const b=document.getElementById("d-avatar");if(!b)return;const p=window.profilActif();
   const i=b.querySelector(".d-ini");if(i){i.textContent=(p.nom||"?").charAt(0).toUpperCase();i.classList.add("pf-ini");i.style.background=p.teinte||"";i.style.color=clair(p.teinte)?"#15100A":"#FFFFFF"}
   b.setAttribute("aria-label","Profil : "+p.nom+". Changer de profil");b.title="Profil : "+p.nom;
 }
 window.profilsMaj=majAvatar;
+/* decisions-20261226 (jmorin) : le profil Enfants n'a pas « Plus » (3 entrées) ; « Qui regarde ? » lui donne Apparence (clair, sombre,
+   automatique : même réglage que Réglages › Apparence, gardé sur l'appareil) et l'Aide. Rien d'autre pour Enfants. */
+function pfEnfantsReglages(){
+  const v=window.designTheme?window.designTheme.actuel():"sombre";
+  const T=[["auto","Automatique","sun-moon"],["clair","Clair","sun"],["sombre","Sombre","moon"]];
+  return `<h3 class="d-groupe-t" id="pf-app-t">Apparence</h3><div class="d-seg" role="radiogroup" aria-labelledby="pf-app-t">${T.map(([x,l,i])=>`<button type="button" role="radio" data-pf-theme="${x}" aria-checked="${x===v}">${ic(i)}${l}</button>`).join("")}</div>
+    <div class="d-liste"><button type="button" class="pf-ligne" data-pf-aide>${ic("circle-help")}<span class="pf-lib">Aide<small>Comment faire…</small></span><span class="pf-chev">${ic("chevron-right")}</span></button></div>`;
+}
 function feuilleProfil(){
   if(!window.designFeuille)return null;
   const f=window.designFeuille("d-profil","Qui regarde ?");const c=f.querySelector(".d-feuille-c");const P=window.profilActif();
   const enf=document.body.classList.contains("enfants");
   const vieux=document.querySelector(".profils");if(vieux&&c.contains(vieux)){vieux.style.display="none";document.body.appendChild(vieux)}   /* anciens boutons Parent / Enfants : gardés (scripts existants), cachés */
   c.innerHTML=`<div class="d-liste" id="pf-liste">${liste().map(p=>`<button type="button" class="pf-ligne" data-pf="${esc(p.id)}" aria-current="${p.id===P.id}">${pastille(p,"pf-m")}<span class="pf-lib">${esc(p.nom)}<small>${p.enfant?"Profil enfant : dessins animés et films familiaux":"Tout le catalogue"}</small></span><span class="pf-ok" style="visibility:${p.id===P.id?"visible":"hidden"}">${ic("check")}</span></button>`).join("")}</div>
-    ${enf?"":`<div class="d-liste"><button type="button" class="pf-ligne" data-pf-tv>${ic("tv")}<span class="pf-lib">La TV est utilisée par<small id="pf-tv-nom">…</small></span><span class="pf-chev">${ic("chevron-right")}</span></button>
-    <button type="button" class="pf-ligne" data-pf-gerer>${ic("sliders-horizontal")}<span class="pf-lib">Gérer les profils<small>Créer, renommer, couleur, profil enfant</small></span><span class="pf-chev">${ic("chevron-right")}</span></button></div>`}
+    ${enf?pfEnfantsReglages():""}${enf?"":`<div class="d-liste"><button type="button" class="pf-ligne" data-pf-tv>${ic("tv")}<span class="pf-lib">La TV est utilisée par<small id="pf-tv-nom">…</small></span><span class="pf-chev">${ic("chevron-right")}</span></button>
+    <button type="button" class="pf-ligne" data-pf-gerer>${ic("sliders-horizontal")}<span class="pf-lib">Gérer les profils<small>Créer, renommer, couleur, profil enfant</small></span><span class="pf-chev">${ic("chevron-right")}</span></button>${window.heuresEnfantsLigne?window.heuresEnfantsLigne():""}</div>`}
     <p class="sous">Chaque profil a ses notes, sa liste, ses suggestions, ses vus et son Bilan. La médiathèque est commune. Aucun code : on change d'un toucher.</p>`;
   c.onclick=e=>{const b=e.target.closest("[data-pf]");if(b){if(b.dataset.pf===window.profilActif().id&&window.QUI){f.close();return}f.close();choisir(b.dataset.pf);return}
+    const th=e.target.closest("[data-pf-theme]");if(th){if(window.designTheme)window.designTheme.choisir(th.dataset.pfTheme);c.querySelectorAll("[data-pf-theme]").forEach(x=>x.setAttribute("aria-checked",String(x===th)));return}   /* decisions-20261226 */
+    if(e.target.closest("[data-pf-aide]")){f.close();setTimeout(()=>{const a=document.getElementById("b-aide");if(a)a.click()},60);return}
     if(e.target.closest("[data-pf-gerer]")){f.close();setTimeout(gerer,60);return}
+    if(e.target.closest("[data-pf-he]")&&window.heuresEnfantsOuvrir){f.close();setTimeout(window.heuresEnfantsOuvrir,60);return}   /* idée C (26/12) : heures des enfants (heures_enfants.js) */
     if(e.target.closest("[data-pf-tv]")){f.close();setTimeout(choisirTv,60)}};
   if(!enf)fetch("/w/tv/profil",{credentials:"same-origin",cache:"no-store"}).then(r=>r.json()).then(d=>{const n=document.getElementById("pf-tv-nom");if(n)n.textContent=(d.nom||"Parent")+(d.par_defaut||d.retour_auto?" (par défaut)":"")}).catch(()=>{const n=document.getElementById("pf-tv-nom");if(n)n.textContent="indisponible pour l'instant"});
   return f;
@@ -144,11 +189,28 @@ async function gerer(){
   const f=window.designFeuille("pf-gerer","Profils");const c=f.querySelector(".d-feuille-c");
   const rendre=()=>{c.innerHTML=`<div class="d-liste">${liste().map(p=>`<button type="button" class="pf-ligne" data-ed="${esc(p.id)}">${pastille(p,"pf-m")}<span class="pf-lib">${esc(p.nom)}<small>${p.enfant?"Profil enfant":"Adulte"}${p.id==="parent"?" · profil principal":""}</small></span><span class="pf-chev">${ic("chevron-right")}</span></button>`).join("")}
       ${liste().length<8?`<button type="button" class="pf-ligne" data-ed="">${ic("plus")}<span class="pf-lib">Ajouter un profil</span></button>`:""}</div>
+    <div class="d-liste"><button type="button" class="pf-ligne" data-ouv>${ic("smartphone")}<span class="pf-lib">À l'ouverture de cet appareil<small id="pf-ouv-lib">${esc(libOuverture())}</small></span><span class="pf-chev">${ic("chevron-right")}</span></button></div>
     <p class="pf-note2">Supprimer un profil range ses données à part (rien n'est effacé). Parent ne peut pas être supprimé.</p>`};
   rendre();if(!f.open)f.showModal();
   await lireRegistre();rendre();
-  c.onclick=e=>{const b=e.target.closest("[data-ed]");if(!b)return;f.close();setTimeout(()=>editer(b.dataset.ed),60)};
+  c.onclick=e=>{if(e.target.closest("[data-ouv]")){f.close();setTimeout(choisirOuverture,60);return}
+    const b=e.target.closest("[data-ed]");if(!b)return;f.close();setTimeout(()=>editer(b.dataset.ed),60)};
 }
+/* lot 13 : profil d'ouverture de CET appareil (rien n'est envoyé au serveur) */
+function libOuverture(){const v=LS.get("qui-ouverture")||"";if(v==="demander")return "Demander « Qui regarde ? »";const p=v?trouve(v):null;return p?p.nom:"Le dernier profil utilisé"}
+function choisirOuverture(){
+  if(!window.designFeuille)return;poserCss();
+  const f=window.designFeuille("pf-ouv","À l'ouverture de cet appareil");const c=f.querySelector(".d-feuille-c");
+  const v0=LS.get("qui-ouverture")||"",cur=v0&&(v0==="demander"||trouve(v0))?v0:"";
+  const L=[{v:"",nom:"Le dernier profil utilisé",sous:"Comme avant"},{v:"demander",nom:"Demander « Qui regarde ? »",sous:"À chaque ouverture de la page"}]
+    .concat(liste().map(p=>({v:p.id,nom:p.nom,sous:p.enfant?"Profil enfant : dessins animés et films familiaux":"Tout le catalogue",p})));
+  c.innerHTML=`<div class="d-liste" role="radiogroup" aria-label="À l'ouverture de cet appareil">${L.map(x=>`<button type="button" class="pf-ligne" role="radio" data-ouv-v="${esc(x.v)}" aria-checked="${x.v===cur}">${x.p?pastille(x.p,"pf-m"):`<span class="pf-av pf-m" style="background:var(--s2);color:var(--t2)" aria-hidden="true">${x.v?"?":"↺"}</span>`}<span class="pf-lib">${esc(x.nom)}<small>${esc(x.sous)}</small></span><span class="pf-ok" style="visibility:${x.v===cur?"visible":"hidden"}">${ic("check")}</span></button>`).join("")}</div>
+    <p class="pf-note2">Réglé pour cet appareil seulement. Changer de profil reste un toucher sur la pastille en haut à droite, sans code.</p>`;
+  c.onclick=e=>{const b=e.target.closest("[data-ouv-v]");if(!b)return;const v=b.dataset.ouvV;LS.set("qui-ouverture",v);
+    msg(v?"À l'ouverture de cet appareil : "+libOuverture()+".":"À l'ouverture : le dernier profil utilisé.");f.close();setTimeout(gerer,60)};
+  if(!f.open)f.showModal();
+}
+window.profilsOuverture=choisirOuverture;
 window.profilsGerer=gerer;
 function editer(id){
   const p=id?trouve(id):null;const C=(REG&&REG.couleurs)||{laiton:"#D4A54A",bleu:"#2B4A7A",prune:"#6E4A6B",sauge:"#4F7A5A",cuivre:"#9A5B3C",ardoise:"#4A5A6E"};
@@ -158,7 +220,7 @@ function editer(id){
   const fixe=p&&(p.id==="parent"||p.id==="enfants");
   c.innerHTML=`<form class="pf-form" novalidate><label for="pf-nom">Nom</label><input id="pf-nom" type="text" maxlength="20" autocomplete="off" value="${esc(p?p.nom:"")}" required>
     <label id="pf-c-l">Couleur</label><div class="pf-coul" role="radiogroup" aria-labelledby="pf-c-l">${Object.entries(C).map(([k,v])=>`<button type="button" role="radio" data-c="${k}" aria-checked="${k===coul}" aria-label="${NOMS_C[k]||k}" style="background:${v}"></button>`).join("")}</div>
-    <label class="pf-case"><input type="checkbox" id="pf-enf" ${p&&p.enfant?"checked":""} ${fixe?"disabled":""}> Profil enfant (dessins animés et films familiaux, rien à supprimer ni à régler)</label>
+    <label class="pf-case pf-int"><span>Profil enfant<small>Dessins animés et films familiaux, rien à supprimer ni à régler</small></span><input type="checkbox" role="switch" id="pf-enf" ${p&&p.enfant?"checked":""} ${fixe?"disabled":""}></label>
     <div class="pf-bts"><button type="submit" class="pf-ok-bt">${p?"Enregistrer":"Créer le profil"}</button>${p&&p.supprimable!==false&&p.id!=="parent"?`<button type="button" class="pf-suppr">Supprimer le profil</button>`:""}</div></form>`;
   c.querySelector(".pf-coul").onclick=e=>{const b=e.target.closest("[data-c]");if(!b)return;coul=b.dataset.c;c.querySelectorAll("[data-c]").forEach(x=>x.setAttribute("aria-checked",String(x===b)))};
   c.querySelector("form").onsubmit=async e=>{e.preventDefault();const nom=c.querySelector("#pf-nom").value.trim();if(!nom){msg("Donne un nom au profil.");return}
@@ -178,7 +240,8 @@ document.addEventListener("DOMContentLoaded",()=>{
   poserCss();majAvatar();
   const av=document.getElementById("d-avatar");
   if(av)av.addEventListener("click",e=>{const f=feuilleProfil();if(!f)return;e.stopImmediatePropagation();if(!f.open)f.showModal()},true);   /* remplace la feuille à deux profils */
-  if(!window.QUI)ouvrirQui();
+  if(OUV.action==="recharger")choisir(OUV.id);      /* lot 13 : quitter Enfants passe par le serveur (cookie), puis rechargement */
+  else if(!window.QUI||OUV.action==="demander")ouvrirQui();
   lireRegistre().then(()=>{majAvatar();const o=document.getElementById("qui-regarde");if(o&&!o.hidden&&!window.QUI)ouvrirQui()});
 });
 })();

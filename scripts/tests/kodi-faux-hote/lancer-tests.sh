@@ -3,7 +3,8 @@
 # Usage : lancer-tests.sh   (crée un dossier temporaire, le supprime à la fin sauf GARDER=1)
 set -euo pipefail
 ICI=$(cd "$(dirname "$0")" && pwd)
-SCR=/srv/media-stack/scripts
+PILE=${MEDIA_STACK_RACINE:-/srv/media-stack}   # essais-racine-20261227 : racine essayable ; dans l'unité de lancer-sans-droits.sh : /srv/media-stack (copie)
+SCR=$PILE/scripts
 W=$(mktemp -d /tmp/kodi-faux.XXXXXX); F=$W/box
 port() { python3 -I -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])'; }
 PH=$(port); PT=$(port); PA=$(port)
@@ -25,7 +26,8 @@ cat > "$F/bin/systemctl" <<EOF
 P=$F/run/kodi.pid
 vivant() { [ -f \$P ] && kill -0 \$(cat \$P) 2>/dev/null; }
 case "\$1" in
- stop) if vivant; then kill \$(cat \$P); while vivant; do sleep 0.2; done; fi; rm -f \$P ;;
+ stop) [ -n "\${KIT_VERROU:-}" ] && cat "\$KIT_VERROU" > $F/run/verrou-vu 2>/dev/null; rm -f $F/run/muet   # reprise-20261227 : verrou vu à l'arrêt ; un redémarrage guérit le mutisme
+       if vivant; then kill \$(cat \$P); while vivant; do sleep 0.2; done; fi; rm -f \$P ;;
  start) vivant && exit 0; nohup python3 -I $ICI/faux-kodi.py $F $PH $PT >/dev/null 2>&1 & echo \$! > \$P; sleep 0.5 ;;
  restart) "\$0" stop kodi; "\$0" start kodi ;;
 esac
@@ -91,7 +93,7 @@ echo "### 2. --appliquer (voie JSON-RPC TCP)"
 TS2=$(ls "$F/storage" | grep backup-claude- | tail -1 | sed 's/backup-claude-//')
 verif "sauvegarde box présente" test -s "$F/storage/backup-claude-$TS2/userdata.tar"
 verif "copie station présente" test -s "$W/sauvegardes/kodi-$TS2/userdata.tar"
-verif "advancedsettings installé" cmp -s "$UD/advancedsettings.xml" /srv/media-stack/plan/am6b/kit/advancedsettings.xml
+verif "advancedsettings installé" cmp -s "$UD/advancedsettings.xml" "$PILE/plan/am6b/kit/advancedsettings.xml"
 verif "source debrid retirée" bash -c "! grep -q debrid '$P/sources.xml'"
 verif "sources movies/tv ajoutées" grep -q 'smb://10.0.0.10/media/tv/' "$P/sources.xml"
 verif "listes par genre installées" test -s "$P/playlists/video/kit-films-action.xsp"
@@ -119,7 +121,13 @@ verif "retour : listes kit-*.xsp retirées" bash -c "! ls '$P/playlists/video/'k
 verif "retour : base sans les chemins smb" bash -c "[[ \$(sqlite3 '$P/Database/MyVideos131.db' \"select count(*) from path where strPath like 'smb:%'\") == 0 ]]"
 
 echo "### 5. --appliquer avec JSON-RPC TCP fermé (repli guisettings Kodi arrêté)"
-sleep 1; FAUX_SANS_TCP=1 "$K" --appliquer > "$W/t5.log" 2>&1 && ok "repli : code 0" || { ko "repli"; tail -25 "$W/t5.log"; }
+# reprise-20261227 : serveur web inactif ET TCP fermé = état de lecture inconnu : refus sans --forcer, puis --forcer d'un humain (terminal simulé)
+FAUX_SANS_TCP=1 "$F/bin/systemctl" restart kodi   # le faux Kodi en cours a encore son TCP : le relancer TCP fermé (serveur web inactif depuis le retour)
+sleep 1; rc=0; FAUX_SANS_TCP=1 "$K" --appliquer > "$W/t5a.log" 2>&1 < /dev/null || rc=$?
+verif "Kodi muet (ni HTTP ni TCP) : refus code 75" test "$rc" = 75
+verif "Kodi muet : Kodi pas arrêté" "$F/bin/pidof" kodi.bin
+verif "Kodi muet : motif dit" grep -q "ne répond pas" "$W/t5a.log"
+FAUX_SANS_TCP=1 env -u INVOCATION_ID script -qec "$K --appliquer --forcer" /dev/null > "$W/t5.log" 2>&1 && ok "repli : code 0 (--forcer au terminal)" || { ko "repli"; tail -25 "$W/t5.log"; }
 verif "repli emprunté" grep -q "repli, édition" "$W/t5.log"
 verif "repli : contrôle OK" grep -q "contrôle OK" "$W/t5.log"
 verif "repli : aucun secret affiché" secrets_absents "$W/t5.log"
@@ -149,7 +157,42 @@ verif "media.env = nouveau mot de passe box" bash -c "[[ \$(grep '^COREELEC_PASS
 verif "mdp : aucun secret affiché" bash -c "! grep -qF \"\$(cat '$F/etc/mdp-root')\" '$W/t7c.log'"
 
 fi
+echo "### 9. gardes de lecture et KODI-VERROU avant l'arrêt de Kodi (reprise-20261227, lot kodi-verrous)"
+nb_sauv() { ls -1d "$F/storage"/backup-claude-* 2>/dev/null | wc -l; }
+garde_ko() {   # garde_ko NOM FICHIER_JOURNAL MOTIF COMMANDE... : refus attendu (code 75), Kodi toujours actif, aucune sauvegarde ni verrou laissés
+  local nom=$1 j=$2 motif=$3 rc=0 n; shift 3; n=$(nb_sauv); : > "$F/run/verrou-vu"
+  "$@" > "$j" 2>&1 < /dev/null || rc=$?
+  verif "$nom : refus code 75" test "$rc" = 75
+  verif "$nom : motif « $motif »" grep -q "$motif" "$j"
+  verif "$nom : Kodi jamais arrêté" bash -c "'$F/bin/pidof' kodi.bin && [[ ! -s '$F/run/verrou-vu' ]]"
+  verif "$nom : aucune sauvegarde, aucun fichier écrit" bash -c "[[ \$(ls -1d '$F/storage'/backup-claude-* 2>/dev/null | wc -l) == $n ]]"
+}
+cp "$P/sources.xml" "$W/sources.av9"
+touch "$F/run/lecture"
+garde_ko "lecture en cours, --appliquer" "$W/t9a.log" "lecture en cours" "$K" --appliquer
+garde_ko "lecture en cours, --retour" "$W/t9b.log" "lecture en cours" "$K" --retour "$TS2"
+rc=0; env -u INVOCATION_ID script -qec "$K --appliquer --forcer" /dev/null > "$W/t9c.log" 2>&1 || rc=$?
+verif "lecture en cours : --forcer au terminal refusé aussi (code 75)" test "$rc" = 75
+verif "lecture : sources.xml inchangé" cmp -s "$P/sources.xml" "$W/sources.av9"
+"$K" --simuler > "$W/t9d.log" 2>&1 && ok "lecture en cours : --simuler (lecture seule) permis" || ko "--simuler refusé pendant une lecture"
+rm -f "$F/run/lecture"; touch "$F/run/occupe"
+garde_ko "télécommande touchée < 2 min" "$W/t9e.log" "moins de 2 min" "$K" --appliquer
+rm -f "$F/run/occupe"; echo "autre-agent 2026-12-27T20:00:00+01:00 pid 1 (essai)" > "$KIT_VERROU"
+garde_ko "KODI-VERROU tenu par un autre" "$W/t9f.log" "KODI-VERROU déjà pris" "$K" --appliquer
+verif "verrou de l'autre laissé intact" grep -q "^autre-agent" "$KIT_VERROU"
+rm -f "$KIT_VERROU"; touch "$F/run/muet"
+garde_ko "Kodi muet (tourne, ne répond pas)" "$W/t9g.log" "ne répond pas" "$K" --appliquer
+garde_ko "--forcer sans terminal (unité, tube)" "$W/t9h.log" "réservé à un humain" "$K" --appliquer --forcer
+rm -f "$F/run/muet"
+sleep 1; "$K" --appliquer > "$W/t9i.log" 2>&1 < /dev/null && ok "box libre : --appliquer passe (code 0)" || { ko "box libre : --appliquer"; tail -20 "$W/t9i.log"; }
+verif "box libre : KODI-VERROU tenu pendant l'arrêt de Kodi (pid du kit)" grep -q "^kodi-appliquer .* pid [0-9]" "$F/run/verrou-vu"
+verif "box libre : KODI-VERROU rendu à la fin" test ! -e "$KIT_VERROU"
+"$F/bin/systemctl" stop kodi; : > "$F/run/verrou-vu"
+"$K" --retour "$TS2" > "$W/t9j.log" 2>&1 < /dev/null && ok "Kodi déjà arrêté : --retour passe (rien à protéger)" || { ko "Kodi arrêté : --retour"; tail -20 "$W/t9j.log"; }
+verif "Kodi arrêté : verrou pris puis rendu" bash -c "grep -q 'KODI-VERROU pris' '$W/t9j.log' && [[ ! -e '$KIT_VERROU' ]]"
+
 echo "### 8. arguments invalides"
 "$K" > /dev/null 2>&1 && ko "sans argument accepté" || ok "sans argument : refus (code 2)"
 "$K" --appliquer 20261212-101010 > /dev/null 2>&1 && ko "horodatage hors retour accepté" || ok "horodatage hors --retour refusé"
+"$K" --simuler --forcer > /dev/null 2>&1 && ko "--forcer avec --simuler accepté" || ok "--forcer hors --appliquer/--retour refusé"
 echo; [[ $NOK == 0 ]] && echo "TOUS LES TESTS OK" || { echo "$NOK test(s) KO (journaux : $W, GARDER=1 pour conserver)"; exit 1; }

@@ -148,3 +148,23 @@ msgstr "Movies and series"
 msgctxt "#32064"
 msgid "Once a week, before a movie (or an episode started by hand from its info screen; never a resume nor Up Next chaining)"
 msgstr "Once a week, before a movie (or an episode started by hand from its info screen; never a resume nor Up Next chaining)"
+
+msgctxt "#32070"
+msgid "Card with the end time"
+msgstr ""
+
+msgctxt "#32071"
+msgid "Countdown (seconds)"
+msgstr ""
+
+msgctxt "#32072"
+msgid "Screening"
+msgstr ""
+
+msgctxt "#32073"
+msgid "Before a movie: end time and countdown. OK starts now, Back cancels."
+msgstr ""
+
+msgctxt "#32074"
+msgid "Time before the screening starts by itself."
+msgstr ""

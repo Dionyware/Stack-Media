@@ -1047,7 +1047,8 @@ def reponse_titre(texte, profil, seul=False):
     for x in r["items"]:
         if profil == "enfants" and P_.exclu(x["type"], x["tmdb"], x["titre"]):
             continue
-        rs, c = x.get("phrase") or ("Dans ta médiathèque" if x["exact"] else "Même nom"), idx.get((x["type"], x["tmdb"]))
+        # correctif-sintel (27/12) : « Dans ta médiathèque » est déjà la ligne « ou_txt » de la carte : pas une seconde fois en raison
+        rs, c = x.get("phrase") or ("" if x["exact"] else "Même nom"), idx.get((x["type"], x["tmdb"]))
         k = carte(c, profil, raison=rs) if c else {"type": x["type"], "tmdb": x["tmdb"], "titre": x["titre"], "annee": x.get("annee"), "poster": P_._poster_tmdb(x["type"], x["tmdb"]) or "",
             "raison": rs, "tech": [], "duree_txt": "", "ou": "mediatheque", "ou_txt": "Dans ta médiathèque", "vu": None, "genres": [], "code": "bib", "dans_liste": False, "tv": True,
             "statut_txt": "", "ta_note": "", "parce_que": ""}
@@ -1275,7 +1276,7 @@ def proposition_lire(r, profil):
     a = {"type": c["type"], "tmdb": c["tmdb"], "titre": c["titre"], "annee": c.get("annee")}
     if c["type"] == "tv":
         a["s"], a["e"] = r.get("_s") or 1, r.get("_e") or 1
-    return {"message": "Lancer « %s »%s sur la télé ?" % (c["titre"], (" (S%02dE%02d)" % (a["s"], a["e"])) if c["type"] == "tv" else ""),
+    return {"message": "Lancer « %s »%s sur la télé ?" % (c["titre"], (" (S%d · É%d)" % (a["s"], a["e"])) if c["type"] == "tv" else ""),
             "items": [carte(c, profil, ou_txt(c))], "action": {"lire": a, "tv": "lire"}}
 
 

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<addon id="plugin.video.mon.bilan" name="Mon bilan" version="1.0.0" provider-name="jmorin">
+  <requires>
+    <import addon="xbmc.python" version="3.0.0"/>
+  </requires>
+  <extension point="xbmc.python.pluginsource" library="main.py">
+    <provides>video</provides>
+  </extension>
+  <extension point="xbmc.addon.metadata">
+    <summary lang="fr_FR">Ce que tu as vu en entier, et ce qui est en cours</summary>
+    <description lang="fr_FR">Titres en cours, repris au bon endroit, et titres vus en entier, d'après le journal de visionnage de la station. Suit le profil qui regarde. Station éteinte : dernières données connues.</description>
+    <platform>all</platform>
+    <license>GPL-3.0-or-later</license>
+    <assets><icon>icon.png</icon></assets>
+  </extension>
+</addon>

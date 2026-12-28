@@ -148,3 +148,23 @@ msgstr "Films et séries"
 msgctxt "#32064"
 msgid "Une fois par semaine, avant un film (ou un épisode lancé à la main depuis sa fiche, jamais une reprise ni l'enchaînement Up Next)"
 msgstr "Une fois par semaine, avant un film (ou un épisode lancé à la main depuis sa fiche, jamais une reprise ni l'enchaînement Up Next)"
+
+msgctxt "#32070"
+msgid "Card with the end time"
+msgstr "Carton avec l'heure de fin"
+
+msgctxt "#32071"
+msgid "Countdown (seconds)"
+msgstr "Compte à rebours (secondes)"
+
+msgctxt "#32072"
+msgid "Screening"
+msgstr "Séance"
+
+msgctxt "#32073"
+msgid "Before a movie: end time and countdown. OK starts now, Back cancels."
+msgstr "Avant un film : heure de fin et compte à rebours. OK commence tout de suite, Retour annule."
+
+msgctxt "#32074"
+msgid "Time before the screening starts by itself."
+msgstr "Temps avant que la séance commence toute seule."

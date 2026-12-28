@@ -1,33 +1,164 @@
+<p align="center"><img src="docs/visuels/ouverture.svg" alt="Stack-Media. La séance est à la maison. Une salle de cinéma dans le noir, traversée par le faisceau d'un projecteur." width="100%"></p>
+
 # Stack-Media
 
-Une médiathèque personnelle hébergée à la maison, qui se comporte comme un service de streaming : on demande un film ou une série depuis le téléphone ou la télé, et il arrive dans Kodi dans la meilleure qualité disponible, avec les bonnes langues et les bons sous-titres. Ce dépôt est la copie publique et nettoyée d'une installation réelle (Docker Compose, unités systemd, add-ons Kodi). C'est un projet personnel publié tel quel, pas un produit fini : un kit d'installation l'accompagne (voir « Installer chez soi avec le kit »), mais il n'a été essayé que sur des machines virtuelles et contre une fausse box.
+**Une médiathèque personnelle, hébergée à la maison, qui se comporte comme un service de streaming.** On demande un film ou une série depuis le téléphone ou la télé, et il arrive dans Kodi, le lecteur de la télé, dans la meilleure qualité disponible, avec les bonnes langues et les bons sous-titres. C'est la copie publique et nettoyée d'une installation réelle : un projet personnel publié tel quel, pas un produit fini. Un [kit d'installation](#installer-chez-soi) l'accompagne ; il n'a encore été essayé que sur des machines virtuelles et contre une fausse box.
 
-| Accueil de la page | Fiche d'un titre à demander | Suivi d'une demande | Sur le téléphone |
-|---|---|---|---|
-| ![Accueil de la page « Mes demandes »](docs/captures/pwa-accueil.jpg) | ![Fiche : un seul bouton doré, « Demander »](docs/captures/pwa-fiche.jpg) | ![Suivi d'une demande : Demandé, Recherche d'une version, Version choisie, Récupération, Prêt à regarder](docs/captures/pwa-suivi.jpg) | ![Regarder ou télécharger l'original sur le téléphone](docs/captures/pwa-sur-ce-telephone.jpg) |
+<p align="center">
+<a href="#demander-un-film-ou-une-série">Demander</a> ·
+<a href="#obtenir-la-meilleure-version">Trouver</a> ·
+<a href="#regarder-sur-la-télé-ou-le-téléphone">Regarder</a> ·
+<a href="#architecture-et-automatisations">En coulisses</a> ·
+<a href="#installer-chez-soi">Installer</a> ·
+<a href="#limites-et-avertissement">Limites</a> ·
+<a href="#crédits-et-licences">Crédits</a> ·
+<a href="docs/">Documentation</a>
+</p>
 
-Les captures sont faites sur la vraie page, avec des **données de démonstration** : films libres de droits ou du domaine public, demandes « en cours » simulées, aucune note, aucun historique de visionnage, profil principal affiché « Parent ». Aucune écriture n'est partie vers le serveur pendant les prises de vue. D'autres captures : [recherche](docs/captures/pwa-recherche.jpg), [fiche d'un titre de la médiathèque](docs/captures/pwa-fiche-mediatheque.jpg), [Choisir la version](docs/captures/pwa-versions.jpg) (versions d'exemple), [télécommande](docs/captures/pwa-telecommande.jpg), [Réglages › Apparence](docs/captures/pwa-reglages.jpg), [mode clair](docs/captures/pwa-clair.jpg), [sur ordinateur](docs/captures/pwa-ordinateur.jpg), [Ombi](docs/captures/ombi-decouvrir.png). Il n'y a pas de capture de la box : la nouvelle interface de Kodi n'a pas encore été vue sur un écran (voir [docs/box-kodi.md](docs/box-kodi.md)).
+<p align="center"><img src="docs/visuels/ecrans.webp" alt="Un téléviseur affiche une liste de films libres, Sintel sélectionné ; à ses côtés, deux téléphones montrent l'accueil de la page, avec Big Buck Bunny à la une, et la fiche de Tears of Steel avec le bouton « Lire sur la TV »." width="100%"></p>
 
-## Fonctionnalités
+De vraies captures dans un décor dessiné, avec des films libres et des **données de démonstration**.
 
-- **Demander** depuis une page web installable (PWA « Mes demandes » : sur chaque fiche, un seul bouton doré selon l'état du titre, « Demander », « Me prévenir », « Reprendre » ou « Lire sur la TV » ; une série entière se demande d'un geste), depuis Kodi (fiche TMDb Helper, menu contextuel) ou depuis Ombi. Recherche tolérante aux fautes ; assistant en langage naturel servi par un modèle local, qui ne propose que des titres présents dans les données.
-- **Récupérer** : Prowlarr cherche, Radarr et Sonarr choisissent, Decypharr fait passer la version retenue par un débrideur (AllDebrid). Le fichier est monté, pas copié : la bibliothèque contient des liens symboliques.
-- **Choisir comment regarder** : tout de suite en streaming (version déjà en cache chez le débrideur), ajout à la médiathèque, ou « Garder sur le disque » pour une copie locale vérifiée à l'octet, y compris d'une série entière (chaque épisode copié et vérifié au même chemin que le lien qu'il remplace).
-- **Choisir la version** : la liste de toutes les versions connues d'un film, d'un épisode ou d'une saison, avec taille, image, son, langues et disponibilité immédiate (« Prête » ou non) ; on en regarde une tout de suite ou on la garde, et « Garder mon choix » la protège des remplacements automatiques.
-- **Viser la meilleure qualité** que la box sait lire : Dolby Vision profil 7 FEL, puis MEL, puis profil 8, puis HDR10 ; son TrueHD Atmos, DTS:X ou DTS-HD MA. Des files de remplacement remontent les titres vers une meilleure version quand elle apparaît, sous plafond et budget de requêtes. Une demande introuvable est recherchée de nouveau, puis acceptée par paliers (une version correcte au bout de 24 h, une autre langue au bout de 72 h), et remplacée quand la bonne version arrive.
-- **Respecter les langues** : version originale sous-titrée pour les films étrangers, version française pour les films français, japonais sous-titré pour les animés, MULTi pour les dessins animés. Bazarr complète les sous-titres selon la langue audio réelle. Les pistes mal étiquetées ont été identifiées par écoute (reconnaissance de langue locale), et un traitement de nuit remplace les versions en VF seule par des versions VF + VO, vérifiées avant et après import, avec retour automatique en cas d'échec.
-- **Regarder sur la télé** : Kodi sur une box CoreELEC, habillage Arctic Fuse 3 retouché par des patchs réversibles : accueil réduit à 8 rangées, « Passer l'intro », enchaînement des épisodes calculé sur la médiathèque, panneau d'infos techniques, profil Enfants, séance hebdomadaire de bandes-annonces, mode secours quand le serveur est éteint. Le téléviseur s'allume (Wake-on-LAN) et s'éteint par le réseau, avec une extinction automatique quand rien n'est regardé.
-- **Piloter depuis le téléphone** : télécommande complète avec bouton Allumer / Éteindre du téléviseur, « Lire sur la TV », et phrases libres (« lance tel film en VO ») traduites en actions prises dans une liste fermée.
-- **Une page refaite** : présentation épurée, mode clair, sombre ou automatique, mise en page pour téléphone, tablette et ordinateur, raccourcis clavier ; suivi d'une demande étape par étape (« Demandé › Recherche d'une version › Version choisie › Récupération › Prêt à regarder ») avec « Et ensuite ? ».
-- **Des notifications qui se taisent** : le téléphone ne sonne que pour « disponible » et les vraies pannes ; le reste est repris le lendemain à 07:30 dans un bilan du matin, sans son.
-- **Un profil par personne** : chacun a sa liste, ses notes, ses suggestions et son bilan du matin, sur la page comme sur la télé (« Qui regarde ? » à l'allumage). Pas de mot de passe ; le profil Enfants ne voit que les titres familiaux.
-- **La santé des fichiers** : la nuit, chaque film et épisode est vérifié (lisible, complet, bonne durée, langues) ; la page propose, rien n'est supprimé tout seul.
-- **Le home cinéma** : un guide simple pour vérifier que l'image et le son arrivent intacts jusqu'au téléviseur et à la barre de son, et une fiche de la chaîne de la maison qui sert à l'affichage : [installation/GUIDE-HOME-CINEMA.md](installation/GUIDE-HOME-CINEMA.md).
-- **Regarder sur le téléphone** : l'original d'abord, dans VLC ou Infuse, avec un contrôle avant lecture et un journal « pourquoi ça n'a pas marché » ; lecture dans le navigateur (HLS converti à la volée) ; téléchargement de l'original. Les fichiers passent par un petit service séparé, si bien qu'un redémarrage de la page ne coupe plus une lecture.
-- **Noter et découvrir** : notes et état vu / non vu modifiables depuis la page puis envoyés à Kodi quand la box est libre, suggestions « Pour toi », collections intelligentes, bilan de visionnage.
-- **Surveiller** : tableau de bord Homepage, notifications ntfy, tests hors ligne chaque nuit en bac à sable (33 séries, toutes vertes la nuit du 24/12/2026), contrôle de bout en bout chaque matin, sauvegardes relues chaque nuit et pile entière reconstruite chaque semaine dans un bac isolé ; une partie des unités systemd en bac à sable (voir « Limites »).
+<details>
+<summary><b>Toutes les captures, et comment elles ont été faites</b></summary>
 
-## Architecture
+- **Demander et suivre** : [accueil](docs/captures/pwa-accueil.jpg), [recherche](docs/captures/pwa-recherche.jpg), [fiche d'un titre à demander](docs/captures/pwa-fiche.jpg), [suivi d'une demande](docs/captures/pwa-suivi.jpg), [Ombi](docs/captures/ombi-decouvrir.png).
+- **Choisir et regarder** : [fiche d'un titre de la médiathèque](docs/captures/pwa-fiche-mediatheque.jpg), [Choisir la version](docs/captures/pwa-versions.jpg) (versions d'exemple), [sur le téléphone](docs/captures/pwa-sur-ce-telephone.jpg), [télécommande](docs/captures/pwa-telecommande.jpg).
+- **Présentation** : [Réglages › Apparence](docs/captures/pwa-reglages.jpg), [mode clair](docs/captures/pwa-clair.jpg), [sur ordinateur](docs/captures/pwa-ordinateur.jpg).
+- **Sur la télé** (Kodi, habillage Arctic Fuse 3 en 3.8.8 sur fond noir) : [accueil](docs/captures/box-accueil.jpg), [fiche](docs/captures/box-fiche.jpg) et [liste](docs/captures/box-liste.jpg), avec l'heure de fin du film. Voir [docs/box-kodi.md](docs/box-kodi.md).
+
+Les captures de la page viennent de la vraie page : films libres de droits ou du domaine public, demandes « en cours » simulées, aucune note, aucun historique de visionnage, profil principal affiché « Parent ». Aucune écriture n'est partie vers le serveur pendant les prises de vue. Sur la télé, la fiche et la liste montrent des films libres de la fondation Blender. L'[accueil de la télé](docs/captures/box-accueil.jpg) montre une vraie médiathèque, publiée avec l'accord de son propriétaire.
+
+</details>
+
+<p align="center"><img src="docs/visuels/acte-1.svg" alt="Acte I : Demander" width="100%"></p>
+
+## Demander un film ou une série
+
+Tout commence par une envie de film. On ouvre « Mes demandes », une page web qui s'installe sur le téléphone comme une application, et on appuie sur un bouton.
+
+<p align="center"><img src="docs/visuels/scene-demander.webp" alt="Trois téléphones côte à côte : la fiche d'Elephants Dream avec le bouton « Demander », le suivi de la demande Cosmos Laundromat à 42 %, et le choix entre trois versions de Tears of Steel." width="100%"></p>
+
+- **Un seul bouton doré par fiche**, selon l'état du titre : « Demander », « Me prévenir », « Reprendre » ou « Lire sur la TV ». Une série entière se demande d'un geste.
+- **Un suivi étape par étape** : Demandé › Recherche d'une version › Version choisie › Récupération › Prêt à regarder, avec « Et ensuite ? » pour savoir ce qui vient.
+- **Des notifications qui se taisent** : le téléphone ne sonne que pour « disponible » et les vraies pannes. Le reste est repris le lendemain à 07:30 dans un bilan du matin, sans son.
+
+<details>
+<summary><b>Recherche, assistant et autres façons de demander</b></summary>
+
+- La recherche tolère les fautes de frappe.
+- Un assistant répond aux questions en langage naturel. Il est servi par un modèle local et ne propose que des titres présents dans les données.
+- On peut aussi demander depuis Kodi (fiche TMDb Helper, menu contextuel) ou depuis le portail Ombi.
+- La page a une présentation épurée, un mode clair, sombre ou automatique, une mise en page pour téléphone, tablette et ordinateur, et des raccourcis clavier.
+
+</details>
+
+<details>
+<summary><b>Un profil par personne, des notes et des suggestions</b></summary>
+
+- Chacun a sa liste, ses notes, ses suggestions et son bilan du matin, sur la page comme sur la télé (« Qui regarde ? » à l'allumage).
+- Il n'y a pas de mot de passe entre les profils. Le profil Enfants ne voit que les titres familiaux.
+- Les notes et l'état vu / non vu se modifient depuis la page, puis sont envoyés à Kodi quand la box est libre.
+- Pour découvrir : suggestions « Pour toi », collections intelligentes, bilan de visionnage.
+
+</details>
+
+Pour aller plus loin : [la page « Mes demandes »](docs/pwa.md).
+
+<p align="center"><img src="docs/visuels/acte-2.svg" alt="Acte II : Trouver la meilleure copie" width="100%"></p>
+
+## Obtenir la meilleure version
+
+La demande est partie, la pile prend le relais. Elle interroge des **indexeurs** (des catalogues de versions disponibles), retient la meilleure et la confie à un **débrideur** : un service en ligne sur abonnement, ici AllDebrid, qui récupère le fichier et le met à disposition.
+
+<p align="center"><img src="docs/visuels/trajet.svg" alt="Le trajet d'un film en cinq étapes : demandé, recherche d'une version, version choisie, récupération, prêt à regarder" width="100%"></p>
+
+- **La meilleure qualité que la box sait lire**, en image comme en son. Quand une meilleure version apparaît, elle peut remplacer l'ancienne.
+- **La bonne langue** : version originale sous-titrée pour les films étrangers, version française pour les films français, japonais sous-titré pour les animés, français et langue d'origine (MULTi) pour les dessins animés.
+- **Le dernier mot reste au spectateur** : « Choisir la version » montre toutes les versions connues, et « Garder mon choix » protège la sienne des remplacements automatiques.
+
+<details>
+<summary><b>Qui fait quoi, et où est le fichier</b></summary>
+
+Prowlarr cherche, Radarr (films) et Sonarr (séries) choisissent, Decypharr fait passer la version retenue par le débrideur. Le fichier est monté, pas copié : la bibliothèque contient des liens symboliques, c'est-à-dire des raccourcis vers le fichier.
+
+On choisit ensuite comment regarder :
+
+- **tout de suite**, en streaming, si la version est déjà en cache chez le débrideur ;
+- **dans la médiathèque**, en l'y ajoutant ;
+- **« Garder sur le disque »**, pour une copie locale vérifiée à l'octet, y compris d'une série entière : chaque épisode est copié et vérifié au même chemin que le lien qu'il remplace.
+
+« Choisir la version » fonctionne pour un film, un épisode ou une saison. La liste donne la taille, l'image, le son, les langues et la disponibilité immédiate (« Prête » ou non). On regarde une version tout de suite, ou on la garde.
+
+</details>
+
+<details>
+<summary><b>L'ordre de préférence, et les titres introuvables</b></summary>
+
+- **Image** : Dolby Vision profil 7 FEL (couche d'amélioration complète), puis MEL (couche minimale), puis profil 8, puis HDR10.
+- **Son** : TrueHD Atmos, DTS:X ou DTS-HD MA.
+- **Montée en qualité** : des files de remplacement remontent les titres vers une meilleure version quand elle apparaît, sous plafond et budget de requêtes.
+- **Demande introuvable** : elle est recherchée de nouveau, puis acceptée par paliers. Une version correcte au bout de 24 h, une autre langue au bout de 72 h, remplacée quand la bonne version arrive.
+
+</details>
+
+<details>
+<summary><b>Langues, sous-titres et santé des fichiers</b></summary>
+
+- Bazarr complète les sous-titres selon la langue audio réelle.
+- Les pistes mal étiquetées ont été identifiées par écoute, avec une reconnaissance de langue locale.
+- Un traitement de nuit remplace les versions en français seul (VF) par des versions avec français et langue d'origine (VF + VO), vérifiées avant et après import, avec retour automatique en cas d'échec.
+- La nuit, chaque film et épisode est vérifié : lisible, complet, bonne durée, langues. La page propose, rien n'est supprimé tout seul.
+
+</details>
+
+Pour aller plus loin : [qualité et langues](docs/qualite-et-langues.md).
+
+<p align="center"><img src="docs/visuels/acte-3.svg" alt="Acte III : Éteindre la lumière" width="100%"></p>
+
+## Regarder, sur la télé ou le téléphone
+
+Le titre est prêt, il ne reste qu'à s'installer. Sur la télé, Kodi tourne sur une petite box sous CoreELEC. Sur le téléphone, c'est l'original d'abord, dans VLC ou Infuse.
+
+<p align="center"><img src="docs/visuels/scene-salon.webp" alt="Un salon dans la pénombre : le téléviseur affiche la fiche de Tears of Steel ; au premier plan, un téléphone montre la télécommande de la page." width="100%"></p>
+
+- **Sur la télé** : un accueil réduit à 8 rangées, « Passer l'intro », l'enchaînement des épisodes, un profil Enfants, et une séance hebdomadaire de bandes-annonces.
+- **Avec le téléphone en main** : une télécommande complète, « Lire sur la TV », et des phrases libres comme « lance tel film en VO ».
+- **Pour l'image et le son** : un [guide home cinéma](installation/GUIDE-HOME-CINEMA.md) simple, pour vérifier qu'ils arrivent intacts jusqu'au téléviseur et à la barre de son.
+
+Une partie de ces fonctions n'a pas encore été vérifiée en conditions réelles : la liste est dans [« Limites et avertissement »](#limites-et-avertissement).
+
+<details>
+<summary><b>La télé en détail</b></summary>
+
+- L'habillage Arctic Fuse 3 est retouché par des patchs réversibles.
+- L'enchaînement des épisodes est calculé sur la médiathèque.
+- Un panneau affiche les infos techniques de ce qu'on regarde.
+- Un mode secours prend le relais quand le serveur est éteint.
+- Le téléviseur s'allume (Wake-on-LAN, un réveil par le réseau) et s'éteint par le réseau, avec une extinction automatique quand rien n'est regardé. La télécommande du téléphone a son bouton Allumer / Éteindre.
+- Les phrases libres sont traduites en actions prises dans une liste fermée.
+- Une fiche de la chaîne home cinéma de la maison sert à l'affichage.
+
+Voir [box Kodi et téléviseur](docs/box-kodi.md).
+
+</details>
+
+<details>
+<summary><b>Le téléphone en détail</b></summary>
+
+- L'original s'ouvre dans VLC ou Infuse, avec un contrôle avant lecture et un journal « pourquoi ça n'a pas marché ».
+- On peut aussi lire dans le navigateur (HLS converti à la volée) ou télécharger l'original.
+- Les fichiers passent par un petit service séparé : un redémarrage de la page ne coupe plus une lecture.
+
+Voir [regarder sur le téléphone](docs/telephone.md).
+
+</details>
+
+<p align="center"><img src="docs/visuels/coulisses.svg" alt="En coulisses" width="100%"></p>
+
+## Architecture et automatisations
+
+Une machine Linux fait tout tourner : 20 services Docker Compose et plusieurs dizaines de minuteries systemd, les tâches programmées de Linux. Dans le schéma, `porte` est le point d'entrée de la page « Mes demandes » ; il envoie aussi les fichiers lus sur le téléphone.
 
 ```mermaid
 flowchart LR
@@ -45,17 +176,53 @@ flowchart LR
     arr -->|"webhooks"| demandes --> ntfy["ntfy"]
     timers["Minuteries systemd"] -->|"SSH, JSON-RPC"| tv
     timers --> arr
+
+    classDef ecran fill:#D4A54A,stroke:#8A6A2C,color:#000000
+    classDef service fill:#0E0E10,stroke:#D4A54A,color:#F5F0E6
+    classDef dehors fill:#2A2A2E,stroke:#A8A29A,color:#F5F0E6
+    class tel,tv ecran
+    class porte,demandes,ombi,arr,prowlarr,decypharr,biblio,samba,stream,bazarr,ntfy,timers service
+    class idx,debrid dehors
 ```
 
-Une machine Linux fait tout tourner : 19 services Docker Compose (dont `porte`, la porte d'entrée de la page qui sert aussi les fichiers) et environ 70 minuteries systemd (69 dans cette copie, 74 sur la machine d'origine au 24/12/2026 : 5 récentes ne sont pas encore versionnées). Détail des services, des ports, du réseau et du stockage : [docs/architecture.md](docs/architecture.md).
+En laiton, les écrans de la maison ; en noir, le serveur ; en gris, les services extérieurs. Services, ports, réseau et stockage sont décrits dans [docs/architecture.md](docs/architecture.md).
 
-Documentation : [architecture](docs/architecture.md), [mise en route](docs/installation.md), [page « Mes demandes »](docs/pwa.md), [regarder sur le téléphone](docs/telephone.md), [box Kodi et téléviseur](docs/box-kodi.md), [qualité et langues](docs/qualite-et-langues.md), [automatisations](docs/automatisations.md), [sauvegardes, essais de restauration et contrôles](docs/sauvegarde-et-restauration.md).
+### La régie de nuit
 
-## Composants
+Les minuteries (fichiers `scripts/media-*.timer` et `scripts/media-*.path`) couvrent la qualité (inventaire, audit, remplacements), les langues et les sous-titres, les repères, la box (sauvegarde, chien de garde, nettoyage ciblé), la surveillance et les sauvegardes. Quelques exemples :
+
+| Minuterie | Quand | Rôle |
+|---|---|---|
+| `media-ameliorer` | toutes les 3 min et à chaque ticket | « Chercher une meilleure qualité » demandé depuis la télé ou la page |
+| `media-qualite-audit` | chaque semaine | recherche d'une meilleure version, avec plafond de remplacements |
+| `media-reperes` | chaque nuit | calcul des repères « Passer l'intro » et « Épisode suivant » |
+| `media-controle-nuit` | chaque matin | contrôle de bout en bout, une seule notification en cas d'anomalie |
+| `media-sauvegarde` | chaque nuit | archive chiffrée des configurations, testée ensuite par une restauration à blanc |
+| `media-repli-demandes`, `media-repli-series` | toutes les 2 h | demandes introuvables : nouvelle recherche, puis repli progressif |
+| `media-remplacements-langue` | chaque nuit | versions en VF seule remplacées par des VF + VO vérifiées |
+| `media-restauration-essai` | chaque semaine | reconstruction complète de la pile dans un bac isolé |
+
+Tableau complet : [docs/automatisations.md](docs/automatisations.md).
+
+<details>
+<summary><b>Surveillance, tests et sauvegardes</b></summary>
+
+- Un tableau de bord Homepage et des notifications ntfy.
+- Des tests hors ligne chaque nuit, en bac à sable : 33 séries, toutes vertes la nuit du 24/12/2026.
+- Un contrôle de bout en bout chaque matin.
+- Des sauvegardes relues chaque nuit, et la pile entière reconstruite chaque semaine dans un bac isolé.
+- Une partie des unités systemd en bac à sable : l'état exact est dans [« Limites et avertissement »](#limites-et-avertissement).
+
+Voir [sauvegardes, essais de restauration et contrôles](docs/sauvegarde-et-restauration.md).
+
+</details>
+
+<details>
+<summary><b>Les composants, dossier par dossier</b></summary>
 
 | Dossier | Contenu | Documentation |
 |---|---|---|
-| [`compose.yaml`](compose.yaml) | la pile : Decypharr, Prowlarr, Byparr, Radarr, Sonarr, Bazarr, Recyclarr, Cleanuparr, Ombi, Trailarr, Samba, Homepage, ntfy, Diun et les services maison | [architecture](docs/architecture.md) |
+| [`compose.yaml`](compose.yaml) | la pile : Decypharr, Prowlarr, Byparr, Radarr, Sonarr, Bazarr, Recyclarr, Cleanuparr, Ombi, Trailarr, Samba, Homepage, ntfy, Diun, Lingarr et les services maison | [architecture](docs/architecture.md) |
 | [`config/demandes/app/`](config/demandes/app/) | la PWA « Mes demandes » : serveur Python (bibliothèque standard seulement), page, télécommande, assistant | [pwa](docs/pwa.md) |
 | [`config/porte/app/`](config/porte/app/) | point d'entrée de la page et envoi des fichiers lus sur le téléphone | [téléphone](docs/telephone.md) |
 | [`config/stream/app/`](config/stream/app/) | lecture en streaming depuis le débrideur | [architecture](docs/architecture.md) |
@@ -74,45 +241,10 @@ Documentation : [architecture](docs/architecture.md), [mise en route](docs/insta
 | [`outils/box/`](outils/box/) | accès à la box depuis le serveur (SSH, JSON-RPC) | [box Kodi](docs/box-kodi.md) |
 | [`secrets.exemple/`](secrets.exemple/LISEZMOI.md) | noms des variables attendues dans chaque fichier de secrets, sans valeur | [mise en route](docs/installation.md) |
 
-## Démarrage
+</details>
 
-Ce qu'il faut : une machine Linux avec systemd et Docker Compose, une bibliothèque montée, un compte chez un débrideur, des indexeurs, et pour la télé une box CoreELEC avec Kodi 21, Arctic Fuse 3 et TMDb Helper.
-
-Ce qu'il faut fournir : le fichier `.env` (adresse locale, uid et gid, chemins ; modèle [`.env.exemple`](.env.exemple)) et les fichiers de `secrets/` (clé du débrideur, identifiants des indexeurs, accès à la box ; une partie est générée par `scripts/00-preparer.sh` ; liste des noms dans [`secrets.exemple/`](secrets.exemple/LISEZMOI.md)).
-
-Dans l'ordre : préparer (`scripts/00-preparer.sh`), compléter les secrets, construire l'image locale, démarrer la pile, relier les applications par API (`scripts/10-relier.py`, `demandes-relier.py`, `ntfy-relier.py`, `ombi-relier.py`), installer les minuteries, puis préparer la box. Le détail est dans [docs/installation.md](docs/installation.md).
-
-Ce qui est propre à l'installation d'origine, et qu'il faudra adapter : les chemins (`/srv/media-stack`, `/srv/media/...`) et les adresses du réseau local écrits en dur dans les scripts et les unités, le matériel (box, téléviseur, télécommande, disques), les indexeurs. Quelques modules liés à des disques et des données personnels ne sont pas publiés ; les unités qui les appellent sont signalées dans [docs/automatisations.md](docs/automatisations.md).
-
-## Installer chez soi avec le kit
-
-Le dossier [`installation/`](installation/LISEZMOI.md) contient un kit qui fait cette mise en route tout seul, pour un Raspberry Pi 4 (4 Go suffisent), un PC sous Linux ou Windows (WSL), puis une box Ugoos AM6B+ sous CoreELEC. On remplit deux fichiers de réglages (`maison.env`, `secrets-maison.env`), on lance `sudo ./installer.sh --simuler` puis `--appliquer`, et le kit adapte les chemins, les adresses et la taille de la pile à la maison, règle les applications par API et finit par un auto-contrôle. Mode d'emploi : [installation/LISEZMOI.md](installation/LISEZMOI.md). On y choisit aussi les prénoms du foyer (un profil chacun, plus « Enfants ») et, si on veut, les appareils de la chaîne home cinéma.
-
-Ce qui a été essayé, à partir de cette copie publique (et non de l'installation d'origine) :
-
-- **serveur** : installation complète sur un Raspberry Pi 4 **émulé** (Raspberry Pi OS Lite 64 bits vierge) et dans une machine virtuelle Debian 13 vierge réglée comme un Pi 4 de 4 Go, avec une fausse clé de débrideur : auto-contrôle vert, puis mise à jour d'une version à la suivante, retour arrière et désinstallation complète. « Vert » veut dire que la pile tourne, pas qu'un film arrivera : sans abonnement à un débrideur et sans indexeur, rien n'arrive, et l'auto-contrôle le signale sur une ligne à part ;
-- **box** : installation, auto-contrôle et retour arrière contre un faux boîtier CoreELEC (un faux Kodi qui répond comme le vrai), avec les réglages produits par le serveur d'essai ; tests hors ligne du kit.
-
-Ce qui n'a **pas** été essayé : un vrai Raspberry Pi (processeur arm64, carte SD ou disque USB), un vrai PC sous Windows, une vraie box, un vrai compte chez un débrideur et de vrais indexeurs. Le kit est donc à lancer en `--simuler` d'abord, et ses messages « À FAIRE » sont à lire.
-
-## Automatisations
-
-Les minuteries couvrent la qualité (inventaire, audit, remplacements), les langues et les sous-titres, les repères, la box (sauvegarde, chien de garde, nettoyage ciblé), la surveillance et les sauvegardes. Quelques exemples :
-
-| Minuterie | Quand | Rôle |
-|---|---|---|
-| `media-ameliorer` | toutes les 3 min et à chaque ticket | « Chercher une meilleure qualité » demandé depuis la télé ou la page |
-| `media-qualite-audit` | chaque semaine | recherche d'une meilleure version, avec plafond de remplacements |
-| `media-reperes` | chaque nuit | calcul des repères « Passer l'intro » et « Épisode suivant » |
-| `media-controle-nuit` | chaque matin | contrôle de bout en bout, une seule notification en cas d'anomalie |
-| `media-sauvegarde` | chaque nuit | archive chiffrée des configurations, testée ensuite par une restauration à blanc |
-| `media-repli-demandes`, `media-repli-series` | toutes les 2 h | demandes introuvables : nouvelle recherche, puis repli progressif |
-| `media-remplacements-langue` | chaque nuit | versions en VF seule remplacées par des VF + VO vérifiées |
-| `media-restauration-essai` | chaque semaine | reconstruction complète de la pile dans un bac isolé |
-
-Tableau complet : [docs/automatisations.md](docs/automatisations.md).
-
-## Principes d'exploitation
+<details>
+<summary><b>Les règles de la maison (principes d'exploitation)</b></summary>
 
 - Tout script qui écrit a un mode `--simuler` (rien n'est écrit) et un mode `--appliquer`, et le plus souvent un `--retour`.
 - Rien n'est écrit sur la box pendant une lecture, pause comprise ; un verrou partagé sérialise les écritures.
@@ -121,18 +253,123 @@ Tableau complet : [docs/automatisations.md](docs/automatisations.md).
 - Ports publiés sur l'adresse locale et `127.0.0.1` seulement ; conteneurs sans gain de privilèges ; un échec d'unité envoie une notification.
 - Les secrets vivent dans `secrets/`, hors du dépôt. Le script qui produit cette copie bloque la publication s'il y retrouve une valeur de ces fichiers.
 
+</details>
+
+<p align="center"><img src="docs/visuels/monter-sa-salle.svg" alt="Monter sa salle" width="100%"></p>
+
+## Installer chez soi
+
+**Ce qu'il faut réunir :**
+
+- une machine Linux avec systemd et Docker Compose, et une bibliothèque montée ;
+- un compte chez un débrideur et des indexeurs : sans eux, aucun film n'arrive ;
+- pour la télé, une box CoreELEC avec Kodi 21, Arctic Fuse 3 et TMDb Helper.
+
+### Avec le kit
+
+Le dossier [`installation/`](installation/LISEZMOI.md) contient un kit qui fait l'essentiel de la mise en route, pour un Raspberry Pi 4 (4 Go suffisent), un PC sous Linux ou Windows (WSL, le Linux intégré à Windows), puis une box Ugoos AM6B+ sous CoreELEC.
+
+```bash
+git clone --depth 1 https://github.com/jmorin-info/Stack-Media.git kit-media
+cd kit-media/installation/serveur
+cp maison.env.exemple maison.env
+cp secrets-maison.env.exemple secrets-maison.env
+chmod 600 secrets-maison.env
+# remplir les deux fichiers, puis :
+sudo ./installer.sh --simuler     # ne change rien, montre ce qui sera fait
+sudo ./installer.sh --appliquer
+```
+
+Dans les réglages, on choisit aussi les prénoms du foyer (un profil chacun, plus « Enfants ») et, si on veut, les appareils de la chaîne home cinéma. Le kit adapte les chemins, les adresses et la taille de la pile à la maison, règle les applications par API, finit par un auto-contrôle et liste ce qui reste « À FAIRE » à la main.
+
+**Commencer ici : [le mode d'emploi du kit](installation/LISEZMOI.md).**
+
+### Ce qui a été essayé, et ce qui ne l'a pas été
+
+Ces essais partent de cette copie publique, et non de l'installation d'origine.
+
+| | Essayé | **Pas** essayé |
+|---|---|---|
+| **Serveur** | un Raspberry Pi 4 **émulé** et une machine virtuelle Debian 13, avec une fausse clé de débrideur | un vrai Raspberry Pi (processeur arm64, carte SD ou disque USB), un vrai PC sous Windows |
+| **Box** | un faux boîtier CoreELEC | une vraie box |
+| **Services** | | un vrai compte chez un débrideur, de vrais indexeurs |
+
+Le kit est donc à lancer en `--simuler` d'abord. Un auto-contrôle « vert » veut dire que la pile tourne, pas qu'un film arrivera ; une ligne à part le précise.
+
+<details>
+<summary><b>Le détail des essais du kit</b></summary>
+
+- **Serveur** : installation complète sur un Raspberry Pi 4 émulé (Raspberry Pi OS Lite 64 bits vierge) et dans une machine virtuelle Debian 13 vierge réglée comme un Pi 4 de 4 Go. Auto-contrôle vert, puis mise à jour d'une version à la suivante, retour arrière et désinstallation complète.
+- **Box** : installation, auto-contrôle et retour arrière contre un faux boîtier CoreELEC (un faux Kodi qui répond comme le vrai), avec les réglages produits par le serveur d'essai ; tests hors ligne du kit.
+
+</details>
+
+<details>
+<summary><b>Installer à la main, sans le kit</b></summary>
+
+**À fournir** : le fichier `.env` (adresse locale, uid et gid, chemins ; modèle [`.env.exemple`](.env.exemple)) et les fichiers de `secrets/` (clé du débrideur, identifiants des indexeurs, accès à la box). Une partie est générée par `scripts/00-preparer.sh` ; la liste des noms est dans [`secrets.exemple/`](secrets.exemple/LISEZMOI.md).
+
+**Dans l'ordre** :
+
+1. préparer (`scripts/00-preparer.sh`) ;
+2. compléter les secrets ;
+3. construire l'image locale ;
+4. démarrer la pile ;
+5. relier les applications par API (`scripts/10-relier.py`, `demandes-relier.py`, `ntfy-relier.py`, `ombi-relier.py`) ;
+6. installer les minuteries ;
+7. préparer la box.
+
+Le détail est dans [docs/installation.md](docs/installation.md).
+
+**À adapter**, car propre à l'installation d'origine : les chemins (`/srv/media-stack`, `/srv/media/...`) et les adresses du réseau local écrits en dur dans les scripts et les unités, le matériel (box, téléviseur, télécommande, disques), les indexeurs. Quelques modules liés à des disques et des données personnels ne sont pas publiés ; les unités qui les appellent sont signalées dans [docs/automatisations.md](docs/automatisations.md).
+
+</details>
+
+### Toute la documentation
+
+[Architecture](docs/architecture.md) · [mise en route](docs/installation.md) · [page « Mes demandes »](docs/pwa.md) · [regarder sur le téléphone](docs/telephone.md) · [box Kodi et téléviseur](docs/box-kodi.md) · [qualité et langues](docs/qualite-et-langues.md) · [automatisations](docs/automatisations.md) · [sauvegardes, essais de restauration et contrôles](docs/sauvegarde-et-restauration.md)
+
+<p align="center"><img src="docs/visuels/avant-la-seance.svg" alt="Avant la séance : limites et avertissement" width="100%"></p>
+
 ## Limites et avertissement
 
-- C'est une installation personnelle : les scripts supposent ses chemins, son réseau et son matériel. Il faut lire avant de lancer, et toujours commencer par `--simuler`.
-- Le projet dépend d'un service de débridage (ici AllDebrid) et d'indexeurs ; sans eux, seules la page, Kodi et la bibliothèque locale fonctionnent.
-- Certaines fonctions récentes n'ont pas été vérifiées en conditions réelles : l'allumage du téléviseur par le réseau, l'interface épurée de la box, « Choisir la version » sur la box et l'enchaînement des épisodes (posés téléviseur éteint, sans contrôle à l'écran), la lecture dans VLC et Infuse sur un vrai iPhone (seul le moteur de Safari a été essayé, sous Linux). Le détail est dans chaque page de documentation.
-- Sécurité des unités : sur la machine d'origine (24/12/2026), presque toutes les unités tournent en root ; 55 services sur 82 ont un système de fichiers en lecture seule et des droits réduits, les autres pas encore. Les tests de la nuit parlent à de faux serveurs : ils ne prouvent rien sur la vraie box, le vrai débrideur ni les vrais indexeurs.
-- Accès à distance : dans l'installation d'origine, la page est joignable hors de la maison par un réseau privé virtuel dont le relais arrive comme une connexion locale ; elle y est donc ouverte **sans identifiant**, contrairement à ce que prévoit le code pour « ailleurs ». C'est acceptable seulement si ce réseau privé ne contient que des appareils de confiance.
-- Les patchs de l'habillage visent des versions précises d'Arctic Fuse 3 et de TMDb Helper ; une mise à jour peut les rendre inopérants (`scripts/af3-patchs.sh --verifier` le détecte).
-- L'assistant suppose un modèle local servi par Ollama sur la même machine ; sans lui, la page revient à une recherche par règles.
+À lire avant d'installer quoi que ce soit.
+
+- **Droit d'auteur** : chacun est responsable de l'usage qu'il fait de ces outils et du respect du droit d'auteur dans son pays.
+- **Une installation personnelle** : les scripts supposent ses chemins, son réseau et son matériel. Il faut lire avant de lancer, et toujours commencer par `--simuler`.
+- **Des services extérieurs nécessaires** : le projet dépend d'un service de débridage (ici AllDebrid) et d'indexeurs. Sans eux, seules la page, Kodi et la bibliothèque locale fonctionnent.
+
+**Pas encore vérifié en conditions réelles** (le détail est dans chaque page de documentation) :
+
+- l'allumage et l'extinction du téléviseur par le réseau ;
+- l'interface épurée de la box, « Choisir la version » sur la box et l'enchaînement des épisodes, posés téléviseur éteint, sans contrôle à l'écran ;
+- la lecture dans VLC et Infuse sur un vrai iPhone : seul le moteur de Safari a été essayé, sous Linux.
+
+**Sécurité** :
+
+- **Droits des unités** : sur la machine d'origine (24/12/2026), presque toutes les unités tournent en root. 55 services sur 82 ont un système de fichiers en lecture seule et des droits réduits, les autres pas encore.
+- **Portée des tests** : ceux de la nuit parlent à de faux serveurs. Ils ne prouvent rien sur la vraie box, le vrai débrideur ni les vrais indexeurs.
+- **Accès à distance** : la page n'est joignable hors de la maison que par un réseau privé virtuel (Tailscale). Par défaut, un appareil qui arrive par ce chemin doit donner les identifiants de la page ; la variable `PORTE_TAILNET_CONFIANCE` de la porte, vide par défaut, dispense un par un les appareils de confiance.
+
+**Bon à savoir** :
+
+- Les patchs de l'habillage visent des versions précises d'Arctic Fuse 3 et de TMDb Helper. Une mise à jour peut les rendre inopérants (`scripts/af3-patchs.sh --verifier` le détecte).
+- L'assistant suppose un modèle local servi par Ollama sur la même machine. Sans lui, la page revient à une recherche par règles.
 - Les commentaires du code sont en français et gardent des références au journal de travail d'origine (dates, noms de chantiers).
-- Chacun est responsable de l'usage qu'il fait de ces outils et du respect du droit d'auteur dans son pays.
 
-## Crédits
+<p align="center"><img src="docs/visuels/generique.svg" alt="Générique : crédits et licences" width="100%"></p>
 
-Radarr, Sonarr, Prowlarr, Bazarr, Recyclarr et les guides TRaSH, Cleanuparr, Decypharr, Byparr, Ombi, Trailarr, Homepage, ntfy, Diun, Samba (image crazymax), yt-dlp, FFmpeg, dovi_tool, Ollama, Kodi, CoreELEC, l'habillage Arctic Fuse 3 et TMDb Helper de jurialmunkey, les icônes Lucide (licence ISC, [`config/homepage/icons/LICENSE-lucide.txt`](config/homepage/icons/LICENSE-lucide.txt)).
+## Crédits et licences
+
+**Avec** : Radarr, Sonarr, Prowlarr, Bazarr, Recyclarr et les guides TRaSH, Cleanuparr, Decypharr, Byparr, Ombi, Trailarr, Homepage, ntfy, Diun, Lingarr, Samba (image crazymax), yt-dlp, FFmpeg, dovi_tool, Ollama, Kodi, CoreELEC, l'habillage Arctic Fuse 3 et TMDb Helper de jurialmunkey, les icônes Lucide (licence ISC, [`config/homepage/icons/LICENSE-lucide.txt`](config/homepage/icons/LICENSE-lucide.txt)).
+
+**À l'écran** : *Elephants Dream*, *Big Buck Bunny*, *Sintel*, *Tears of Steel* et *Cosmos Laundromat*, films libres de la fondation Blender (© Blender Foundation, licence Creative Commons Attribution).
+
+**Code repris de Moonlight** (auteur : Skolven), sous licence GPL-2.0-or-later ([texte de la licence](docs/licences/GPL-2.0.txt)), adapté ; l'origine est notée en tête ou à côté de chaque passage :
+
+- [`box/kit/plugin.video.mes.demandes/mes_sagas.py`](box/kit/plugin.video.mes.demandes/mes_sagas.py) : sagas ;
+- [`box/kit/service.reperes.saut/resources/lib/note_fin.py`](box/kit/service.reperes.saut/resources/lib/note_fin.py) et [`note-fin.xml`](box/kit/service.reperes.saut/resources/skins/default/1080i/note-fin.xml) : note de fin de film. L'écran vient du skin de Moonlight, dérivé de p3i.Estuary (pannal, v-lix et contributeurs), lui-même dérivé d'Estuary (phil65, Ichabod Fletchman et l'équipe Kodi), sous licences CC BY-SA 4.0 et GPL 2.0 ;
+- [`box/kit/plugin.video.mes.disques/systeme.py`](box/kit/plugin.video.mes.disques/systeme.py) : éjection et place des disques ;
+- [`scripts/fonctions/calendrier.py`](scripts/fonctions/calendrier.py) : rappel de la veille et agenda « Mes suivis ».
+
+**Licence** : pas de licence d'ensemble pour le dépôt. Les add-ons Kodi du kit portent chacun la leur, indiquée dans leur `addon.xml` (GPL ou, pour les sons, CC0) ; le code repris et les icônes gardent celle de leur origine, indiquée ci-dessus.

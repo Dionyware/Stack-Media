@@ -16,6 +16,10 @@
 # Ce que le script NE fait PAS : aucune commande CEC, aucun JSON-RPC, aucun kodi-send, aucune lecture lancée,
 #   aucune écriture sur la box (pas de verrou KODI-VERROU nécessaire). TV éteinte (hpd_state=0) : Kodi est en
 #   repli 720p et l'OSD peut être vide ; le script le signale (code 4) sans rien tenter.
+# Fiabilité (passage à p3i T5/T5a, 26/12/2026) : depuis T5, Kodi présente l'interface par des tampons AFBC compressés, en 1080p comme
+#   en 4K ; /dev/fb0 garde alors la dernière image LINÉAIRE (accueil d'avant, économiseur noir...) et ne dit plus rien de l'écran.
+#   Session AFBC ouverte par Kodi (descripteur « osd-afbc-scanout ») = code 5 « mesure non fiable », SANS lire fb0. Sous avdvplus R10, le
+#   noyau n'a pas ce mécanisme : rien ne change. Codes : 0 image, 4 noir, 5 non fiable, autre = erreur.
 # Secrets : COREELEC_HOST / COREELEC_PASSWORD lus dans secrets/media.env, jamais affichés ; le mot de passe
 #   transite par un fichier temporaire 600 (sshpass -f, sinon SSH_ASKPASS), supprimé à la sortie.
 set -euo pipefail
@@ -70,8 +74,18 @@ rssh() { "${AUTH[@]}" ssh "${SSHOPT[@]}" "root@$H" "$1" </dev/null; }
 
 echo "== Contrôle de la cible ($H)"
 [[ $(rssh hostname) == CoreELEC ]] || die "hostname inattendu : arrêt"
-rssh 'cat /etc/os-release' | grep -qi '^NAME=.*CoreELEC' || die "l'hôte n'est pas une CoreELEC : arrêt"
-echo "  CoreELEC confirmé"
+# sonde AFBC dans le même appel SSH que os-release ; SONDE_AFBC=ok n'est écrit que si la sonde est allée au bout
+SONDE='[ -e /sys/module/fb/parameters/afbc_scanout_queued_flips ] && echo AFBC_NOYAU=1
+for p in $(pidof kodi.bin); do ls -l /proc/$p/fd 2>/dev/null | grep -q osd-afbc-scanout && echo AFBC_SESSION=1; done
+echo SONDE_AFBC=ok'
+OSR=$(rssh "cat /etc/os-release
+$SONDE")
+grep -qi '^NAME=.*CoreELEC' <<<"$OSR" || die "l'hôte n'est pas une CoreELEC : arrêt"
+VERSION_BOX=$(sed -n 's/^VERSION="\{0,1\}\([^"]*\).*/\1/p' <<<"$OSR" | head -1)
+echo "  CoreELEC confirmé (${VERSION_BOX:-version inconnue})"
+NOYAU_AFBC=0
+if grep -qE '^AFBC_(NOYAU|SESSION)=1' <<<"$OSR"; then NOYAU_AFBC=1; echo "  noyau AFBC : fb0 n'est valable que si Kodi n'a pas de session AFBC"; fi
+non_fiable() { echo "mesure non fiable : $1 ; fb0 ne montre pas l'écran, aucune conclusion"; exit 5; }
 
 G=$(rssh 'f=/sys/class/graphics/fb0; echo "$(cat $f/virtual_size) $(cat $f/bits_per_pixel) $(cat $f/stride) $(cat $f/pan 2>/dev/null || echo -,auto) $(cat /sys/class/amhdmitx/amhdmitx0/hpd_state 2>/dev/null || echo ?)"')
 read -r VS BPP STRIDE PAN HPD <<<"$G"
@@ -82,6 +96,9 @@ LARG=${VS%,*}; HVIRT=${VS#*,}; YOFF=${PAN#*,}
 N=$((STRIDE * HVIRT))
 echo "  fb0 : ${LARG}x${HVIRT}, ${BPP} bpp, stride $STRIDE, pan y=$YOFF, TV hpd_state=$HPD, lecture de $N o"
 [[ $HPD == 1 ]] || echo "  attention : TV éteinte ou non détectée, l'image risque d'être vide"
+
+grep -q '^SONDE_AFBC=ok' <<<"$OSR" || non_fiable "sonde AFBC incomplète"
+if grep -q '^AFBC_SESSION=1' <<<"$OSR"; then non_fiable "interface présentée par tampons AFBC"; fi
 
 # Verrou fb0 (incident du 22/12, plan/am6b/INCIDENT-BOX-20261222.md) : deux lectures simultanées de /dev/fb0
 # peuvent bloquer le noyau 4.9 de la box (double vunmap, soft lockup). Une seule lecture à la fois :
@@ -95,6 +112,10 @@ for essai in 1 2 3 4 5 6 7 8 9 10; do
 done
 flock -u 9
 [[ $ok_fb == 1 ]] || die "lecture de fb0 impossible (verrou de la box occupé ou lecture incomplète) : abandon"
+if [[ $NOYAU_AFBC == 1 ]]; then   # la session a pu s'ouvrir pendant la lecture ; jamais exécuté sous R10
+  S2=$(rssh "$SONDE" || true)
+  if ! grep -q '^SONDE_AFBC=ok' <<<"$S2" || grep -q '^AFBC_SESSION=1' <<<"$S2"; then non_fiable "session AFBC ouverte pendant la lecture (ou sonde muette)"; fi
+fi
 mkdir -p "$DEST"
 set +e; python3 -I "$OUTILS" convertir "$TMP/fb.raw" "$LARG" "$HVIRT" "$STRIDE" "$YOFF" "$DEST/$NOM.png"; rc=$?; set -e
 case $rc in

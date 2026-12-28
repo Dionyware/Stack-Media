@@ -22,6 +22,10 @@ for v in ("NOTIFS_POLITIQUE", "NTFY_ESSAI", "BILAN_PROFILS", "BILAN_PROFILS_ETAT
 tmp = tempfile.mkdtemp(prefix="bilan-profils-")
 os.environ["BILAN_MATIN_ETAT"] = tmp + "/etat"
 import lib_commun as lc   # noqa: E402
+# essais-racine-20261227 : arbre de travail essayé sans montage : la garde des essais de lib_commun (racine et scripts réels figés sur
+# /srv/media-stack) le prendrait pour une copie et rangerait tout en « essai » ; elle voit ici cet arbre comme la pile (aucun effet la nuit)
+if os.path.realpath(SCRIPTS) != "/srv/media-stack/scripts":
+    lc.RACINE, lc.SCRIPTS_REELS = "/srv/media-stack", os.path.realpath(SCRIPTS) + "/"
 import nuit_calme as nc   # noqa: E402
 
 N, ECHECS = [0], []

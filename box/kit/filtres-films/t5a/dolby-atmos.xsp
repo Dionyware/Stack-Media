@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<!-- T5a (et Kodi officiel) : Atmos et DTS:X sont dans le nom du codec -->
+<smartplaylist type="movies">
+    <name>Dolby Atmos</name>
+    <match>all</match>
+    <rule field="audiocodec" operator="is"><value>truehd_atmos</value><value>eac3_ddp_atmos</value></rule>
+    <group>none</group>
+    <order direction="descending">year</order>
+</smartplaylist>

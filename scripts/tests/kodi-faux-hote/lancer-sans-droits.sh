@@ -10,7 +10,8 @@
 # Aucun test n'exige root (le test « changer-mdp-ssh » vise le faux chpasswd du faux hôte) : aucun n'est sauté.
 # Lancé en root par tout-lancer.py (série « kodi-faux-hote ») ; code de sortie = celui de lancer-tests.sh.
 set -euo pipefail
-PILE=/srv/media-stack
+PILE=/srv/media-stack                    # emplacement DANS l'unité transitoire (tmpfs) : toujours celui-ci
+SRC=${MEDIA_STACK_RACINE:-/srv/media-stack}   # essais-racine-20261227 : pile d'où viennent les copies (arbre de travail essayable), défaut inchangé
 [[ $(id -u) == 0 ]] || { echo "à lancer en root (il prépare la copie puis lâche les droits)"; exit 2; }
 # copie dans un dossier visible de systemd (le /tmp de media-tests-nuit est privé) : à côté du dossier de travail de la nuit, sinon /tmp
 BASE=${TESTS_NUIT_TRAVAIL:+${TESTS_NUIT_TRAVAIL%/*}}
@@ -26,10 +27,11 @@ if [[ -r /proc/1/root/ ]] && [[ ! -d /proc/1/root$ST ]]; then
   echo "ÉCHEC : la copie $ST n'est pas visible de systemd (/tmp privé ?) : définir TESTS_NUIT_TRAVAIL vers un dossier partagé" >&2; exit 1
 fi
 install -d -m 0755 "$ST/scripts/tests/kodi-faux-hote" "$ST/plan/am6b/kit"
-for f in kodi-appliquer.sh kodi-activer-connexions.sh kodi-outils.py; do install -m 0755 "$PILE/scripts/$f" "$ST/scripts/$f"; done
-for f in lancer-tests.sh faux-kodi.py faux-arr.py; do install -m 0755 "$PILE/scripts/tests/kodi-faux-hote/$f" "$ST/scripts/tests/kodi-faux-hote/$f"; done
-install -m 0644 "$PILE/plan/am6b/kit/advancedsettings.xml" "$ST/plan/am6b/kit/advancedsettings.xml"
-cp -r "$PILE/plan/am6b/kit/playlists" "$ST/plan/am6b/kit/playlists"; chmod -R a+rX "$ST/plan"
+# reprise-20261227 : garde-kodi.sh (gardes de lecture et KODI-VERROU de kodi-appliquer.sh) copié avec le kit
+for f in kodi-appliquer.sh kodi-activer-connexions.sh kodi-outils.py garde-kodi.sh; do install -m 0755 "$SRC/scripts/$f" "$ST/scripts/$f"; done
+for f in lancer-tests.sh faux-kodi.py faux-arr.py; do install -m 0755 "$SRC/scripts/tests/kodi-faux-hote/$f" "$ST/scripts/tests/kodi-faux-hote/$f"; done
+install -m 0644 "$SRC/plan/am6b/kit/advancedsettings.xml" "$ST/plan/am6b/kit/advancedsettings.xml"
+cp -r "$SRC/plan/am6b/kit/playlists" "$ST/plan/am6b/kit/playlists"; chmod -R a+rX "$ST/plan"
 # TemporaryFileSystem en lecture-écriture (root seul, 0755) : en « :ro », systemd ne peut pas y créer les points de montage plan/ et scripts/
 # (échec 226/NAMESPACE du 25/12) ; le compte d essai ne peut toujours rien y écrire, les deux dossiers montés restent en lecture seule.
 rc=0; systemd-run --quiet --pipe --wait --collect --service-type=exec --unit="essai-kodi-faux-hote-$$" \

@@ -5,7 +5,8 @@ Faux dossier Docker (journal json du conteneur media-demandes, rotation comprise
   - le collecteur compte règles / local / modèle, replis, « rien trouvé », temps médian et 95e centile ;
   - un second passage ne recompte pas les mêmes lignes (curseur) ;
   - aucune autre ligne du journal (texte possible) n'est recopiée ;
-  - le relais : journal borné (3 fichiers au plus), compteur du jour (ok, refus, délai, démarrage à froid), dates en nombre.
+  - le relais : journal borné (3 fichiers au plus), compteur du jour (ok, refus, délai, démarrage à froid), dates en nombre ;
+  - reprise-20261227 : horloge injectée au relais, une seule clé de jour, bascule à 00:30, 05:34, 23:59 et en fin de mois, jour du relais en avance écarté.
 Aucun réseau, aucun service, aucun modèle."""
 import importlib.util, json, os, shutil, sys, tempfile, time
 
@@ -45,19 +46,22 @@ try:
     spec = importlib.util.spec_from_file_location("rel", os.path.join(SCRIPTS, "media-assistant-relais.py"))
     R = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(R)
-    R.compter("ok", 2.5, 0.1)
-    R.compter("ok", 5.7, 4.0)
-    R.compter("refus", raison="GPU occupé")
-    R.compter("delai")
-    R.compter("chauffe")
+    # reprise-20261227 : horloge figée passée à compter() (avant : horloge réelle, puis clé réécrite à la main ; rouge si les appels
+    # chevauchaient minuit). Le relais et le collecteur jouent le même 25/12/2026 18:00.
+    MAINTENANT = time.mktime((2026, 12, 25, 18, 0, 0, 0, 0, -1))
+    MINUIT25 = str(int(time.mktime((2026, 12, 25, 0, 0, 0, 0, 0, -1))))
+    R.compter("ok", 2.5, 0.1, maintenant=MAINTENANT)
+    R.compter("ok", 5.7, 4.0, maintenant=MAINTENANT)
+    R.compter("refus", raison="GPU occupé", maintenant=MAINTENANT)
+    R.compter("delai", maintenant=MAINTENANT)
+    R.compter("chauffe", maintenant=MAINTENANT)
     c = json.load(open(T + "/relais/compteurs.json"))
-    j = next(iter(c["jours"].values()))
+    verifier("relais : une seule clé de jour, celle du 25/12 (horloge injectée)", list(c["jours"]) == [MINUIT25], list(c["jours"]))
+    j = c["jours"].get(MINUIT25) or {}
     verifier("relais : compteur du jour (2 ok, 1 refus, 1 délai, 1 à froid, 1 préchauffage)",
-             (j["appels"], j["ok"], j["refus"], j["delais"], j["froids"], j["chauffes"]) == (4, 2, {"GPU occupé": 1}, 1, 1, 1), j)
+             (j.get("appels"), j.get("ok"), j.get("refus"), j.get("delais"), j.get("froids"), j.get("chauffes")) == (4, 2, {"GPU occupé": 1}, 1, 1, 1), j)
     verifier("relais : clé du jour = epoch de minuit (nombre)", all(k.isdigit() for k in c["jours"]) and isinstance(c["maj"], int))
-    # le relais date son compteur du jour réel ; le reste de l'essai joue le 25/12/2026 : même jour pour les deux (rouge dès le 26/12 sinon)
-    c["jours"] = {str(int(time.mktime((2026, 12, 25, 0, 0, 0, 0, 0, -1)))): j}
-    json.dump(c, open(T + "/relais/compteurs.json", "w"))
+    verifier("relais : « maj » = horloge injectée", c["maj"] == int(MAINTENANT), c["maj"])
     R.JOURNAL_MAX = 300
     import contextlib, io
     with contextlib.redirect_stdout(io.StringIO()):
@@ -69,7 +73,7 @@ try:
     M = importlib.util.module_from_spec(spec)
     sys.path.insert(0, os.path.join(SCRIPTS, "intelligence"))
     spec.loader.exec_module(M)
-    os.environ["INTEL_MAINTENANT"] = str(time.mktime((2026, 12, 25, 18, 0, 0, 0, 0, -1)))
+    os.environ["INTEL_MAINTENANT"] = str(MAINTENANT)
     verifier("collecteur : passage réel", M.main(["--appliquer"]) == 0)
     s = json.load(open(T + "/sortie/assistant/mesures.json"))
     jour25 = lambda x: next(j for j in x["jours"] if j["date"] == "2026-12-25")
@@ -92,6 +96,38 @@ try:
     M.main(["--appliquer"])
     verifier("ligne nouvelle : comptée une fois", jour25(json.load(open(T + "/sortie/assistant/mesures.json")))["demandes"] == 7)
     verifier("simulation : n'écrit rien", M.main(["--simuler"]) == 0)
+
+    # reprise-20261227 : bascule de jour, relais et collecteur à la même horloge figée (00:30, 05:34 = heure des essais de nuit, 23:59,
+    # passage du 31/12 au 01/01) ; un jour du relais en avance sur « maintenant » ne passe plus en tête
+    E = lambda a, mo, jo, h, mi, se=0: time.mktime((a, mo, jo, h, mi, se, 0, 0, -1))
+    M0 = lambda t: str(int(time.mktime(time.localtime(t)[:3] + (0, 0, 0, 0, 0, -1))))
+    dem25 = [{"quand": int(E(2026, 12, 25, 10, 0)), "intention": "recherche", "source": "regles", "redaction": "-", "n": 3, "duree_s": 0.2, "repli": False}]
+    for nom, t, attendu in (("00:30", E(2026, 12, 26, 0, 30), "2026-12-26"), ("05:34", E(2026, 12, 26, 5, 34), "2026-12-26"),
+                            ("23:59", E(2026, 12, 26, 23, 59, 59), "2026-12-26"), ("01/01 00:30", E(2027, 1, 1, 0, 30), "2027-01-01")):
+        R.MESURES = tempfile.mkdtemp(dir=T)
+        R.compter("ok", 1.0, 0.1, maintenant=t)
+        c = json.load(open(R.MESURES + "/compteurs.json"))
+        verifier("bascule %s : relais, une seule clé = minuit du %s" % (nom, attendu),
+                 list(c["jours"]) == [M0(t)] and time.strftime("%Y-%m-%d", time.localtime(int(M0(t)))) == attendu, list(c["jours"]))
+        s = M.calculer(dem25, c, t)
+        verifier("bascule %s : collecteur, jour en tête = %s (appel du relais), 25/12 garde ses demandes" % (nom, attendu),
+                 s["jours"][0]["date"] == attendu and s["jours"][0]["modele"]["appels"] == 1 and s["jours"][0]["demandes"] == 0
+                 and any(j["date"] == "2026-12-25" and j["demandes"] == 1 for j in s["jours"]), [(j["date"], j["demandes"]) for j in s["jours"]])
+    R.MESURES = tempfile.mkdtemp(dir=T)
+    R.compter("ok", 1.0, 0.1, maintenant=E(2026, 12, 31, 23, 59, 30))
+    R.compter("ok", 2.0, 0.1, maintenant=E(2027, 1, 1, 0, 0, 30))
+    c = json.load(open(R.MESURES + "/compteurs.json"))
+    verifier("fin de mois : deux clés (31/12 et 01/01), un appel chacune",
+             sorted(c["jours"]) == sorted([M0(E(2026, 12, 31, 12, 0)), M0(E(2027, 1, 1, 12, 0))]) and all(v["appels"] == 1 for v in c["jours"].values()),
+             {k: v["appels"] for k, v in c["jours"].items()})
+    s = M.calculer([], c, E(2027, 1, 1, 0, 30))
+    verifier("fin de mois : collecteur, 01/01 puis 31/12", [j["date"] for j in s["jours"]] == ["2027-01-01", "2026-12-31"], [j["date"] for j in s["jours"]])
+    s = M.calculer([], c, E(2026, 12, 31, 23, 59, 59))
+    verifier("relais en avance : le 01/01 n'apparaît pas quand « maintenant » est le 31/12 23:59", [j["date"] for j in s["jours"]] == ["2026-12-31"],
+             [j["date"] for j in s["jours"]])
+    s = M.calculer(dem25, {"jours": {M0(E(2026, 12, 26, 5, 34)): {"appels": 4}}}, MAINTENANT)
+    verifier("cas de la nuit du 26/12 : relais daté du 26/12, essai figé au 25/12 → 25/12 en tête, 26/12 écarté",
+             [j["date"] for j in s["jours"]] == ["2026-12-25"] and s["jours"][0]["demandes"] == 1, [j["date"] for j in s["jours"]])
 finally:
     shutil.rmtree(T, ignore_errors=True)
 print("%d vérifications, %d réussies, %d en échec" % (OK + KO, OK, KO))

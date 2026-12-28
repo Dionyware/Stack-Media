@@ -12,6 +12,9 @@
         <setting id="suite" type="boolean" label="32013" help="32014">
           <level>0</level><default>true</default><control type="toggle"/>
         </setting>
+        <setting id="note_fin" type="boolean" label="32015" help="32016">
+          <level>0</level><default>true</default><control type="toggle"/>
+        </setting>
         <setting id="repli_s" type="integer" label="32003">
           <level>0</level><default>85</default>
           <constraints><minimum>30</minimum><step>5</step><maximum>120</maximum></constraints>

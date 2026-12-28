@@ -94,7 +94,7 @@ Les étiquettes de langue des pistes audio sont souvent absentes ou fausses, sur
 [`scripts/qualite/remplacements-langue.py`](../scripts/qualite/remplacements-langue.py) (minuterie `media-remplacements-langue`, chaque nuit à 00:20) remplace, au plus **10 films et 1 ou 2 saisons par nuit**, des versions en VF seule par une version VF + VO en cache chez le débrideur. L'ordre de sécurité pour chaque titre :
 
 1. **avant toute prise** : la version retenue doit être au moins aussi bonne (définition, source, image) ; une version qui perd un cran n'est jamais prise automatiquement. Elle est lue chez le débrideur et sondée par ffprobe : les pistes audio réelles doivent contenir les langues voulues (une piste sans étiquette est écoutée) ; la durée doit coller à l'ancien fichier ou à la durée officielle de l'épisode ;
-2. **prise puis import** : l'ancienne version n'est retirée qu'à l'import de la nouvelle, par Radarr ou Sonarr, dans leur corbeille (60 jours) ;
+2. **prise puis import** : l'ancienne version n'est retirée qu'à l'import de la nouvelle, par Radarr ou Sonarr, dans leur corbeille (7 jours) ;
 3. **après import** : lien valide, nouveau sondage, ancien fichier bien présent dans la corbeille ; en cas d'échec, **retour automatique** (nouvelle version à la corbeille, ancienne remise) ;
 4. deux échecs de vérification de suite arrêtent le traitement jusqu'à une reprise à la main (`--reprendre`).
 

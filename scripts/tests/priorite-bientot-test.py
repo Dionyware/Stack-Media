@@ -4,7 +4,8 @@ Vérifie : fichier absent / périmé / interrupteur coupé -> ordre STRICTEMENT 
 (seul l'ordre change à l'intérieur d'une même classe), même ensemble de titres, même nombre de titres examinés par passage (donc même
 nombre de prises possibles par nuit : plafonds inchangés) ; sur la vraie file des remplacements et le vrai fichier de priorité s'ils existent."""
 import json, os, sys, tempfile, time
-sys.path.insert(0, '/srv/media-stack/scripts/qualite')
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
+sys.path.insert(0, PILE + '/scripts/qualite')
 import qualite_lib as Q
 ok = ko = 0
 def verif(nom, c):

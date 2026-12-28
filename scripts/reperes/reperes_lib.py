@@ -55,7 +55,8 @@ def est_debrid(chemin_hote):
 
 
 def _docker(args, delai):
-    cmd = ["docker", "run", "--rm", "-i", "--network", "none", "--user", "%s:%s" % (PUID, PGID), "--cap-drop", "ALL",
+    # audits-20261227 (AUDIT-PERF §6) : --log-driver none : sortie lue par le tube, plus recopiée par dockerd sur le NVMe
+    cmd = ["docker", "run", "--rm", "-i", "--network", "none", "--log-driver", "none", "--user", "%s:%s" % (PUID, PGID), "--cap-drop", "ALL",
            "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp:size=16m", "--memory", "512m", "--cpus", CPUS,
            "--cpu-shares", "2", "--blkio-weight", "10", "--pids-limit", "64", "--label", "media.reperes=1",
            "-v", SONDE_DIR + "/sonde.py:/sonde.py:ro"]

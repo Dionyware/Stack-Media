@@ -1,12 +1,12 @@
 [Unit]
-Description=Rattrapage Kodi : imports Arr des dernieres 24 h absents de Kodi (V3-02, observation)
+Description=Rattrapage Kodi : absents de Kodi remis en file avec un delai croissant, releve complet chaque jour apres 06:00 (V3-02, kodi-rattrapage-20261228)
 Documentation=file:///srv/media-stack/GUIDE.md
 After=media-stack.service docker.service
 OnFailure=media-notifier-echec@%n.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 -I /srv/media-stack/scripts/kodi-rattrapage.py --verifier
+ExecStart=/usr/bin/python3 -I /srv/media-stack/scripts/kodi-rattrapage.py --auto
 SuccessExitStatus=3
 Nice=10
 TimeoutStartSec=15min

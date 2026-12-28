@@ -93,9 +93,31 @@ def registre():
     return [{"cle": "box", "titre": "Box : points encore ouverts (avec l'agent de la box)", "items": items}] if items else []
 
 
+# vague 3, lot 11 (26/12) : parcours VoiceOver de l'application sur l'iPhone, dix gestes, à cocher par jmorin (« Vu » / « Pas bon »)
+VOICEOVER = (
+    ("Activer VoiceOver", "Réglages de l'iPhone › Accessibilité › VoiceOver, ou triple appui sur le bouton latéral s'il est réglé ainsi.",
+     "L'iPhone lit ce qui est sous le doigt ; un toucher choisit, deux touchers ouvrent."),
+    ("Ouvrir l'application depuis l'écran d'accueil", "Deux touchers sur son icône.", "Le nom de la page est lu, puis la barre du bas."),
+    ("Barre du bas", "Balayer à droite d'un onglet à l'autre.", "Chaque onglet a un nom (Accueil, Médiathèque…) et dit lequel est choisi."),
+    ("Une affiche de l'accueil", "Toucher une affiche de « Reprendre ».", "Le titre est lu (et l'épisode), pas un nom de fichier ni « image »."),
+    ("Ouvrir une fiche", "Deux touchers sur l'affiche.", "Le titre de la fiche est lu en premier ; le bouton doré dit ce qu'il fait."),
+    ("Rester dans la fiche", "Balayer à droite jusqu'au bout de la fiche.", "VoiceOver reste dans la fiche : il ne lit pas l'accueil derrière."),
+    ("Fermer la fiche", "Geste « retour » : deux doigts en Z, ou le bouton Fermer.", "On revient sur l'affiche touchée, pas en haut de l'accueil."),
+    ("Un message de la page", "Marquer un épisode vu (menu « … » de l'épisode).", "Le message « marqué vu » est lu sans déplacer le doigt, avec « Annuler »."),
+    ("Réglages › Taille du texte", "Choisir 130 %, puis revenir à l'accueil et à une fiche.", "Les textes sont plus grands, rien ne déborde à droite, le bouton doré reste visible."),
+    ("Couper VoiceOver", "Même chemin qu'au début.", "Tout redevient normal ; dire ici ce qui a gêné (« Pas bon »)."),
+)
+
+
+def voiceover():
+    return [{"cle": "voiceover", "titre": "iPhone : l'application avec VoiceOver (dix gestes)",
+             "items": [{"id": "V-%d" % i, "titre": t, "valeur": g, "pourquoi": "", "test": attendu, "niveau": "recommandé", "etat": ""}
+                       for i, (t, g, attendu) in enumerate(VOICEOVER, 1)]}]
+
+
 def construire():
     return {"genere": time.strftime("%Y-%m-%dT%H:%M:%S"), "sources": [os.path.relpath(FICHE, PILE), os.path.relpath(REGISTRE, PILE)],
-            "sections": fiche() + registre()}
+            "sections": fiche() + registre() + voiceover()}
 
 
 def main():

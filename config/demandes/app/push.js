@@ -9,7 +9,7 @@ const enf=()=>{try{return typeof profil!=="undefined"&&profil==="enfants"}catch(
 const e_=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const ic_=n=>`<svg class="ic" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 const dire=(t,s)=>{if(typeof msg==="function")msg(t,s)};
-const TYPES=[["probleme","Un problème","triangle-alert"],["arrivee","Arrivé chez toi","download"],["episode","Nouvel épisode","tv"],["sortie","Sortie d'un titre suivi","clapperboard"],["montee","Meilleure version","circle-arrow-up"],["date","Date repoussée","calendar-days"],["annonce","Vient d'être annoncé","info"],["nuit","Cette nuit","moon"]];
+const TYPES=[["probleme","Un problème","triangle-alert"],["arrivee","Arrivé chez toi","download"],["episode","Nouvel épisode","tv"],["sortie","Sortie d'un titre suivi","clapperboard"],["montee","Meilleure version","circle-arrow-up"],["date","Date repoussée","calendar-days"],["annonce","Vient d'être annoncé","info"],["nuit","Cette nuit","moon"],["ensemble","Choisir ensemble","users"],["pas_pret","Pas prêt pour ce soir","captions"]];   /* finitions 26/12 : l'autre adulte a tiré des idées pour ce soir ; vague 3, lot 15 : « Pas prêt pour ce soir » */
 const AU_RESUME=["montee","date","annonce","nuit"];
 let ETAT=null,APPAREIL="";
 const installee=()=>window.matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
@@ -48,31 +48,40 @@ async function desactiver(bloc){
   await lire();rendre(bloc);dire("Notifications désactivées sur cet appareil.")}
 
 function etatType(p,k){return !p.types[k]?"rien":p.sonner[k]?"sonne":"resume"}
+/* idees-vague2-a (26/12) : trois états dits en clair (activées / pas encore activées / refusées), conditions de l'iPhone derrière (i),
+   « M'envoyer un essai » pour le profil en cours (une fois par minute ; simulé sous l'en-tête d'essai). Adresse sécurisée : lienPage(true). */
+const IPHONE=`Sur iPhone, il faut : iOS 16.4 ou plus récent ; l'application ajoutée à l'écran d'accueil (dans Safari : Partager, puis « Sur l'écran d'accueil ») et ouverte depuis son icône ; l'adresse sécurisée de l'application, reconnue par l'iPhone. Ensuite, touche « Activer » et accepte.`;
+const aideI=(id,t)=>`<button type="button" class="d-aide" data-pn-aide="${id}" aria-expanded="false" aria-controls="pn-b-${id}" aria-label="Explication">${ic_("info")}</button></span></div><p class="d-bulle pn-bulle" id="pn-b-${id}" hidden>${e_(t)}</p>`;
+const ligneEtat=(ico,t,s,id,ex)=>`<div class="d-liste"><div class="d-ligne">${ic_(ico)}<span class="d-lib">${e_(t)}${s?`<small>${e_(s)}</small>`:""}</span>${id?`<span class="pn-i">`+aideI(id,ex):"</div>"}</div>`;
+const adresseSure=()=>{try{return ETAT&&ETAT.adresse?ETAT.adresse+"/":(typeof lienPage==="function"?lienPage(true):"")}catch(e){return ""}};   /* revue 27/12 : l'adresse reconnue (.ts.net) d'abord */
+let ESSAI_T=0;
+const essaiLigne=()=>{const r=Math.ceil((ESSAI_T-Date.now())/1000);return `<div class="d-liste"><button type="button" class="d-ligne" data-pn="essai"${r>0?" disabled":""}>${ic_("bell")}<span class="d-lib">M'envoyer un essai<small>${r>0?"Essai demandé : un autre essai possible dans une minute":"Une notification arrive dans la minute, pour ce profil"}</small></span></button></div>`};
 function rendre(m){
   if(!m)return;
-  const titre="";
-  if(!ETAT||!ETAT.disponible){m.innerHTML=`<p class="d-note">Les notifications ne sont pas disponibles pour l'instant. Réessaie dans un moment.</p>`;return}
-  if(location.protocol!=="https:"){m.innerHTML=titre+`<div class="d-liste"><div class="d-ligne">${ic_("info")}<span class="d-lib">Adresse non sécurisée<small>Les notifications ont besoin de l'adresse sécurisée de l'application.</small></span></div>${ETAT.adresse?`<a class="d-ligne d-chev" href="${e_(ETAT.adresse)}/">${ic_("external-link")}<span class="d-lib">Ouvrir l'adresse sécurisée<small class="pn-ad">${e_(ETAT.adresse)}</small></span></a>`:""}
-      <div class="d-ligne">${ic_("share")}<span class="d-lib">Puis, dans Safari : Partager, « Sur l'écran d'accueil »<small>Retire l'ancienne icône, ouvre la nouvelle et reviens ici.</small></span></div></div>`;return}
-  if(!possible()||!installee()){m.innerHTML=titre+`<div class="d-liste"><div class="d-ligne">${ic_("smartphone")}<span class="d-lib">Pas encore possible sur cet appareil<small>Ton iPhone doit être en iOS 16.4 ou plus et l'application sur l'écran d'accueil.</small></span></div>
-      <div class="d-ligne">${ic_("share")}<span class="d-lib">Dans Safari : Partager, puis « Sur l'écran d'accueil »<small>Ouvre ensuite l'application depuis son icône et reviens ici.</small></span></div></div>`;return}
-  if(Notification.permission==="denied"){m.innerHTML=titre+`<div class="d-liste"><div class="d-ligne">${ic_("circle-x")}<span class="d-lib">Notifications refusées pour cette application<small>Autorise-les dans les Réglages de l'iPhone, rubrique Notifications, puis reviens ici.</small></span></div></div>`;return}
-  if(!ETAT.abonne){m.innerHTML=titre+`<p class="d-note">Sois prévenu quand un titre que tu attends arrive, quand un nouvel épisode est là, ou en cas de problème. Tu choisis ensuite ce qui sonne.</p>
-      <div class="pn-act"><button type="button" class="pn-principal" data-pn="activer">${ic_("bell")}Activer les notifications</button></div>
-      <p class="d-note">Pour ce profil, sur cet appareil. Le texte des notifications voyage chiffré jusqu'à ton téléphone.</p>`;return}
+  let h="";
+  if(!ETAT||!ETAT.disponible)h=`<p class="d-note">Les notifications ne sont pas disponibles pour l'instant. Réessaie dans un moment.</p>`;
+  else if(location.protocol!=="https:"){const ad=adresseSure();
+    h=ligneEtat("bell","Pas encore activées","Les notifications ont besoin de l'adresse sécurisée de l'application.","http",IPHONE)+(ad?`<div class="d-liste"><a class="d-ligne d-chev" href="${e_(ad)}">${ic_("external-link")}<span class="d-lib">Ouvrir l'adresse sécurisée</span></a></div>`:"")}
+  else if(possible()&&Notification.permission==="denied")h=ligneEtat("circle-x","Refusées dans les réglages de l'iPhone","Réglages de l'iPhone › Notifications › le nom de l'application › Autoriser les notifications, puis reviens ici.","refus","L'iPhone ne redemande pas la permission une fois refusée : seul ce réglage la rend.");
+  else if(!possible()||!installee())h=ligneEtat("smartphone","Pas encore activées","Ouvre la page depuis l'écran d'accueil (iPhone), puis touche Activer.","ecran",IPHONE)+(ETAT.appareils>0?essaiLigne():"");
+  else if(!ETAT.abonne)h=ligneEtat("bell","Pas encore activées","Touche Activer, puis accepte.","activer",IPHONE)+`<p class="d-note">Sois prévenu quand un titre que tu attends arrive, quand un nouvel épisode est là, ou en cas de problème. Tu choisis ensuite ce qui sonne.</p>
+      <div class="pn-act"><button type="button" class="pn-principal" data-pn="activer">${ic_("bell")}Activer</button></div>
+      <p class="d-note">Pour ce profil, sur cet appareil. Le texte des notifications voyage chiffré jusqu'à ton téléphone.</p>`+(ETAT.appareils>0?essaiLigne():"");
+  if(h){if(m._pnH!==h){m._pnH=h;m.innerHTML=h}return}
   const p=ETAT.preferences;
-  m.innerHTML=titre+`<div class="d-liste"><div class="d-ligne">${ic_("circle-check")}<span class="d-lib">Activées sur cet appareil<small>${ETAT.appareils>1?ETAT.appareils+" appareils pour ce profil":"Pour ce profil"}</small></span></div><button type="button" class="d-ligne" data-pn="essai">${ic_("bell")}<span class="d-lib">Envoyer un essai<small>Une notification arrive sur cet appareil dans la minute</small></span></button></div>
+  h=`<div class="d-liste"><div class="d-ligne">${ic_("circle-check")}<span class="d-lib">Activées sur cet appareil<small>${ETAT.appareils>1?ETAT.appareils+" appareils pour ce profil":"Pour ce profil"}</small></span></div></div>${essaiLigne()}
     ${TYPES.map(([k,l,i])=>`<div class="pn-type"><span class="pn-lib">${ic_(i)}${e_(l)}</span>
       <div class="d-seg pn-seg" role="radiogroup" aria-label="${e_(l)}">${[["sonne","Sonne"],["resume","Résumé"],["rien","Rien"]].filter(([v])=>!(AU_RESUME.includes(k)&&v==="sonne")).map(([v,t])=>`<button type="button" role="radio" data-pn-type="${k}" data-pn-v="${v}" aria-checked="${etatType(p,k)===v}">${t}</button>`).join("")}</div></div>`).join("")}
-    <p class="d-note">Un titre que tu as demandé sonne dès qu'il arrive. Meilleures versions, dates repoussées, annonces et « Cette nuit » arrivent ensemble, dans le résumé du jour. Un problème sonne aussi la nuit.</p>
+    <p class="d-note">Un titre que tu as demandé sonne dès qu'il arrive. Meilleures versions, dates repoussées, annonces et « Cette nuit » arrivent ensemble, dans le résumé du jour. Un problème sonne aussi la nuit. « Pas prêt pour ce soir » reste dans le résumé pendant sa première semaine.</p>
     <div class="d-liste">
       <label class="d-ligne">${ic_("moon")}<span class="d-lib">Heures calmes<small>Rien ne sonne, sauf un problème</small></span><span class="pn-h"><input type="time" data-pn-h="calme.debut" value="${e_(p.calme.debut)}" aria-label="Début des heures calmes"> à <input type="time" data-pn-h="calme.fin" value="${e_(p.calme.fin)}" aria-label="Fin des heures calmes"></span></label>
       <label class="d-ligne">${ic_("calendar-days")}<span class="d-lib">Résumé du jour<small>Une seule notification pour tout ce qui n'a pas sonné</small></span><span class="pn-h"><input type="time" data-pn-h="resume.heure" value="${e_(p.resume.heure)}" aria-label="Heure du résumé" ${p.resume.actif?"":"disabled"}><button type="button" role="switch" class="pn-int" data-pn="resume" aria-checked="${p.resume.actif}" aria-label="Résumé du jour"></button></span></label>
     </div>
-    <div class="d-liste"><button type="button" class="d-ligne" data-pn="couper">${ic_("circle-x")}<span class="d-lib">Désactiver sur cet appareil</span></button></div>`}
+    <div class="d-liste"><button type="button" class="d-ligne" data-pn="couper">${ic_("circle-x")}<span class="d-lib">Désactiver sur cet appareil</span></button></div>`;
+  if(m._pnH!==h){m._pnH=h;m.innerHTML=h}}
 async function regler(m,corps){const d=await poster("/w/push/preferences",corps);if(d.ok){ETAT.preferences=d.preferences;rendre(m)}else dire("Réglage non enregistré pour l'instant : réessaie dans un moment.","err")}
 /* Réglages : une ligne « Notifications » avec son état ; elle ouvre sa propre feuille (aussi depuis le centre, bouton Régler) */
-const resumeEtat=()=>!ETAT||!ETAT.disponible?"Pas disponible pour l'instant":ETAT.abonne?"Activées sur cet appareil":location.protocol!=="https:"?"À activer depuis l'adresse sécurisée":!possible()||!installee()?"À activer depuis l'écran d'accueil":Notification.permission==="denied"?"Refusées dans l'iPhone":"À activer sur cet appareil";
+const resumeEtat=()=>!ETAT||!ETAT.disponible?"Pas disponible pour l'instant":ETAT.abonne?"Activées sur cet appareil":location.protocol!=="https:"?"Pas encore activées : il faut l'adresse sécurisée":possible()&&Notification.permission==="denied"?"Refusées dans les réglages de l'iPhone":!possible()||!installee()?"Pas encore activées : depuis l'écran d'accueil":"Pas encore activées";
 async function ouvrir(){
   if(enf()||typeof window.designFeuille!=="function")return;
   const f=window.designFeuille("pn-feuille","Notifications"),c=f.querySelector(".d-feuille-c")||f;c.innerHTML="";
@@ -94,19 +103,23 @@ async function bloc(c){
     if(b.dataset.pn==="activer")activer(m);
     else if(b.dataset.pn==="couper")desactiver(m);
     else if(b.dataset.pn==="resume"){ev.preventDefault();regler(m,{resume:{actif:b.getAttribute("aria-checked")!=="true"}})}
-    else if(b.dataset.pn==="essai")poster("/w/push/essai",{appareil:APPAREIL}).then(d=>dire(d.message||"Essai impossible pour l'instant.",d.ok?undefined:"err"))});
+    else if(b.dataset.pn==="essai"){if(Date.now()<ESSAI_T)return;ESSAI_T=Date.now()+60000;rendre(m);   /* une fois par minute (la station le garde aussi) */
+      poster("/w/push/essai",{appareil:APPAREIL}).then(d=>{dire(d.message||"Essai impossible pour l'instant.",d.ok?"ok":"err");
+        if(!d.ok&&!d.attendre)ESSAI_T=0;else if(d.attendre)ESSAI_T=Date.now()+d.attendre*1000;rendre(m);setTimeout(()=>{if(Date.now()>=ESSAI_T)rendre(m)},Math.max(0,ESSAI_T-Date.now())+50)})}});
+  m.addEventListener("click",ev=>{const a=ev.target.closest("[data-pn-aide]");if(!a)return;const p=m.querySelector("#pn-b-"+a.dataset.pnAide);if(!p)return;p.hidden=!p.hidden;a.setAttribute("aria-expanded",String(!p.hidden))});
   m.addEventListener("change",ev=>{const i=ev.target.closest("[data-pn-h]");if(!i||!i.value)return;const [bloc,k]=i.dataset.pnH.split(".");regler(m,{[bloc]:{[k]:i.value}})});
   await lire();rendre(m)}
 const style=document.createElement("style");
 style.textContent=`#pn-feuille .d-note{font-size:14px;line-height:1.45;color:var(--t2);padding:0 16px 12px;margin:0}#pn-feuille .d-seg{margin-inline:16px}.pn-ad{overflow-wrap:anywhere}a.d-ligne{text-decoration:none;color:var(--t1)}.pn-act{padding:4px 16px 12px}.pn-principal{width:100%;min-height:48px;border-radius:var(--r);background:#D4A54A!important;color:#000!important;font-size:16px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:8px}
 .pn-principal svg{width:20px;height:20px}.pn-type{padding:0 0 4px}.pn-lib{display:flex;align-items:center;gap:8px;padding:6px 16px 0;font-size:16px;color:var(--t1)}.pn-lib svg{width:18px;height:18px;color:var(--t2)}
 .pn-seg{margin-top:6px}.pn-h{display:inline-flex;align-items:center;gap:6px;color:var(--t2);font-size:14px}.pn-h input::-webkit-calendar-picker-indicator{display:none}.pn-h input{background:var(--s2);color:var(--t1);border:0;border-radius:8px;min-height:44px;padding:0 8px;font:inherit}
+.pn-i{margin-left:auto;flex:none}#pn-feuille .pn-bulle{margin:0;padding:0 16px 12px 50px;font-size:14px;line-height:1.45;color:var(--t2)}.pn-principal:disabled{opacity:.6}
 .pn-int{width:48px;height:44px;min-height:44px;min-width:48px;padding:0;border:0;background:none!important;position:relative;flex:none}.pn-int::before{content:"";position:absolute;inset:8px 0;border-radius:14px;background:var(--s3)}.pn-int::after{content:"";position:absolute;top:11px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform .15s}
 .pn-int[aria-checked="true"]::before{background:#D4A54A}.pn-int[aria-checked="true"]::after{transform:translateX(20px)}`;
 document.head.appendChild(style);
 new MutationObserver(()=>{const f=document.querySelector("dialog.d-reglages[open]");if(f)reglages(f)}).observe(document.body,{subtree:true,attributes:true,attributeFilter:["open"]});
 /* à l'ouverture et au retour dans l'application : pastille à jour, abonnement redonné si besoin */
-lire();document.addEventListener("visibilitychange",()=>{if(!document.hidden)lire()});
+lire();document.addEventListener("retour-app",()=>lire());   /* lot A 26/12 : retour au premier plan limité (page.html) */
 /* une notification touchée pendant que l'application est ouverte : le service worker donne l'adresse à ouvrir */
 if("serviceWorker" in navigator)navigator.serviceWorker.addEventListener("message",ev=>{const d=ev.data||{};if(d.push==="ouvrir"&&typeof d.lien==="string"&&d.lien.startsWith("#")){location.hash=d.lien}});
 })();

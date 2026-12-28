@@ -24,6 +24,14 @@
         <setting id="ouverture" type="boolean" label="32013" help="32053">
           <level>0</level><default>true</default><control type="toggle"/>
         </setting>
+        <setting id="carton" type="boolean" label="32070" help="32073">
+          <level>0</level><default>true</default><control type="toggle"/>
+        </setting>
+        <setting id="carton_duree" type="integer" label="32071" help="32074">
+          <level>0</level><default>8</default>
+          <constraints><minimum>5</minimum><step>1</step><maximum>20</maximum></constraints>
+          <control type="slider" format="integer"><popup>false</popup></control>
+        </setting>
         <setting id="portee" type="integer" label="32060" help="32064">
           <level>0</level><default>1</default>
           <constraints><options><option label="32061">0</option><option label="32062">1</option></options></constraints>

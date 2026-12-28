@@ -40,6 +40,28 @@ C_AP = ('                <include content="Info_Title" condition="$PARAM[include
         '                <include content="Object_Control" condition="![$PARAM[include_title]]">\n                    <param name="control">group</param>\n'
         '                    <height>$PARAM[title_h]</height>\n                </include>')
 
+# af3-suivi (27/12/2026) : depuis la 3.8, Info_Title a déjà ces deux paramètres, sous les noms height et logo_height. Dans ce cas on ne touche plus
+# au bloc Info_Title et Info_Panel lui passe les noms d'AF3 ; le rendu voulu est le même.
+NATIF = '        <param name="height">info_title_h</param>\n        <param name="logo_height">info_title_logo_h</param>\n'
+C_AP_NATIF = C_AP.replace('<param name="title_h">$PARAM', '<param name="height">$PARAM').replace('<param name="logo_h">$PARAM', '<param name="logo_height">$PARAM')
+
+
+class SiNonNatif:
+    """Édition inutile quand AF3 a déjà les paramètres (elle compte alors comme présente)."""
+    def __init__(self, edition): self.nom, self.e = edition.nom, edition
+    def present(self, t): return NATIF in t or self.e.present(t)
+    def appliquer(self, t): return t if NATIF in t else self.e.appliquer(t)
+    def retour(self, t): return t if NATIF in t else self.e.retour(t)
+
+
+class AppelTitre:
+    nom = 'Info_Panel appel Info_Title'
+    def _e(self, t): return Rempl(self.nom, C_AV, C_AP_NATIF if NATIF in t else C_AP)
+    def present(self, t): return self._e(t).present(t)
+    def appliquer(self, t): return self._e(t).appliquer(t)
+    def retour(self, t): return self._e(t).retour(t)
+
+
 # ---------- Includes_Hubs.xml ----------
 H_AV = ('    <include name="Hub_Spotlight_Info">\n        <control type="group">\n            <top>280</top>\n            <visible>!$EXP[Exp_InfoDialogs]</visible>\n'
         '            <visible>$EXP[Hub_Spotlight_Visible_Expression]</visible>\n')
@@ -96,10 +118,10 @@ def app_boutons(t):
 
 FICHIERS = {
     'Includes_Info.xml': [
-        Rempl('Info_Title', T_AV, T_AP),
-        Bloc('Info_Title logo', 'Info_Title', [('<height>info_title_logo_h</height>', '<height>$PARAM[logo_h]</height>', 4)], '<!-- V3-SPOT-LOGO -->'),
+        SiNonNatif(Rempl('Info_Title', T_AV, T_AP)),
+        SiNonNatif(Bloc('Info_Title logo', 'Info_Title', [('<height>info_title_logo_h</height>', '<height>$PARAM[logo_h]</height>', 4)], '<!-- V3-SPOT-LOGO -->')),
         Rempl('Info_Panel params', P_AV, P_AP),
-        Rempl('Info_Panel appel Info_Title', C_AV, C_AP),
+        AppelTitre(),
         Perso('zone 470 px', app_dim, lambda t: t.replace(DIM, ''), lambda t: DIM in t),
     ],
     'Includes_Hubs.xml': [

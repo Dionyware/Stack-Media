@@ -486,6 +486,37 @@ def tendance(points, seuil_go=SEUIL_LIBRE_GO):
     return (round(pente, 1), max(0, int((libre - seuil_go) / -pente)), max(0, int(libre / -pente)))
 
 
+TRANSFERT_GO = 200          # audit B 26/12 : variation journalière minimale pour parler de déplacement entre disques
+TRANSFERT_NET = 0.3         # ... et la somme des deux variations reste sous 30 % de la plus grande
+
+
+def sans_transferts(serie, cle):
+    """[(epoch, octets libres)] du disque `cle`, recalé : un jour où l'un des disques perd ce que l'autre gagne (déplacement, comme le
+    24/12 : -2 039 Go sur le pool, +1 944 Go sur le Trident) est retiré de la pente ; les autres jours gardent leur variation réelle."""
+    autres = [k for k in DISQUES if k != cle]
+    pts, decal, prec = [], 0, None
+    for h in serie:
+        x = (h.get(cle) or {}).get("libre")
+        if x is None:
+            continue
+        if prec is not None:
+            d = x - (prec.get(cle) or {}).get("libre", x)
+            for k in autres:
+                a, b = (prec.get(k) or {}).get("libre"), (h.get(k) or {}).get("libre")
+                if a is None or b is None:
+                    continue
+                dk = b - a
+                if abs(d) > TRANSFERT_GO * 1e9 and d * dk < 0 and abs(d + dk) < TRANSFERT_NET * max(abs(d), abs(dk)):
+                    decal -= d          # le saut est neutralisé, la suite de la série garde sa pente
+                    break
+        pts.append((h["quand"], x + decal))
+        prec = h
+    if pts:                              # le dernier point garde sa vraie valeur (jours avant seuil calculés sur l'espace réellement libre)
+        k = pts[-1][1] - (serie[-1].get(cle) or {}).get("libre", pts[-1][1])
+        pts = [(t, f - k) for t, f in pts]
+    return pts
+
+
 def releve(appliquer):
     mi = montages()
     l = {"quand": int(maintenant()), "date": time.strftime("%Y-%m-%d")}
@@ -501,8 +532,9 @@ def releve(appliquer):
     hist = lire_releves()
     deja = any(h.get("date") == l["date"] for h in hist)
     res = {}
+    serie = [h for h in hist if h.get("date") != l["date"]] + [l]
     for cle in DISQUES:
-        pts = [(h["quand"], (h.get(cle) or {}).get("libre")) for h in hist if h.get("date") != l["date"]] + [(l["quand"], (l.get(cle) or {}).get("libre"))]
+        pts = sans_transferts(serie, cle)       # audit B 26/12 : un déplacement entre les deux disques n'est pas une consommation
         res[cle] = tendance(pts)
         x = l.get(cle)
         print("%-8s %s ; tendance %s" % (cle, ("%d Go libres sur %d" % (x["libre"] / 1e9, x["total"] / 1e9)) if x else "absent",

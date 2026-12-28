@@ -1,0 +1,11 @@
+# Correctifs B 26/12/2026 (audit B § 2.1)
+[Unit]
+Description=Chien de garde du canal d'alerte : toutes les 5 min
+
+[Timer]
+OnBootSec=4min
+OnUnitActiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

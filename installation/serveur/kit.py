@@ -342,6 +342,55 @@ def adapter(rel, texte):
     return texte
 
 
+# audits-20261227 (M12) : scripts de chantier propres à la maison d'origine (scripts/<nom>-AAAAMMJJ….py|sh, scripts/vague-….sh|py,
+# scripts/qualite/<nom>-AAAAMMJJ…/) : NON posés chez un tiers, SAUF s'ils sont cités (nom du fichier, ou du dossier) par un fichier posé :
+# unité, drop-in, script appelant, essai (ex. durcissement-20261224.sh, cité par les 50-durcissement-*.conf, reste posé). Les citations
+# entre scripts de chantier comptent dès que le citant est lui-même gardé. publier-github.sh ne compte pas (il cite pour EXCLURE).
+CHANTIER = re.compile(r"^scripts/(?:[^/]*-20\d{6}[^/]*\.(?:py|sh)|vague-[^/]*\.(?:py|sh)|qualite/([^/]*-20\d{6}[^/]*)/.+)$")
+CITE_POUR_EXCLURE = {"scripts/publier-github.sh"}
+
+
+def citant(rel):
+    """Fichier dont une citation fait DÉPENDRE la pile d'un script : code, unités, réglages ; pas la documentation (*.md, plan/ hors kit de la box)."""
+    if rel in CITE_POUR_EXCLURE or rel.startswith(("secrets/", ".git/")) or rel.endswith((".md", ".txt", ".jsonl", ".log", ".html")):
+        return False
+    return not rel.startswith("plan/") or rel.startswith("plan/am6b/kit/")
+
+
+def chantier_a_ecarter(src, fichiers):
+    """-> ensemble des chemins de chantier qu'aucun fichier posé ne cite (à ne pas poser)."""
+    cand = {}
+    for rel in fichiers:
+        m = CHANTIER.match(rel)
+        if m:
+            cand[rel] = m.group(1) or os.path.basename(rel)
+    if not cand:
+        return set()
+    textes = {}
+
+    def texte(rel):
+        if rel not in textes:
+            try:
+                b = open(os.path.join(src, rel), "rb").read(4 * 1024 * 1024)
+                textes[rel] = "" if b"\0" in b[:8192] else b.decode("utf-8", "replace")
+            except OSError:
+                textes[rel] = ""
+        return textes[rel]
+    cles = set(cand.values())
+    citees = set()
+    for rel in fichiers:
+        if rel in cand or not citant(rel) or not (cles - citees):
+            continue
+        t = texte(rel)
+        citees |= {c for c in cles - citees if c in t}
+    while True:          # un chantier gardé peut en citer un autre (design-tv-20261222.py -> design-tv-20261222.sh)
+        nouvelles = {c for c in cles - citees for rel, k in cand.items() if k in citees and k != c and c in texte(rel)}
+        if not nouvelles:
+            break
+        citees |= nouvelles
+    return {rel for rel, k in cand.items() if k not in citees}
+
+
 def cmd_poser(src, liste):
     etat = P["etat"]
     fichiers = [l.strip() for l in open(liste, encoding="utf-8") if l.strip()]
@@ -349,8 +398,9 @@ def cmd_poser(src, liste):
     if os.path.exists(etat + "/poses.txt"):
         anciens = {l.split(" ", 1)[0] for l in open(etat + "/poses.txt", encoding="utf-8")}
     journal, nb_adapte, nb_ecrit, ecrits = [], 0, 0, []
+    ecartes = chantier_a_ecarter(src, fichiers)
     for rel in fichiers:
-        if rel.startswith(("secrets/", ".git/")) or rel in (".env",):
+        if rel.startswith(("secrets/", ".git/")) or rel in (".env",) or rel in ecartes:
             continue
         a, b = os.path.join(src, rel), os.path.join(PILE, rel)
         if not os.path.isfile(a) or os.path.islink(a):
@@ -396,6 +446,8 @@ def cmd_poser(src, liste):
     ok("pile posée dans %s : %d fichiers (%d écrits, %d adaptés à la maison, %d retirés)" % (PILE, len(journal), nb_ecrit, nb_adapte, retires))
     if 0 < nb_ecrit <= 10:
         info("écrits : " + ", ".join(ecrits))
+    if ecartes:
+        info("%d script(s) de chantier propres à la maison d'origine non posés (cités par aucun fichier posé)" % len(ecartes))
 
 
 # ---------------------------------------------------------------------------------------------------------------- fichiers
@@ -1189,7 +1241,19 @@ COMPLET = {   # unité : condition
 # doit être soit posée par le kit (ESSENTIEL, COMPLET, ou service d'une minuterie posée), soit listée ici : vérifié par
 # tests/test-kit-suite.py (une unité nouvelle oubliée fait échouer les essais du kit). Le service d'une minuterie listée l'est aussi.
 PROPRES_STATION = {
+    # bilan-sante-20261227 (27/12/2026) : bilan de santé de toute la pile, page statique pour le téléphone (port 8486, lecture seule)
+    "media-bilan-sante.timer": "bilan de santé de la pile (bilan-sante-20261227) : relit les contrôles propres à la station d'origine (disques Trident, SSD, Lingarr, copie GitHub, box), pas encore essayé ailleurs",
+    "media-bilan-sante-page.service": "page du bilan de santé en lecture seule sur 127.0.0.1 et 10.0.0.10 (bilan-sante-20261227) : adresse de la station d'origine, pas encore essayée ailleurs",
     "media-assistant.service": "assistant vocal : modèle local (Ollama) de la station d'origine",
+    # pgs-ocr-20261227 (27/12/2026) : OCR local des sous-titres en image -> SRT du téléphone
+    "media-st-ocr.timer": "OCR de nuit des sous-titres français en image (pgs-ocr-20261227) : Tesseract + modèle tessdata_best posé à la main (outils/pgs-ocr), box Kodi de la maison, pas encore essayé ailleurs",
+    # lingarr-20261227 (27/12/2026) : traduction locale des sous-titres (Lingarr + qwen4 de la station)
+    "media-lingarr-relais.service": "relais Lingarr -> Ollama de la station d'origine (lingarr-20261227) : écoute sur la passerelle de media-net, modèle qwen4:35b-a3b et GPU de cette station, exception nftables/ufw propre à cette machine, pas encore essayé ailleurs",
+    "media-st-traduire.timer": "traduction de nuit des sous-titres anglais -> français (lingarr-20261227) : va avec media-lingarr-relais (modèle local de la station d'origine), box Kodi de la maison, pas encore essayé ailleurs",
+    # notifs-20261227 (27/12/2026) : bilan du matin des traductions (contrôle de qualité) et « Prêt à regarder » (séries suivies)
+    "media-st-traduire-bilan.timer": "bilan de 07:05 des traductions de nuit (notifs-20261227) : suit media-st-traduire.timer, donc la traduction locale (Lingarr + qwen4) de la station d'origine, pas encore essayé ailleurs",
+    "media-pret-a-regarder.timer": "notification « Prêt à regarder » (notifs-20261227) : lit les séries suivies de Sonarr et Bazarr, sous-titres de nuit de la station d'origine, pas encore essayée ailleurs",
+    "media-precedemment.timer": "« Précédemment dans… » des séries en cours (precedemment-20261227) : modèle local qwen4 de la station d'origine (rien ne sort de la station), 03:00 après la traduction des sous-titres ; pas encore essayée ailleurs",
     "media-ata5-veille.service": "veille d'un port SATA précis (ata5) de la station d'origine",
     "media-arr-ntfy-nuit.timer": "heures calmes de Radarr/Sonarr : réglée pour les sujets de la station d'origine, pas encore essayée ailleurs",
     "media-box-telemetrie.timer": "télémétrie de la box de référence (diagnostic du mainteneur)",
@@ -1220,6 +1284,7 @@ PROPRES_STATION = {
     "media-resume-hebdo.timer": "résumé de la semaine : disques d'archives de la station (Trident), pas encore essayé ailleurs",
     "media-seance.timer": "séance de la semaine : dossiers et démos de la station d'origine",
     "media-series-montee.timer": "montée de qualité des séries : file de la station d'origine",
+    "media-skin-suivi.timer": "suivi quotidien du skin Arctic Fuse 3 (af3-suivi, 27/12/2026) : étude par Claude avec la connexion de la station, copie du skin de la box de référence, pas encore essayé ailleurs",
     "media-ssd-usure.timer": "usure du NVMe de la station d'origine",
     "media-tests-nuit.timer": "tests de nuit du mainteneur (bancs d'essai du dépôt)",
     "media-trailarr-fermer.timer": "fenêtre de Trailarr réglée pour la station d'origine",
@@ -1259,8 +1324,16 @@ PROPRES_STATION = {
     "media-preparer-suite.timer": "préparer la suite de ce qu'on regarde (intelligence-20261224) : unités sous scripts/intelligence/, branchée sur les gardes de la station (budget des indexeurs de qualite_lib, plafond de nuit, échelle d'espace), pas encore essayé ailleurs",
     "media-saison-suivante.timer": "saison suivante d'une série suivie (ia-autour-20261225) : unités sous scripts/intelligence/, INACTIVE (propositions et simulation seulement), branchée sur le plafond de nuit, le budget des indexeurs et la base Sonarr de la station d'origine, pas encore portée dans le kit",
     "media-fonctions-calcul.timer": "données des fonctions de la page (fonctions-20261225) : unités sous scripts/fonctions/, bâties sur les relevés de la station (qualité, intelligence, veille des liens, dates mondiales), pas encore essayé ailleurs",
+    "media-episodes-fr.service": "épisodes en français pour la fiche série (vague 3, lot 7, 26/12) : unité sous scripts/fonctions/, sans minuterie propre, tirée par media-fonctions-calcul (Wants/After, extension episodes-fr-20261226.conf) ; réseau de nuit seulement, cache et budget de la station d'origine, pas encore essayé ailleurs",
     "media-fonctions-ensemble.path": "« À voir ensemble » et « Déjà vu » en lot (fonctions-20261225) : relance media-fonctions-calcul dès que la page dépose une décision sous data/ensemble/decisions/ ou data/vus-lot/decisions/, pas encore essayé ailleurs",
     "media-push-envoi.timer": "notifications de l'application sur le téléphone (push-20261225) : unités sous scripts/push/, clé d'envoi et abonnements propres à la station, journal du centre de notifications (scripts/intelligence) pas encore essayé ailleurs", "media-push-envoi.path": "essai de notification demandé depuis la page (push-20261225) : va avec media-push-envoi.timer",
+
+    # correctifs B du 26/12 : posées sans être classées ici, la série de nuit kit-suite était rouge (2 essais « Unites »)
+    "media-garde-canal.timer": "chien de garde du canal d'alerte (correctifs B 26/12, audit B § 2.1) : surveille le ntfy, les conteneurs et le témoin externe « homme mort » de la station d'origine, pas encore essayé ailleurs",
+    "media-garde-reparation.timer": "relance bornée des conteneurs malades (auto-reparation-20261226, lot M) : liste blanche, verrous de lecture et conteneurs propres à la station d'origine, mode simulation par défaut, pas encore essayé ailleurs",
+    "media-sauvegarde-github.timer": "copie hors station chiffrée des sauvegardes vers le dépôt GitHub privé du mainteneur (correctifs B 26/12) : compte et clé propres à la station d'origine",
+    # audits-20261227 : posée par le lot bibliotheque-reconciliation sans être classée ici, la série de nuit kit-suite était rouge (05:32)
+    "media-audit-fichiers.timer": "audit hebdomadaire en lecture seule des fichiers de la bibliothèque (bibliotheque-reconciliation-20261226, reprise-20261227) : PAS ENCORE INSTALLÉE même sur la station d'origine (décision de jmorin en attente) ; bâtie sur le pool WD, les liens du Trident et les chemins du débrideur de la station, jamais essayée ailleurs",
 }
 UNITE_CONTROLE = """[Unit]
 Description=Pile media : auto-controle de nuit du kit d'installation (installer.sh --verifier)

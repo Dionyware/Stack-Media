@@ -107,7 +107,8 @@ def log(niv, msg):
     if niv == "AVERT": nb_avert += 1
     if niv == "ECHEC": nb_echec += 1
     # socle-20261224 (constat 2) : échecs et avertissements sur la sortie d'erreur, seule gardée au journal (60-journal-erreurs-socle-20261224.conf)
-    print("%s %-5s %s" % (time.strftime("%H:%M:%S"), niv, msg), flush=True, file=sys.stderr if niv in ("ECHEC", "AVERT") else sys.stdout)
+    # audits-20261227 : niveau NOTE (le verdict) aussi sur la sortie d'erreur : StandardOutput=null le faisait disparaître du journal
+    print("%s %-5s %s" % (time.strftime("%H:%M:%S"), niv, msg), flush=True, file=sys.stderr if niv in ("ECHEC", "AVERT", "NOTE") else sys.stdout)
 
 
 def nettoyer(*_):
@@ -393,7 +394,7 @@ def finir_net(ecrire_etat, arch, t0):
 
 def finir(ecrire_etat, arch, t0):
     verdict = "ECHEC" if nb_echec else ("OK AVEC RESERVES" if nb_avert else "OK")
-    log("INFO", "VERDICT : %s (%d échec, %d avertissement) en %.0f s ; dossier temporaire supprimé" % (verdict, nb_echec, nb_avert, time.time() - t0))
+    log("NOTE", "VERDICT : %s (%d échec, %d avertissement) en %.0f s ; dossier temporaire supprimé" % (verdict, nb_echec, nb_avert, time.time() - t0))
     if ecrire_etat:
         try:
             ETAT.mkdir(parents=True, exist_ok=True)

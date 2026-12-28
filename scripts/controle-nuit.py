@@ -7,6 +7,11 @@ cache AllDebrid (Decypharr, montage debrid, media-stream) -> import (files d'att
 rattrapage) -> lecture possible (lecture de 64 Kio d'un fichier du pool, d'un lien AllDebrid et du Trident ; Samba ; box joignable).
 Plus : pages web 200, adresses servies par Tailscale (HTTPS), routes à jeton 401 sans jeton, espace disque, budgets des indexeurs (24 h), unités systemd, conteneurs,
 propriétaire des fichiers du Trident.
+vague3-20261226 (lot 2) : tâches toujours sautées par leur condition (état gardé dans /var/lib/media-controle/sautees.json, écrit seulement
+avec --appliquer) et messages d'essai arrivés sur un vrai sujet ntfy en 24 h (lecture seule de config/ntfy/cache.db).
+audits-20261227 : limites mémoire atteintes par les conteneurs d'un jour à l'autre (memory.events, memory.pressure ; état memoire.json écrit
+seulement avec --appliquer), secrets en clair dans les journaux texte de Bazarr/Sonarr/Radarr (nom du fichier et nombre seulement), corbeille
+des Arr au moins aussi longue que corbeille.JOURS (GET). Tous « à voir ». Code de sortie 1 si des anomalies n'ont pas pu être notifiées.
 JAMAIS : aucune demande créée, aucune recherche d'indexeur, aucune lecture lancée sur la box, aucune écriture sur Kodi ou dans les *arr.
 Sortie : /var/lib/media-controle/dernier.json (--appliquer) ; un seul message ntfy s'il y a au moins une anomalie (--appliquer) ;
 tableau « Tout va bien / À voir » sur Homepage (scripts/homepage-etat.py)."""
@@ -91,6 +96,60 @@ def pages():
 
 
 # ---------------------------------------------------------------- 2. chaîne demande -> recherche -> cache -> import -> Kodi -> lecture
+SIGNALER_ABSENT_JOURS = 3   # kodi-rattrapage-20261228 : même seuil que kodi-rattrapage.py (SIGNALER_JOURS)
+
+
+def rattrapage_kodi(dossier=None, maintenant=None):
+    """Notes « Rattrapage Kodi (06:10) » (à voir) et, kodi-rattrapage-20261228, « Titres absents de Kodi depuis plus de 3 jours » (groupe
+    Bibliothèque : dans la notification de la nuit, mais jamais urgente, donc jamais de sonnerie : lib_commun.CONTROLES_NON_URGENTS).
+    Lit le dernier relevé COMPLET de kodi-rattrapage.py (les passages légers horaires, champ « leger », sont ignorés)."""
+    dossier, t = dossier or PILE + "/sauvegardes/kodi-rattrapage", maintenant or time.time()
+    # echecs-unites-20261222 : le rapport du script (sauvegardes/kodi-rattrapage/AAAAMMJJ.json, une ligne par passage) d'abord ; depuis
+    # 10-journal-sobre.conf (LogLevelMax=notice) le journal ne garde plus ses lignes d'information : il ne servait plus qu'un passage périmé.
+    dernier = None
+    for f in sorted(glob.glob(dossier + "/[0-9]*.json"))[-2:]:
+        try:
+            for l in open(f, encoding="utf-8"):
+                if l.strip():
+                    r = json.loads(l)
+                    if not r.get("leger"):
+                        dernier = r
+        except (OSError, ValueError):
+            pass
+    try:
+        age = t - time.mktime(time.strptime(dernier["date"], "%Y-%m-%d %H:%M:%S")) if dernier else None
+    except (KeyError, TypeError, ValueError):
+        age = None
+    if age is not None and age < 36 * 3600:
+        manq = dernier.get("manquants") or []
+        groupes = dernier.get("groupes")
+        if groupes is not None:     # kodi-rattrapage-20261228 : regroupé par série ou film, titre propre
+            detail = (" : " + (dernier.get("resume") or "") + " (" + ", ".join(str(g.get("titre", "?")) for g in groupes[:3]) + (", …" if len(groupes) > 3 else "") + ")") if manq else ""
+        else:
+            detail = (" : " + ", ".join(str(x.get("titre", "?")) for x in manq[:3])) if manq else ""
+        note("Chaîne", "Rattrapage Kodi (06:10)", not manq, "%d %s ; %d absents de Kodi%s (passage du %s)" % (
+            dernier.get("imports", 0), "fichiers Arr en tout" if dernier.get("complet") else "imports Arr en %g h" % dernier.get("heures", 24), len(manq),
+            detail, dernier["date"][5:16]), grave=False)
+        vieux = []
+        for g in groupes or []:
+            try:
+                j = int((t - float(g["premier"])) // 86400)
+            except (KeyError, TypeError, ValueError):
+                continue
+            if j >= SIGNALER_ABSENT_JOURS:
+                quoi = "film" if g.get("genre") == "movie" else ("série entière, %d épisodes" % g.get("absents", 0) if g.get("entier")
+                                                                  else "%d épisode(s) sur %d" % (g.get("absents", 0), g.get("total", 0)))
+                vieux.append("%s (%s), absent depuis %d jours" % (g.get("titre", "?"), quoi, j))
+        note("Bibliothèque", "Titres absents de Kodi depuis plus de %d jours" % SIGNALER_ABSENT_JOURS, not vieux,
+             ("; ".join(vieux[:3]) + (" ; et %d autre(s)" % (len(vieux) - 3) if len(vieux) > 3 else "")
+              + " (nouvel essai chaque jour)") if vieux else "aucun", grave=True)
+    else:
+        r = sh("journalctl", "-u", "media-kodi-rattrapage", "--since", "36 hours ago", "--no-pager", "-o", "cat")
+        lignes = [l for l in r.splitlines() if "absent" in l.lower() and not l.startswith(("Finished", "Starting"))]
+        m = re.search(r"(\d+) absents?", lignes[-1]) if lignes else None
+        note("Chaîne", "Rattrapage Kodi (06:10)", not (m and int(m.group(1)) > 0), (lignes[-1][:150] if lignes else "pas de passage relevé sur 36 h"), grave=False)
+
+
 def chaine():
     # recherche : indexeurs Prowlarr actifs, pas désactivés pour échecs
     c, idx = arr("prowlarr", "/indexer")
@@ -143,30 +202,7 @@ def chaine():
         except OSError:
             pass
     note("Chaîne", "File de la bibliothèque Kodi (V1-08)", not vieux, ("non traitée depuis > 6 h : " + ", ".join(vieux)) if vieux else "à jour")
-    # echecs-unites-20261222 : le rapport du script (sauvegardes/kodi-rattrapage/AAAAMMJJ.json, une ligne par passage) d'abord ; depuis
-    # 10-journal-sobre.conf (LogLevelMax=notice) le journal ne garde plus ses lignes d'information : il ne servait plus qu'un passage périmé.
-    dernier = None
-    for f in sorted(glob.glob(PILE + "/sauvegardes/kodi-rattrapage/*.json"))[-2:]:
-        try:
-            for l in open(f, encoding="utf-8"):
-                if l.strip():
-                    dernier = json.loads(l)
-        except (OSError, ValueError):
-            pass
-    try:
-        age = time.time() - time.mktime(time.strptime(dernier["date"], "%Y-%m-%d %H:%M:%S")) if dernier else None
-    except (KeyError, TypeError, ValueError):
-        age = None
-    if age is not None and age < 36 * 3600:
-        manq = dernier.get("manquants") or []
-        note("Chaîne", "Rattrapage Kodi (06:10)", not manq, "%d imports Arr en %g h ; %d absents de Kodi%s (passage du %s)" % (
-            dernier.get("imports", 0), dernier.get("heures", 24), len(manq),
-            (" : " + ", ".join(str(x.get("titre", "?")) for x in manq[:3])) if manq else "", dernier["date"][5:16]), grave=False)
-    else:
-        r = sh("journalctl", "-u", "media-kodi-rattrapage", "--since", "36 hours ago", "--no-pager", "-o", "cat")
-        lignes = [l for l in r.splitlines() if "absent" in l.lower() and not l.startswith(("Finished", "Starting"))]
-        m = re.search(r"(\d+) absents?", lignes[-1]) if lignes else None
-        note("Chaîne", "Rattrapage Kodi (06:10)", not (m and int(m.group(1)) > 0), (lignes[-1][:150] if lignes else "pas de passage relevé sur 36 h"), grave=False)
+    rattrapage_kodi()
     # lecture possible : 64 Kio d'un fichier réel (pool, lien AllDebrid, Trident)
     def lire_un(motif, nom):
         fs = [f for f in glob.glob(motif) if os.path.splitext(f)[1].lower() in (".mkv", ".mp4", ".avi", ".m4v", ".webm")]
@@ -273,6 +309,7 @@ def environnement():
     except Exception as e:
         note("Environnement", "Budgets des indexeurs (24 h)", False, "lecture impossible (%s)" % type(e).__name__, grave=False)
     notifications_refusees()
+    memoire_conteneurs()          # audits-20261227 : limites mémoire atteintes (memory.events, memory.pressure), d'un jour à l'autre
 
 
 SEUIL_429 = 5           # environnement-20261225 (audit F8) : au-delà, « à voir » (jamais une anomalie : le message reste dans ntfy local)
@@ -294,6 +331,178 @@ def notifications_refusees(texte=None):
          ("%d refus 429 (dernier %s) : moins de messages par jour, ou regrouper davantage" % (n, der)) if n else "aucun refus 429",
          grave=False)
     return n
+
+
+# ---------------------------------------------------------------- 3 ter. mémoire des conteneurs (audits-20261227, MATRICE n°79)
+MEMOIRE_ETAT = ETAT + "/memoire.json"
+MEMOIRE_SEUIL_MAX = 10000          # événements « max » (limite mémoire atteinte, mémoire reprise de force) par jour : « à voir » au-delà…
+MEMOIRE_SEUIL_ANON_PC = 80         # … si la mémoire propre des processus (anon, non récupérable) occupe au moins 80 % de la limite
+MEMOIRE_SEUIL_ATTENTE_S = 30       # secondes par jour où TOUS les processus du conteneur ont attendu la mémoire (memory.pressure « full »)
+
+
+def lire_memoire_cgroup(dossier):
+    """-> {"max", "oom", "oom_kill", "full_us", "anon", "limite"} d'un dossier de cgroup v2 (memory.events, memory.pressure, memory.stat,
+    memory.max) ; lecture seule. None si illisible. anon et limite : octets à l'instant (0 si illisible ou sans limite)."""
+    try:
+        ev = dict(l.split() for l in open(os.path.join(dossier, "memory.events"), encoding="utf-8") if len(l.split()) == 2)
+        r = {k: int(ev.get(k, 0)) for k in ("max", "oom", "oom_kill")}
+    except (OSError, ValueError):
+        return None
+    r["full_us"] = 0
+    try:
+        for l in open(os.path.join(dossier, "memory.pressure"), encoding="utf-8"):
+            if l.startswith("full "):
+                r["full_us"] = int(l.split("total=")[1].split()[0])
+    except (OSError, ValueError, IndexError):
+        pass
+    r["anon"] = r["limite"] = 0
+    try:
+        for l in open(os.path.join(dossier, "memory.stat"), encoding="utf-8"):
+            if l.startswith("anon "):
+                r["anon"] = int(l.split()[1])
+        r["limite"] = int(open(os.path.join(dossier, "memory.max"), encoding="utf-8").read().strip())   # « max » (sans limite) -> 0
+    except (OSError, ValueError, IndexError):
+        pass
+    return r
+
+
+def cgroups_conteneurs():
+    """-> {nom: (identifiant, dossier du cgroup)} des conteneurs media-* en marche (docker inspect, lecture seule)."""
+    noms = sh("docker", "ps", "--filter", "name=media-", "--format", "{{.Names}}").split()
+    out = {}
+    for l in sh("docker", "inspect", "-f", "{{.Name}} {{.Id}}", *noms, delai=60).splitlines() if noms else []:
+        try:
+            nom, cid = l.strip().lstrip("/").split()
+        except ValueError:
+            continue
+        d = glob.glob("/sys/fs/cgroup/*/docker-%s.scope" % cid) + glob.glob("/sys/fs/cgroup/*/*/docker-%s.scope" % cid)
+        if d:
+            out[nom] = (cid, d[0])
+    return out
+
+
+def memoire_conteneurs(conteneurs=None, ecrire=None, maintenant=None, etat=None):
+    """Limite mémoire atteinte (événements « max »), processus tués faute de mémoire (oom_kill) et temps d'attente de la mémoire, par
+    conteneur, depuis le passage précédent (état dans /var/lib/media-controle/memoire.json, écrit seulement avec --appliquer ; compteurs
+    remis à zéro par une recréation : le nouvel identifiant repart de zéro). « À voir » seulement (jamais une alerte la nuit) : un tué,
+    plus de MEMOIRE_SEUIL_MAX événements « max » quand la mémoire propre des processus (anon) occupe au moins MEMOIRE_SEUIL_ANON_PC % de
+    la limite, ou plus de MEMOIRE_SEUIL_ATTENTE_S s d'attente. Ne lève jamais. `conteneurs` : {nom: (id, dossier)} (essais).
+    audits-20261227 (reprise après contre-vérification) : plus de comparaison à la veille. « Plus que la veille » ne disait une saturation
+    stable qu'un jour sur deux, et des millions de « max » ne sont qu'un cache de pages repris sans gêne (Bazarr : 6,5 millions, anon
+    260 Mo sur 1 Go, le 27/12) : c'est la part non récupérable (anon) ou l'attente (« full ») qui sépare une vraie pression mémoire.
+    Une saturation qui dure est redite chaque jour (le bilan du matin la range en « Déjà signalé »)."""
+    nom_note = "Mémoire des conteneurs (depuis le dernier contrôle)"   # audits-20261227 (remarques) : plus « depuis la veille », le critère ne compare plus à la veille
+    try:
+        ecrire = (len(sys.argv) > 1 and sys.argv[1] == "--appliquer") if ecrire is None else ecrire
+        maintenant, etat = maintenant or time.time(), etat or MEMOIRE_ETAT
+        try:
+            avant = json.load(open(etat, encoding="utf-8"))
+        except (OSError, ValueError):
+            avant = {}
+        nouv, pb, info = {}, [], []
+        for nom, (cid, dossier) in sorted((cgroups_conteneurs() if conteneurs is None else conteneurs).items()):
+            m = lire_memoire_cgroup(dossier)
+            if m is None:
+                continue
+            a = avant.get(nom) or {}
+            base = a if a.get("id") == cid else {}
+            delta = {k: max(0, m[k] - int(base.get(k, 0))) for k in ("max", "oom", "oom_kill", "full_us")}
+            anon_pc = 100.0 * m["anon"] / m["limite"] if m["limite"] else 0.0
+            nouv[nom] = dict(m, id=cid, quand=int(maintenant), delta_max=delta["max"] if a else 0)   # premier relevé : cumul depuis le démarrage, pas un jour
+            court = nom.replace("media-", "")
+            if not a:
+                continue                                       # premier relevé de ce conteneur : rien à comparer
+            if delta["oom_kill"]:
+                pb.append("%s : %d processus tué(s) faute de mémoire" % (court, delta["oom_kill"]))
+            if delta["max"] > MEMOIRE_SEUIL_MAX and anon_pc >= MEMOIRE_SEUIL_ANON_PC:
+                pb.append("%s : limite atteinte %d fois, mémoire propre à %.0f %% de la limite" % (court, delta["max"], anon_pc))
+            elif delta["max"]:
+                info.append("%s %d" % (court, delta["max"]))
+            if delta["full_us"] > MEMOIRE_SEUIL_ATTENTE_S * 1e6:
+                pb.append("%s : %.0f s bloqué en attente de mémoire" % (court, delta["full_us"] / 1e6))
+        if ecrire and nouv:
+            os.makedirs(os.path.dirname(etat), exist_ok=True)
+            with open(etat + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(nouv, f, ensure_ascii=False, indent=1)
+            os.replace(etat + ".tmp", etat)
+        if not nouv:
+            note("Environnement", nom_note, True, "aucun conteneur lu", grave=False)
+        elif not avant:
+            note("Environnement", nom_note, True, "premier relevé (%d conteneurs) : comparaison au prochain passage" % len(nouv), grave=False)
+        else:
+            note("Environnement", nom_note, not pb, "; ".join(pb) + " (limites : compose.yaml, décision de jmorin)" if pb else
+                 ("aucun tué ; limite atteinte (cache récupérable) : " + ", ".join(info[:5]) if info else "aucune limite atteinte"), grave=False)
+        return pb
+    except Exception as e:
+        note("Environnement", nom_note, False, "lecture impossible (%s)" % type(e).__name__, grave=False)
+        return None
+
+
+# ---------------------------------------------------------------- 3 quater. secrets en clair dans les journaux (audits-20261227, MATRICE n°80)
+JOURNAUX_APPS = ("config/bazarr/log", "config/sonarr/logs", "config/radarr/logs")   # fichiers texte seulement (pas les bases logs.db)
+# valeur d'au moins 8 caractères : « apikey=(removed) » ou « token=*** » (déjà masqués par l'appli) ne comptent pas
+MOTIF_SECRET = re.compile(r"(?i)(?<![\w])(?:apikey|api_key|token|passkey)=[A-Za-z0-9._~+/-]{8,}|Authorization:\s*(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}")
+
+
+def secrets_journaux(racine=PILE):
+    """Lecture seule de TOUS les journaux texte de Bazarr, Sonarr et Radarr encore sur le disque : clés ou jetons écrits en clair. Ne
+    remonte que le nom du fichier et le nombre d'occurrences, JAMAIS la valeur. « À voir ».
+    audits-20261227 (reprise après contre-vérification) : plus de fenêtre de 48 h. Bazarr renomme son journal chaque jour
+    (bazarr.log.AAAA-MM-JJ) et garde les anciens : une clé restée sur le disque sortait du contrôle au bout de deux jours (cas réel :
+    bazarr.log.2026-12-22, 2 occurrences, dit OK). Ces fichiers sont petits ; une clé est redite chaque nuit tant qu'elle y est.
+    -> {fichier relatif: nombre} (None si illisible). Ne lève jamais."""
+    nom = "Secrets en clair dans les journaux"
+    try:
+        trouve, lus = {}, 0
+        for d in JOURNAUX_APPS:
+            for f in sorted(glob.glob(os.path.join(racine, d, "*"))):
+                if not os.path.isfile(f) or f.endswith((".db", ".db-wal", ".db-shm", ".gz", ".zip")):
+                    continue
+                try:
+                    with open(f, encoding="utf-8", errors="replace") as x:
+                        n = sum(len(MOTIF_SECRET.findall(l)) for l in x)
+                    lus += 1
+                except OSError:
+                    continue
+                if n:
+                    trouve[os.path.relpath(f, os.path.join(racine, "config"))] = n
+        note("Sécurité", nom, not trouve, ("; ".join("%s : %d" % kv for kv in sorted(trouve.items())[:5]) + " (constat)")
+             if trouve else "aucun dans %d journal(aux)" % lus, grave=False)
+        return trouve
+    except Exception as e:
+        note("Sécurité", nom, False, "lecture impossible (%s)" % type(e).__name__, grave=False)
+        return None
+
+
+# ---------------------------------------------------------------- 3 quinquies. corbeille des Arr (audits-20261227, MATRICE n°68)
+def corbeille_arr(get=None):
+    """La page promet « tu peux revenir jusqu'au… » avec corbeille.JOURS : Radarr et Sonarr doivent garder leur corbeille au moins aussi
+    longtemps (recycleBinCleanupDays ; 0 = jamais vidée). GET seul (/config/mediamanagement). « À voir ». Ne lève jamais."""
+    nom = "Corbeille de Radarr et Sonarr"
+    try:
+        import importlib.util
+        sp = importlib.util.spec_from_file_location("corbeille", PILE + "/config/demandes/app/corbeille.py")
+        cb = importlib.util.module_from_spec(sp)
+        sp.loader.exec_module(cb)
+        get = get or arr
+        pb, vu = [], []
+        for app in ("radarr", "sonarr"):
+            c, d = get(app, "/config/mediamanagement")
+            if c != 200 or not isinstance(d, dict):
+                pb.append("%s illisible" % app.capitalize())
+                continue
+            j = d.get("recycleBinCleanupDays")
+            if not d.get("recycleBin"):
+                pb.append("%s : pas de corbeille (suppression directe)" % app.capitalize())
+            elif isinstance(j, int) and 0 < j < cb.JOURS:
+                pb.append("%s vide sa corbeille après %d j, la page promet %d j" % (app.capitalize(), j, cb.JOURS))
+            else:
+                vu.append("%s %s" % (app.capitalize(), "jamais vidée" if not j else "%d j" % j))
+        note("Cohérence", nom, not pb, "; ".join(pb) if pb else "%s (page : %d j)" % (", ".join(vu), cb.JOURS), grave=False)
+        return pb
+    except Exception as e:
+        note("Cohérence", nom, False, "vérification impossible (%s)" % type(e).__name__, grave=False)
+        return None
 
 
 # ---------------------------------------------------------------- 3 bis. adresses servies par Tailscale (liens-tailscale-20261225)
@@ -362,24 +571,51 @@ def adresses_tailscale(tailscale=_tailscale, sonder=_sonder_adresse, service=Non
 
 
 # ---------------------------------------------------------------- 4. cohérence station <-> dépôt (audit de cohérence 22/12/2026)
-def coherence():
-    """Écarts qui reviennent d'eux-mêmes si on n'y prend garde : unités /etc différentes du dépôt, minuterie à date fixe échue, fichiers suivis oubliés."""
-    # a. fichiers d'unité media-* de /etc/systemd/system identiques à ceux de scripts/ (unités et drop-ins .d)
-    etc, rep = "/etc/systemd/system", PILE + "/scripts"
-    ecarts = []
+def unites_rangees(rep):
+    """correctif-20261226 : unités rangées dans un sous-dossier de scripts/ (fonctions/, intelligence/, push/, sorties/…) -> {nom relatif à
+    /etc/systemd/system : [copies]}. La racine de scripts/ n'y est pas (elle prime) ; archives/ (unités retirées) et tests/ sont ignorés."""
+    out = {}
+    for rac, ds, fs in os.walk(rep):
+        ds[:] = sorted(d for d in ds if not (rac == rep and (d in ("archives", "tests") or d.endswith(".d"))))
+        if rac == rep:
+            continue
+        for f in fs:
+            d = os.path.basename(rac)
+            if f.endswith(".conf") and d.startswith("media-") and d.endswith(".d"):
+                out.setdefault(d + "/" + f, []).append(os.path.join(rac, f))
+            elif f.startswith("media-") and f.endswith((".service", ".timer", ".path", ".mount", ".socket")):
+                out.setdefault(f, []).append(os.path.join(rac, f))
+    return out
+
+
+def ecarts_unites(etc, rep):
+    """-> [écart] entre les unités posées (etc) et celles du dépôt (rep) : contenu différent, absente du dépôt, ou suivie et non installée."""
+    ecarts, rangees = [], unites_rangees(rep)
     for f in sorted(glob.glob(etc + "/media-*.*") + glob.glob(etc + "/media-*.d/*") + glob.glob(etc + "/media.slice")):
         if os.path.islink(f) or not os.path.isfile(f) or not f.endswith((".service", ".timer", ".path", ".mount", ".socket", ".conf", ".slice")):
             continue
         rel = os.path.relpath(f, etc)
         g = os.path.join(rep, rel)
+        copies = ([g] if os.path.exists(g) else []) + rangees.get(rel, [])     # toutes les copies du dépôt doivent être celles posées
+        if not copies:
+            ecarts.append(rel + " (absent de scripts/)")
+            continue
         try:
-            if open(f, "rb").read() != open(g, "rb").read():
+            pose = open(f, "rb").read()
+            if any(open(c, "rb").read() != pose for c in copies):
                 ecarts.append(rel + " (différent)")
         except OSError:
-            ecarts.append(rel + " (absent de scripts/)")
-    for g in sorted(glob.glob(rep + "/media-*.service") + glob.glob(rep + "/media-*.timer") + glob.glob(rep + "/media-*.path")):
-        if not os.path.exists(os.path.join(etc, os.path.basename(g))):
-            ecarts.append(os.path.basename(g) + " (non installée)")
+            ecarts.append(rel + " (illisible)")
+    noms = {os.path.basename(g) for g in glob.glob(rep + "/media-*.service") + glob.glob(rep + "/media-*.timer") + glob.glob(rep + "/media-*.path")}
+    noms |= {n for n in rangees if n.endswith((".service", ".timer", ".path"))}
+    return ecarts + [n + " (non installée)" for n in sorted(noms) if not os.path.exists(os.path.join(etc, n))]
+
+
+def coherence():
+    """Écarts qui reviennent d'eux-mêmes si on n'y prend garde : unités /etc différentes du dépôt, minuterie à date fixe échue, fichiers suivis oubliés."""
+    # a. fichiers d'unité media-* de /etc/systemd/system identiques à ceux de scripts/, sous-dossiers compris (unités et drop-ins .d)
+    etc, rep = "/etc/systemd/system", PILE + "/scripts"
+    ecarts = ecarts_unites(etc, rep)
     note("Cohérence", "Unités /etc/systemd/system = scripts/", not ecarts, ("; ".join(ecarts[:6]) + (" … +%d" % (len(ecarts) - 6) if len(ecarts) > 6 else "")) if ecarts else "identiques")
     # b. minuterie à date fixe (OnCalendar=AAAA-MM-JJ …, sans joker) dont TOUTES les dates sont passées et qui est encore active
     echues = []
@@ -482,10 +718,125 @@ def calendrier():
          if n else "%d collision(s) connue(s), aucune nouvelle (référence du %s)" % (d.get("total", 0), d.get("reference") or "—"), grave=False)
 
 
+# ---------------------------------------------------------------- 6. automatismes muets (vague3-20261226, lot 2 ; audit B, confort 10)
+SAUTEES_ETAT = ETAT + "/sautees.json"
+SAUTEES_ATTENDUES = ("media-vus.service",)   # sa condition (« rien de neuf sur la box ») la saute presque toujours : c'est son rôle
+SAUTEES_FOIS, SAUTEES_DUREE_S = 3, 48 * 3600  # sautée à 3 passages distincts au moins, et depuis 48 h au moins
+
+
+def lire_unites(texte):
+    """Sortie de « systemctl show U1 U2 … -p Id -p ConditionResult -p ConditionTimestamp -p ExecCondition » -> [dict], une par unité."""
+    out, u = [], {}
+    for l in texte.splitlines() + [""]:
+        if not l.strip():
+            if u.get("Id"):
+                out.append(u)
+            u = {}
+        elif "=" in l:
+            k, v = l.split("=", 1)
+            u[k] = v
+    return out
+
+
+def unites_service():
+    noms = [n for n in sh("systemctl", "list-units", "media-*", "prive-*", "--all", "--type=service", "--no-legend", "--plain", delai=30).split()
+            if n.endswith(".service") and not n.startswith("media-notifier-echec@")]
+    if not noms:
+        return []
+    return lire_unites(sh("systemctl", "show", *noms, "-p", "Id", "-p", "ConditionResult", "-p", "ConditionTimestamp", "-p", "ExecCondition", delai=60))
+
+
+def taches_sautees(unites, avant, maintenant, box_absente=False):
+    """Une unité dont la condition (ExecCondition=, Condition…=) est fausse ne produit ni échec ni alerte : elle est invisible.
+    -> (signalées [(unité, passages, depuis)], nouvel état). État : {unité: {"depuis": t, "vus": [horodatages de condition]}} ; une unité
+    vue avec sa condition vraie en sort. Jamais signalées : SAUTEES_ATTENDUES, et pendant la pause d'absence de la box, les unités
+    sautées par box-absence-condition.sh (c'est le but de la pause)."""
+    etat, sig = {}, []
+    for u in unites:
+        nom, quand = u.get("Id", ""), u.get("ConditionTimestamp", "")
+        if not quand or u.get("ConditionResult") != "no":       # jamais lancée depuis le démarrage, ou condition vraie au dernier passage
+            continue
+        e = dict(avant.get(nom) or {"depuis": maintenant, "vus": []})
+        e["vus"] = (list(e.get("vus") or []) + ([quand] if quand not in (e.get("vus") or []) else []))[-10:]
+        etat[nom] = e
+        if nom in SAUTEES_ATTENDUES or (box_absente and "box-absence-condition" in u.get("ExecCondition", "")):
+            continue
+        if len(e["vus"]) >= SAUTEES_FOIS and maintenant - e["depuis"] >= SAUTEES_DUREE_S:
+            sig.append((nom, len(e["vus"]), e["depuis"]))
+    return sig, etat
+
+
+def automatismes_sautes(unites=None, ecrire=None, maintenant=None):
+    """Note « Unités toujours sautées par leur condition » (grave : une tâche qui ne tourne jamais ; non urgente pour la politique,
+    nom en « Unités … » de lib_commun.CONTROLES_NON_URGENTS : sujet de la nuit, repris au bilan). Ne lève jamais (sinon le nom de la
+    fonction, inconnu de la politique, ferait sonner le téléphone)."""
+    try:
+        return _automatismes_sautes(unites, ecrire, maintenant)
+    except Exception as e:
+        note("Cohérence", "Unités toujours sautées par leur condition", False, "vérification impossible (%s)" % type(e).__name__, grave=False)
+        return None
+
+
+def _automatismes_sautes(unites=None, ecrire=None, maintenant=None):
+    ecrire = (len(sys.argv) > 1 and sys.argv[1] == "--appliquer") if ecrire is None else ecrire
+    maintenant = maintenant or time.time()
+    try:
+        avant = json.load(open(SAUTEES_ETAT, encoding="utf-8"))
+    except (OSError, ValueError):
+        avant = {}
+    try:
+        sys.path.insert(0, PILE + "/scripts")
+        import lib_commun as lc
+        pause = lc.box_absente()
+    except Exception:
+        pause = False
+    sig, etat = taches_sautees(unites_service() if unites is None else unites, avant, maintenant, pause)
+    if ecrire:
+        os.makedirs(ETAT, exist_ok=True)
+        with open(SAUTEES_ETAT + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(etat, f, ensure_ascii=False, indent=1)
+        os.replace(SAUTEES_ETAT + ".tmp", SAUTEES_ETAT)
+    attendues = sorted(n for n in etat if n not in {x[0] for x in sig})
+    note("Cohérence", "Unités toujours sautées par leur condition", not sig,
+         "; ".join("%s (sautée à %d passages depuis le %s)" % (n.replace(".service", ""), k, time.strftime("%d/%m %H:%M", time.localtime(d))) for n, k, d in sig[:5])
+         + (" … +%d" % (len(sig) - 5) if len(sig) > 5 else "") if sig else
+         "aucune" + (" (sautée%s pour l'instant : %s)" % ("s" if len(attendues) > 1 else "", ", ".join(n.replace(".service", "") for n in attendues[:4])) if attendues else ""))
+    return sig
+
+
+CACHE_NTFY = PILE + "/config/ntfy/cache.db"
+SUJET_ESSAI = "media-essai"
+# un message parti d'un banc d'essai : chemin de travail d'un banc (/run/media-tests-nuit/…, /tmp/…-banc…, /run/…banc…) ou titre d'essai
+MARQUES_ESSAI = r"/run/media-tests-nuit|media-tests-nuit/travail|/(?:run|tmp|dev/shm)/[\w.-]*banc|rapatriement-banc|\[essai"
+
+
+def essais_muets(base=CACHE_NTFY, maintenant=None, fenetre_s=24 * 3600):
+    """Aucun message d'un essai (banc de nuit, banc d'un chantier) ne doit arriver sur un vrai sujet : ils vont sur media-essai.
+    Lecture seule de la base de ntfy. -> nombre de messages fautifs (None si illisible)."""
+    maintenant = maintenant or time.time()
+    try:
+        con = sqlite3.connect("file:%s?mode=ro" % base, uri=True, timeout=10)
+        rows = con.execute("SELECT topic, time, title, message FROM messages WHERE time > ? AND topic != ? ORDER BY time",
+                           (int(maintenant - fenetre_s), SUJET_ESSAI)).fetchall()
+        con.close()
+    except Exception as e:
+        note("Cohérence", "Essais muets (24 h)", False, "base des notifications illisible (%s)" % type(e).__name__, grave=False)
+        return None
+    bruit = [r for r in rows if re.search(MARQUES_ESSAI, "%s %s" % (r[2], r[3]))]
+    if bruit:
+        der = bruit[-1]
+        det = "%d message(s) d'essai sur un vrai sujet, dernier « %s » le %s sur %s" % (len(bruit), der[2][:60], time.strftime("%d/%m %H:%M", time.localtime(der[1])), der[0])
+    else:
+        det = "aucun message d'essai sur un vrai sujet"
+    note("Cohérence", "Essais muets (24 h)", not bruit, det, grave=False)
+    return len(bruit)
+
+
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "--simuler"
     t0 = time.time()
-    for f in (pages, chaine, environnement, adresses_tailscale, coherence, lecture_telephone, calendrier):   # lecture_telephone : pwa-vlc-20261222 ; calendrier : bilan-matin-20261223
+    for f in (pages, chaine, environnement, adresses_tailscale, coherence, lecture_telephone, calendrier, automatismes_sautes, essais_muets,
+              secrets_journaux, corbeille_arr):   # lecture_telephone : pwa-vlc-20261222 ; calendrier : bilan-matin-20261223 ; sautes, essais : vague3-20261226 ; les deux derniers : audits-20261227
         try:
             f()
         except Exception as e:
@@ -505,6 +856,7 @@ def main():
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(res, f, ensure_ascii=False, indent=1)
     os.replace(tmp, ETAT + "/dernier.json")
+    envoi_ok = True
     if anomalies:
         msg = "\n".join("• %s : %s" % (r["nom"], r["detail"]) for r in anomalies[:8]) + ("\n… et %d autre(s)" % (len(anomalies) - 8) if len(anomalies) > 8 else "")
         # 2e passe homepage-ntfy-20261222 : lib_commun.ntfy (titre harmonisé, priorité 4 = anomalie grave, lien vers la tuile Santé de Homepage)
@@ -518,9 +870,14 @@ def main():
             sujet = nuit_calme.sujet(urgent)
         except Exception:
             sujet = None
-        ok = lc.ntfy("Contrôle de la nuit : %d point(s) à voir" % len(anomalies), msg, 4, topic=sujet)
-        print("ntfy :", "envoyé" if ok else "échec de l'envoi")
+        envoi_ok = lc.ntfy("Contrôle de la nuit : %d point(s) à voir" % len(anomalies), msg, 4, topic=sujet)
+        print("ntfy :", "envoyé" if envoi_ok else "échec de l'envoi")
     sh("/usr/bin/python3", "-I", PILE + "/scripts/homepage-etat.py", "--appliquer")
+    if not envoi_ok:
+        # audits-20261227 (M8) : anomalies non annoncées -> échec de l'unité, donc OnFailure (media-notifier) et le bilan du matin.
+        # Sortie d'erreur : seule gardée au journal (60-journal-erreurs-socle-20261224.conf). Sans anomalie : 0, comme avant.
+        print("contrôle de la nuit : %d anomalie(s), notification non partie" % len(anomalies), file=sys.stderr)
+        return 1
     return 0
 
 

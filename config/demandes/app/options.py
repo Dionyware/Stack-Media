@@ -625,7 +625,7 @@ def telecharger(genre, tmdb, profil="parent", saison=None, episode=None):
         quoi = "saison %d (%d épisodes)" % (saison, len(manquants))
     else:
         arr("tv", "command", "POST", {"name": "EpisodeSearch", "episodeIds": [x["id"] for x in manquants]})
-        quoi = "S%02dE%02d" % (saison, manquants[0]["episodeNumber"])
+        quoi = "S%d · É%d" % (saison, manquants[0]["episodeNumber"])   # vague 3 lot 12 (constat 16)
     _MEMO.pop("eps:%d" % t["id"], None)
     CTX["vider_cache"]()
     CTX["journaliser"]("web" + ("-enfants" if profil == "enfants" else ""), "tv", t.get("title"), "télécharger %s" % quoi)

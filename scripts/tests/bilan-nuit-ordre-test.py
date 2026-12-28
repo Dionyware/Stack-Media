@@ -3,7 +3,7 @@
 d'abord, puis superviseur, « Paru cette nuit », le reste), ligne du plafond quand les choix manuels ont rempli la nuit, parenthèses de la
 ligne Foyer (jamais une série parmi les films). Cas types. Hors ligne."""
 import importlib.util, json, os, sys, tempfile, time
-S = '/srv/media-stack/scripts'
+S = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, S)
 T = tempfile.mkdtemp()
 os.environ['BILAN_MATIN_ETAT'] = T + '/etat'
@@ -30,6 +30,9 @@ v('à vérifier ensuite', r[1] == 'Hacker : nouvelle version à vérifier', r)
 v('refus regroupés', r[2].startswith('Prises refusées avant le remplacement') and 'Route 2' in r[2] and 'Tom' in r[2] and 'Gris-Souris' in r[2], r[2])
 v('superviseur puis paru cette nuit puis le reste', r[3].startswith('Superviseur') and r[4].startswith('Paru cette nuit') and r[5].startswith('Animés'), r)
 v('rien de perdu', len(r) == 6)
+l = lc.ligne_bilan('Promesse non tenue : Série bleue', "Série bleue : 12 épisodes : image : origine 4:3, image 16:9 : recadrée ou étirée (S01E01 à S01E12) ; rien supprimé")
+rs = B.ranger_avoir([l])
+v('série : une ligne, avec le nombre, sans parler de la file des remux', rs == ['Épisodes différents de ce qui était annoncé : Série bleue (12 épisodes, image : origine 4:3, image 16:9 : recadrée ou étirée)'], rs)
 v('aucune ligne vide « : nouvelle version »', not [x for x in r if x.startswith(' :')])
 
 # plafond : choix manuels qui remplissent la nuit

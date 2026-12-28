@@ -7,11 +7,12 @@ Routes (toutes derrière exiger_web ; écritures : JSON, X-Requested-With: deman
   GET  /w/push/etat?appareil=<id>   -> {ok, disponible, cle, abonne, appareils, non_lus, preferences}
   POST /w/push/abonner              {abonnement: <PushSubscription.toJSON()>} -> {ok, appareil}
   POST /w/push/desabonner           {appareil}
-  POST /w/push/essai                {appareil} : dépose une demande d'essai (une par minute et par appareil)
+  POST /w/push/essai                {appareil?} : « M'envoyer un essai » pour le profil en cours (une fois par minute et par profil ;
+                                    cet appareil s'il est abonné, sinon les appareils abonnés du profil ; simulé sous X-Essai-Navigateur)
   POST /w/push/preferences          {types, sonner, calme, resume} : fusionné dans les préférences du profil
 Profil Enfants : jamais d'abonnement, jamais de clé rendue. Abonnement accepté seulement depuis l'adresse HTTPS et vers le service de
 notifications d'Apple. Toutes les dates sont des nombres (epoch)."""
-import hashlib, json, os, re, time, urllib.parse
+import hashlib, json, os, re, sys, time, urllib.parse
 
 E = os.environ
 RACINE = os.path.dirname(E.get("DEMANDES_ETAT", "/data/etat.db"))
@@ -22,10 +23,12 @@ ID_OK = re.compile(r"^[0-9a-f]{16}$")
 PROFIL_OK = re.compile(r"^[a-z][a-z0-9-]{1,23}$")
 B64_OK = re.compile(r"^[A-Za-z0-9_-]{16,200}=*$")
 HEURE_OK = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
-TYPES = ("sortie", "episode", "arrivee", "montee", "probleme", "info", "date", "annonce", "nuit")
-PREFS_DEFAUT = {"types": {"sortie": True, "episode": True, "arrivee": True, "montee": True, "probleme": True, "info": False, "date": True, "annonce": True, "nuit": True},
+TYPES = ("sortie", "episode", "arrivee", "montee", "probleme", "info", "date", "annonce", "nuit", "ensemble", "pas_pret")   # « ensemble » : Choisir ensemble (finitions 26/12) ; « pas_pret » : vague 3, lot 15
+PREFS_DEFAUT = {"types": {"sortie": True, "episode": True, "arrivee": True, "montee": True, "probleme": True, "info": False, "date": True, "annonce": True, "nuit": True,
+                          "ensemble": True, "pas_pret": True},
                 "calme": {"debut": "23:00", "fin": "07:30"},
-                "sonner": {"sortie": True, "episode": True, "arrivee": False, "montee": False, "probleme": True, "info": False, "date": False, "annonce": False, "nuit": False},
+                "sonner": {"sortie": True, "episode": True, "arrivee": False, "montee": False, "probleme": True, "info": False, "date": False, "annonce": False, "nuit": False,
+                           "ensemble": True, "pas_pret": False},
                 "resume": {"actif": True, "heure": "07:30"}}
 MAX_APPAREILS = 6
 
@@ -69,6 +72,10 @@ def preferences(profil):
     for bloc, defaut in PREFS_DEFAUT.items():
         lu = d.get(bloc) if isinstance(d.get(bloc), dict) else {}
         p[bloc] = {k: (lu[k] if type(lu.get(k)) is type(v) else v) for k, v in defaut.items()}
+    n_ = sys.modules.get("notifs")        # vague 3, lot 13 (constat 4) : sans fichier, les réglages montrent les défauts du profil
+    if not d and n_ and hasattr(n_, "par_defaut"):
+        for k in n_.par_defaut(profil):
+            p["types"][k] = p["sonner"][k] = False
     return p
 
 
@@ -153,19 +160,54 @@ def desabonner(profil, appareil):
     return 200, {"ok": True}
 
 
-def essai(profil, enfant, appareil, maintenant=None):
-    if enfant or not PROFIL_OK.match(profil or "") or not ID_OK.match(str(appareil or "")):
+def essai(profil, enfant, appareil, maintenant=None, simuler=False):
+    """« M'envoyer un essai » (idees-vague2-a, 26/12) : pour le profil en cours SEULEMENT, une fois par minute au plus (par profil).
+    Vers cet appareil s'il est abonné, sinon vers les appareils abonnés du profil. simuler=True : tout est vérifié, rien n'est écrit."""
+    if enfant or not PROFIL_OK.match(profil or ""):
         return 400, {"ok": False, "message": "Cette demande n'a pas été comprise."}
-    if appareil not in _appareils(profil):
+    if appareil and not ID_OK.match(str(appareil)):
+        return 400, {"ok": False, "message": "Cette demande n'a pas été comprise."}
+    liste = _appareils(profil)
+    cibles = [appareil] if appareil and appareil in liste else liste
+    if not cibles:
+        if simuler:      # essai de navigateur : aucun abonnement réel n'existe, on dit ce qui se passerait
+            return 200, {"ok": True, "simule": True, "message": "Essai simulé : aucune notification envoyée."}
         return 404, {"ok": False, "message": "Active d'abord les notifications sur cet appareil."}
     t = int(maintenant or time.time())
-    chemin = os.path.join(DOSSIER, "essais", "%s--%s.json" % (profil, appareil))
-    dernier = os.path.join(DOSSIER, "essais-derniers", "%s--%s.json" % (profil, appareil))   # hors du dossier « essais », que la station surveille
-    if t - _epoch(_lire(dernier, {}).get("quand")) < 60:
-        return 429, {"ok": False, "message": "Un essai vient d'être demandé : attends une minute."}
+    dernier = os.path.join(DOSSIER, "essais-derniers", "%s.json" % profil)   # hors du dossier « essais », que la station surveille
+    reste = 60 - (t - _epoch(_lire(dernier, {}).get("quand")))
+    if reste > 0:
+        return 429, {"ok": False, "message": "Un essai vient d'être demandé : réessaie dans %d s." % reste, "attendre": reste}
+    if simuler:
+        return 200, {"ok": True, "simule": True, "message": "Essai simulé : aucune notification envoyée.", "appareils": len(cibles)}
     _ecrire(dernier, {"quand": t})
-    _ecrire(chemin, {"profil": profil, "appareil": appareil, "quand": t})
-    return 200, {"ok": True, "message": "Essai demandé : la notification arrive dans la minute."}
+    for a in cibles:
+        _ecrire(os.path.join(DOSSIER, "essais", "%s--%s.json" % (profil, a)), {"profil": profil, "appareil": a, "quand": t})
+    return 200, {"ok": True, "message": "Essai demandé : la notification arrive dans la minute." if len(cibles) == 1 else
+                 "Essai demandé : la notification arrive dans la minute sur tes %d appareils." % len(cibles), "appareils": len(cibles)}
+
+
+def prevenir_soiree(profil, soiree_id, par_nom, nombre, maintenant=None, simuler=False):
+    """« Choisir ensemble » (finitions du 26/12) : une demande de notification pour l'autre adulte, UNE par tirage (fichier nommé par le tirage,
+    jamais réécrit). L'envoi est fait par la station (push_lib.soirees), selon les réglages du profil (type « ensemble »).
+    simuler=True ou NTFY_ESSAI=1 : rien n'est écrit. -> "depose" | "deja" | "simule" | "" (refus)."""
+    if not PROFIL_OK.match(profil or "") or not re.fullmatch(r"[0-9a-f]{6,32}", str(soiree_id or "")):
+        return ""
+    f = sys.modules.get("foyer")
+    try:
+        if f and f.enfant(profil):
+            return ""
+    except Exception:
+        return ""
+    if simuler or E.get("NTFY_ESSAI") == "1":
+        return "simule"
+    chemin = os.path.join(DOSSIER, "ensemble", "soiree-%s--%s.json" % (soiree_id, profil))
+    if os.path.exists(chemin):
+        return "deja"
+    _ecrire(chemin, {"profil": profil, "id": "soiree-%s" % soiree_id, "titre": "Choisir ensemble",
+                     "phrase": "%s a tiré %d idées pour ce soir. À toi de voter." % (str(par_nom or "")[:24] or "L'autre adulte", int(nombre or 0)),
+                     "lien": "#choisir-ensemble", "quand": int(maintenant or time.time())}, 0o644)
+    return "depose"
 
 
 def route(h, meth, chemin):
@@ -190,14 +232,14 @@ def route(h, meth, chemin):
     c = h.corps_json() or {}
     if enfant:
         h.envoyer(403, {"ok": False, "message": "Pas de notifications sur le profil Enfants."})
+    elif chemin == "/w/push/essai":       # idees-vague2-a : simulé sous l'en-tête d'essai (vérifié, rien d'écrit, aucun envoi)
+        h.envoyer(*essai(profil, enfant, c.get("appareil") or "", simuler=h.headers.get("X-Essai-Navigateur") == "1"))
     elif h.headers.get("X-Essai-Navigateur") == "1":      # essai de navigateur : aucun abonnement, aucun réglage, aucun envoi demandé
         h.envoyer(200, {"ok": False, "message": "Essai : rien n'est enregistré."})
     elif chemin == "/w/push/abonner":
         h.envoyer(*abonner(profil, enfant, c.get("abonnement"), h.headers.get("Origin") or ""))
     elif chemin == "/w/push/desabonner":
         h.envoyer(*desabonner(profil, c.get("appareil")))
-    elif chemin == "/w/push/essai":
-        h.envoyer(*essai(profil, enfant, c.get("appareil")))
     else:
         h.envoyer(*regler(profil, c))
     return True

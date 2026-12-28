@@ -1,0 +1,19 @@
+# pgs-ocr-20261227 (27/12/2026, accord jmorin) : OCR local de nuit des sous-titres français en image (PGS) -> SRT pour le téléphone,
+# rangés hors bibliothèque (donnees/st-ocr). PROPOSÉ, NON INSTALLÉ : à copier dans /etc/systemd/system/ après la fusion.
+# Retour : systemctl disable --now media-st-ocr.timer ; python3 -I /srv/media-stack/scripts/st-ocr-pgs.py --retour
+[Unit]
+Description=OCR local de nuit des sous-titres français en image (PGS) -> SRT pour le téléphone, 10 fichiers au plus, 01:00-07:00
+Documentation=file:///srv/media-stack/plan/pgs-ocr-20261227/INTEGRATION.md
+After=media-stack.service local-fs.target
+OnFailure=media-notifier-echec@%n.service
+ConditionPathExists=/srv/media-stack/scripts/st-ocr-pgs.py
+
+[Service]
+Type=oneshot
+# un fichier à la fois ; s'arrête si la box lit ou répond mal (code 3), si la station est chargée (4), à 07:00 ou au plafond ; ni écriture dans la bibliothèque, ni réseau pour l'OCR
+ExecStart=/usr/bin/python3 -I /srv/media-stack/scripts/st-ocr-pgs.py --appliquer --tout --modes complet,forcee --nuit --plafond-nuit 10
+SuccessExitStatus=3 4
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=100%
+TimeoutStartSec=6h

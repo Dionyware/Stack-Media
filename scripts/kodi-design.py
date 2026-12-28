@@ -149,6 +149,8 @@ if mode in ('--lot3', '--lot3-retour'):
             if subprocess.run(['python3', '-I', P + '/scripts/kodi-ecran-repos.py']).returncode == 0:
                 libre(); t0 = time.time()
                 print('buildtemplate :', ssh('kodi-send --action="RunScript(script.skinvariables,action=buildtemplate,force=True)"').returncode); action(); time.sleep(30); libre()
+                # fiabilite-20261228 : l'écran vient d'être réveillé par buildtemplate ; on recontrôle qu'aucune fenêtre n'est ouverte
+                if subprocess.run(['python3', '-I', P + '/scripts/kodi-ecran-repos.py', '--fenetre']).returncode: print('ReloadSkin NON lancé (à refaire, écran au repos)'); break
                 print('ReloadSkin :', ssh('kodi-send --action="ReloadSkin()"').returncode, 'après %d s' % (time.time() - t0)); action(); break
             time.sleep(10); libre()
         else: print('écran jamais au repos : fichiers écrits, buildtemplate et ReloadSkin NON lancés (à refaire quand l\'écran est au repos)')

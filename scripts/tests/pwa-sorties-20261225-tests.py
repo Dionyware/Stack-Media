@@ -95,12 +95,12 @@ verifier("calendrier illisible : réponse neutre", h.rep[0] == 200 and h.rep[1][
 shutil.rmtree(D, ignore_errors=True)
 
 js, pg, sv = lire("sorties.js"), lire("page.html"), lire("serveur.py")
-verifier("page : sorties.js chargé, routes et statique branchés", '<script src="/sorties.js?v=' in pg and 'STATIQUES["/sorties.js"]' in sv and "sorties_cal.route(self" in sv)
+verifier("page : sorties.js chargé, routes et statique branchés", ('<script src="/sorties.js?v=' in pg or '<script data-plus-tard src="/sorties.js?v=' in pg) and 'STATIQUES["/sorties.js"]' in sv and "sorties_cal.route(self" in sv)
 verifier("Pour toi / Tout, Films / Séries, Agenda / Mois", all(x in js for x in ('data-so-qui="toi"', 'data-so-qui="tout"', 'data-so-gen="film"', 'data-so-gen="serie"', 'data-so-vue="agenda"', 'data-so-vue="mois"')))
-verifier("état en mots ; pastille absente sans libellé ; raison du profil", 'if(!e.libelle)return "";' in js and "t.raison?`<span class=\"pt\">" in js)
+verifier("état en mots ; pastille absente sans libellé ; raison du profil", 'if(!e.libelle)return "";' in js and ('t.raison?`<span class="pt">' in js or ('raisonVue(t,' in js and '?`<span class="pt">${esc(t.raison)}' in js)))
 verifier("Enfants presque vide : une phrase simple", "Peu de sorties pour les enfants en ce moment" in js and "n<=10" in js)
 verifier("abonnement (webcal) et fichier d'agenda ; séance de la semaine dans Sorties ; « Bientôt › Tout voir » y mène",
-         'lienPage(false,"/w/sorties/agenda.ics").replace(/^http:/,"webcal:")' in js and 'href="/w/seance"' in js and "[data-plus=\"bientot\"]" in js and "#menu-plus #seance{display:none!important}" in js)
+         ('lienPage(false,"/w/sorties/agenda.ics").replace(/^http:/,"webcal:")' in js or 'lienPage(false,icsU("/w/sorties/agenda.ics")).replace(/^http:/,"webcal:")' in js) and 'href="/w/seance"' in js and "[data-plus=\"bientot\"]" in js and "#menu-plus #seance{display:none!important}" in js)
 verifier("mois : marque pleine = te concerne, contour = autre sortie ; ligne de 84 px ; cibles de 44 px", ".so-jr .mq i.a{" in js and "min-height:84px" in js and ".so-puce{min-height:44px" in js)
 sans = re.sub(r"/\*.*?\*/", "", js, flags=re.S)
 verifier("aucun nom d'outil à l'écran, aucune adresse tierce en dur", not re.search(r"Kodi|Radarr|Sonarr|Bazarr|AllDebrid|Ombi|débrideur|https?://", sans))
@@ -118,9 +118,9 @@ verifier("phrase « pour toi » du profil ; compteur d'un autre type -> nul", r[
          and "pour_toi" not in S.pour_profil(CAL, "camille", False)["titres"]["film-1"])
 verifier("page : « Nouveau chez toi » en tête, montées regroupées dépliables, dégradé sans image", "${peu}${nouveauH()}${corps}" in js and "titres améliorés cette semaine" in js
          and 'class="so-aff so-deg"' in js and "<details class=\"so-mt\">" in js)
-# corbeille de la médiathèque : 14 jours depuis le 25/12 (accord de jmorin), une seule constante côté serveur (corbeille.py)
+# corbeille de la médiathèque : 7 jours depuis le 26/12 (accord de jmorin, correctifs B ; 14 jours le 25/12), une seule constante côté serveur (corbeille.py)
 import corbeille, importlib
-verifier("corbeille : 14 jours, lus par notes.py (dates « jusqu'au… »)", corbeille.JOURS == 14 and "JOURS_CORBEILLE = corbeille.JOURS" in lire("notes.py"))
+verifier("corbeille : 7 jours, lus par notes.py (dates « jusqu'au… »)", corbeille.JOURS == 7 and "JOURS_CORBEILLE = corbeille.JOURS" in lire("notes.py"))
 mauvais = []
 for n in os.listdir(APP):
     if n.endswith((".py", ".js", ".html")) and n != "corbeille.py":

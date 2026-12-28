@@ -23,7 +23,8 @@ import base64, hashlib, io, json, os, random, shutil, subprocess, sys, tempfile,
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib_commun as lc
-PILE = "/srv/media-stack"; VERROU = PILE + "/KODI-VERROU"
+import kodi_verrou as kv, verrous   # reprise-20261227 (lot kodi-verrous) : verrou pris par création exclusive (pid), plus open(VERROU, "w")
+PILE = "/srv/media-stack"; VERROU = kv.chemin()
 RACINE_BOX = "/storage/.kodi/userdata/fonds-demarrage"
 ETAT = PILE + "/config/fonds-demarrage"
 REGLAGE = "Startup.ImageFolder"
@@ -266,8 +267,13 @@ def main():
         log(f"Kodi injoignable ({type(e).__name__}) : reporté"); return 0
     if mode != "--simuler" and rpc("Player.GetActivePlayers"):
         log("lecture en cours : rien n'est envoyé à la box, reporté au prochain passage"); return 0
+    if mode != "--simuler":
+        verrous.sigterm()      # reprise-20261227 : SIGTERM -> finally : le verrou est rendu
     if mode == "--retour":
-        ok = regler(actif, "")
+        with kv.tenu("kodi-fonds-demarrage", "retour du réglage du skin") as t:
+            if not t:
+                log("KODI-VERROU pris entre-temps (%s) : reporté" % kv.porteur()); return 0
+            ok = regler(actif, "")
         log(f"profil actif « {actif} » : scène d'origine du skin {'remise' if ok else 'NON remise (kodi-send en échec)'} ; images laissées dans {RACINE_BOX}")
         return 0 if ok else 1
     graine = time.strftime("%Y-%j")          # tirage stable dans la journée, différent chaque jour
@@ -282,40 +288,42 @@ def main():
             continue
         if len(choix) < MINIMUM:
             log(f"[{p}] moins de {MINIMUM} titres : rien n'est changé"); continue
-        with tempfile.TemporaryDirectory(prefix="fonds.", dir="/dev/shm") as d:
-            n = preparer(choix, d)
-            if n < MINIMUM:
-                log(f"[{p}] seulement {n} images valides : rien n'est changé"); code = 1; continue
-            open(VERROU, "w").write("kodi-fonds-demarrage %s\n" % time.strftime("%F %T"))
-            try:
+        t = None
+        try:
+            with tempfile.TemporaryDirectory(prefix="fonds.", dir="/dev/shm") as d:
+                n = preparer(choix, d)
+                if n < MINIMUM:
+                    log(f"[{p}] seulement {n} images valides : rien n'est changé"); code = 1; continue
+                # reprise-20261227 : avant, test puis open(VERROU, "w") : course, et le verrou d'un autre écrasé puis supprimé. Désormais création
+                # exclusive, tenue pendant le dépôt ET le réglage du skin, rendue seulement si elle est encore la nôtre.
+                t = kv.prendre("kodi-fonds-demarrage", "images de démarrage %s" % p)
+                if not t:
+                    log(f"[{p}] KODI-VERROU pris entre-temps ({kv.porteur()}) : reporté au prochain passage"); continue
                 nb, mo = deposer(p, d, choix)
-            finally:
-                try:
-                    os.unlink(VERROU)
-                except OSError:
-                    pass
-        log(f"[{p}] {nb} images déposées dans {RACINE_BOX}/{p} ({mo} Mo)")
-        os.makedirs(ETAT, exist_ok=True)
-        json.dump({"maj": int(time.time()), "titres": [{"titre": x["title"], "panier": x["_panier"], "fichier": x.get("_fichier")} for x in choix]},
-                  open(f"{ETAT}/{p}.json", "w"), ensure_ascii=False, indent=1)
-        # réglage du skin : seulement pour le profil actif, et seulement s'il est vide ou déjà le nôtre (un choix manuel de jmorin est respecté)
-        if actif.lower() == p or (p == "home" and actif.lower() not in ("enfants",)):
-            courant = (rpc("XBMC.GetInfoLabels", {"labels": [f"Skin.String({REGLAGE})"]}) or {}).get(f"Skin.String({REGLAGE})", "")
-            voulu = f"{RACINE_BOX}/{p}/"
-            if courant == voulu:
-                log(f"[{p}] réglage du skin déjà en place")
-            elif courant:
-                log(f"[{p}] réglage du skin laissé tel quel (déjà personnalisé : {courant})")
+            log(f"[{p}] {nb} images déposées dans {RACINE_BOX}/{p} ({mo} Mo)")
+            os.makedirs(ETAT, exist_ok=True)
+            json.dump({"maj": int(time.time()), "titres": [{"titre": x["title"], "panier": x["_panier"], "fichier": x.get("_fichier")} for x in choix]},
+                      open(f"{ETAT}/{p}.json", "w"), ensure_ascii=False, indent=1)
+            # réglage du skin : seulement pour le profil actif, et seulement s'il est vide ou déjà le nôtre (un choix manuel de jmorin est respecté)
+            if actif.lower() == p or (p == "home" and actif.lower() not in ("enfants",)):
+                courant = (rpc("XBMC.GetInfoLabels", {"labels": [f"Skin.String({REGLAGE})"]}) or {}).get(f"Skin.String({REGLAGE})", "")
+                voulu = f"{RACINE_BOX}/{p}/"
+                if courant == voulu:
+                    log(f"[{p}] réglage du skin déjà en place")
+                elif courant:
+                    log(f"[{p}] réglage du skin laissé tel quel (déjà personnalisé : {courant})")
+                else:
+                    log(f"[{p}] réglage du skin : {'fait' if regler(actif, voulu) else 'ÉCHEC (kodi-send)'}")
             else:
-                log(f"[{p}] réglage du skin : {'fait' if regler(actif, voulu) else 'ÉCHEC (kodi-send)'}")
-        else:
-            res = regler_fichier(p, f"{RACINE_BOX}/{p}/")
-            log(f"[{p}] profil non ouvert, réglage écrit dans son fichier de skin : " + {
-                "fait": "fait (pris en compte à l'ouverture du profil)", "deja": "déjà en place",
-                "personnalise": "laissé tel quel (déjà personnalisé)", "absent": "réglage introuvable, rien n'est écrit",
-                "echec": "ÉCHEC (fichier laissé intact)"}[res])
-            if res == "echec":
-                code = 1
+                res = regler_fichier(p, f"{RACINE_BOX}/{p}/")
+                log(f"[{p}] profil non ouvert, réglage écrit dans son fichier de skin : " + {
+                    "fait": "fait (pris en compte à l'ouverture du profil)", "deja": "déjà en place",
+                    "personnalise": "laissé tel quel (déjà personnalisé)", "absent": "réglage introuvable, rien n'est écrit",
+                    "echec": "ÉCHEC (fichier laissé intact)"}[res])
+                if res == "echec":
+                    code = 1
+        finally:
+            kv.rendre(t)
     return code
 
 

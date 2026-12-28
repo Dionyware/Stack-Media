@@ -4,6 +4,7 @@
 réglage du filet de sécurité, profil Enfants, phrases de l'assistant. Faux hôte (fil qui répond aux tickets) et faux Kodi (module stub).
 Aucune TV, aucune box, aucun réseau. Lancer : python3 -I scripts/tests/tvlg-pwa-tests.py (code 0 = tout vert)."""
 import importlib.util, json, os, re, shutil, sys, tempfile, threading, time, types, unicodedata
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 
 TMP = tempfile.mkdtemp(prefix="tvlg-pwa-")
 os.environ["TVLG_DIR"] = TMP
@@ -24,7 +25,7 @@ def _norm(s):
 
 tc.kodi, tc.log, tc.norm = _kodi, (lambda m: None), _norm
 sys.modules["telecommande"] = tc
-spec = importlib.util.spec_from_file_location("tvlg", "/srv/media-stack/config/demandes/app/tvlg.py")
+spec = importlib.util.spec_from_file_location("tvlg", PILE + "/config/demandes/app/tvlg.py")
 M = importlib.util.module_from_spec(spec); spec.loader.exec_module(M)
 sys.modules["tvlg"] = M
 

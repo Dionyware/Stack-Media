@@ -163,5 +163,5 @@ document.addEventListener("submit",ev=>{
   demander(Object.assign({action:"chercher",titre:t},an?{annee:an}:{}),f.querySelector("button")).then(d=>{if(d&&d.ok)f.reset()});
 });
 setTimeout(charger,1200);
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&D)charger()});
+document.addEventListener("retour-app",()=>{if(D)charger()});   /* lot A 26/12 : retour au premier plan limité (page.html) */
 })();

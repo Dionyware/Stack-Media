@@ -26,6 +26,8 @@ ETAT = DOSSIER + '/etat.json'
 HORS_CACHE = '/srv/media-stack/config/hors-cache/etat.json'
 PALIERS_H = [1, 3, 6, 12]
 PAR_PASSE, PAR_JOUR, FENETRE_J = 3, 12, 7
+# notifs-20261227 (point 4) : minuterie « Prêt à regarder » posée = c'est elle qui annonce l'arrivée (après les sous-titres d'une série en VO)
+PRET_TIMER = '/etc/systemd/system/media-pret-a-regarder.timer'
 maint = datetime.datetime.now(datetime.timezone.utc)
 
 
@@ -85,7 +87,7 @@ def main():
             st['arrive'] = iso(maint)
             delai = (maint - d).total_seconds() / 3600
             print('arrivé :', nom, '(%.1f h après la diffusion)' % delai)
-            if not simu:
+            if not simu and not os.path.exists(PRET_TIMER):
                 q.ntfy('Nouvel épisode : ' + nom, '%s est disponible dans Kodi (%.0f h après sa sortie).' % (nom, max(delai, 0)), 3, 'tv', categorie='ajout', **q.options_titre(s, 'tv'))
         elif not ep['hasFile'] and not st.get('alerte') and (maint - d) > datetime.timedelta(hours=24) and int(k) not in file_ids:
             st['alerte'] = iso(maint)

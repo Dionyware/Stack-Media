@@ -126,8 +126,9 @@ def groupes(handle):
     for g in (list(noms) or vus):
         ex = next((c for c in d.get("collections") or [] if c.get("groupe") == g), {})
         it = (ex.get("items") or [{}])[0]
-        dossier(handle, noms.get(g, g), lien(action="collections", groupe=g), {"poster": it.get("poster"), "fanart": it.get("fanart")},
-                "%d collections" % sum(1 for c in d.get("collections") or [] if c.get("groupe") == g))
+        dossier(handle, noms.get(g, g), lien(action="sagas") if g == "sagas" else lien(action="collections", groupe=g),      # 1.7.5 : mes_sagas.py
+                {"poster": it.get("poster"), "fanart": it.get("fanart")},
+                "Tous les films de tes sagas : vus, manquants, à venir, et le prochain à regarder" if g == "sagas" else "%d collections" % sum(1 for c in d.get("collections") or [] if c.get("groupe") == g))
     xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
 
 
@@ -142,6 +143,23 @@ def collections_du_groupe(handle, g):
     xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
 
 
+def fiches(L):
+    """{movieid: fiche} pour [[movieid, titre Kodi], …] de films_par_tmdb(). M-21 : UN seul appel groupé (filtre « ou » sur les titres Kodi
+    exacts, 60 au plus) au lieu d'un GetMovieDetails par film (mesuré sur la box : 0,17 s contre 2,4 s pour 60 films) ; homonymes écartés."""
+    vus, details = {x[0] for x in L}, {}
+    titres = sorted({x[1] for x in L if x[1]})
+    if titres:
+        r = vitrine.rpc("VideoLibrary.GetMovies", {"properties": vitrine.PROPS,
+                        "filter": {"or": [{"field": "title", "operator": "is", "value": t} for t in titres]}})
+        details = {m["movieid"]: m for m in r.get("movies", []) if m.get("movieid") in vus}
+    for mid in [x[0] for x in L if x[0] not in details][:5]:        # repli : titre modifié depuis le cache, 5 appels au plus
+        m = vitrine.rpc("VideoLibrary.GetMovieDetails", {"movieid": int(mid), "properties": vitrine.PROPS}).get("moviedetails")
+        if m:
+            m["movieid"] = int(mid)
+            details[mid] = m
+    return details
+
+
 def films(handle, cid, ordre="", libelle=""):
     q = {"id": cid, "limite": 60}
     if ordre:
@@ -152,20 +170,7 @@ def films(handle, cid, ordre="", libelle=""):
     items = [x for x in c.get("items") or [] if bib.get(str(x.get("tmdb")))]
     xbmcplugin.setContent(handle, "movies")
     if items:
-        # M-21 : UN seul appel groupé (filtre « ou » sur les titres Kodi exacts, 60 au plus) au lieu d'un GetMovieDetails par film
-        # (mesuré sur la box : 0,17 s contre 2,4 s pour 60 films) ; on ne garde que les movieid voulus (homonymes écartés).
-        vus = {bib[str(x["tmdb"])][0]: x for x in items}
-        titres = sorted({bib[str(x["tmdb"])][1] for x in items if bib[str(x["tmdb"])][1]})
-        details = {}
-        if titres:
-            r = vitrine.rpc("VideoLibrary.GetMovies", {"properties": vitrine.PROPS,
-                            "filter": {"or": [{"field": "title", "operator": "is", "value": t} for t in titres]}})
-            details = {m["movieid"]: m for m in r.get("movies", []) if m.get("movieid") in vus}
-        for mid in [i for i in vus if i not in details][:5]:        # repli : titre modifié depuis le cache, 5 appels au plus
-            m = vitrine.rpc("VideoLibrary.GetMovieDetails", {"movieid": int(mid), "properties": vitrine.PROPS}).get("moviedetails")
-            if m:
-                m["movieid"] = int(mid)
-                details[mid] = m
+        details = fiches([bib[str(x["tmdb"])] for x in items])
         for x in items:                                             # ordre de la collection conservé
             mid = bib[str(x["tmdb"])][0]
             m = details.get(mid)

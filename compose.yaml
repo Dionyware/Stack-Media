@@ -1,6 +1,9 @@
 # Pile média personnelle (jmorin) — projet compose « media »
 # Exploitation : cd /srv/media-stack && docker compose -p media ps
-# Ports publiés UNIQUEMENT sur ${LAN_IP} et 127.0.0.1 (jamais 0.0.0.0 : pas d'exposition Tailscale/VPN)
+# Ports publiés UNIQUEMENT sur ${LAN_IP} et 127.0.0.1 (jamais 0.0.0.0, jamais l'adresse Tailscale ni Internet).
+# audits-20261227 (texte corrigé) : depuis le 22/12/2026, plusieurs de ces ports sont RELAYÉS sur le tailnet par `tailscale serve`
+# (https vers 127.0.0.1:<port>, réglage de l'hôte, hors de ce fichier ; liste : plan/GUIDE-USAGE.md « Adresses »). Le tailnet n'est PAS
+# traité comme la maison : media-porte classe ces accès « distants » (identifiants web), voir config/porte/app/porte.py.
 name: media
 
 x-commun: &commun
@@ -42,7 +45,7 @@ services:
         source: ${LIBRARY_ROOT}
         target: /data/library
         bind: { propagation: rslave, create_host_path: false }
-      - type: bind                         # cache VFS rclone sur le pool ; absent si pool non monté => le conteneur ne démarre pas (protège le NVMe)
+      - type: bind                         # cache VFS rclone ; absent si disque non monté => le conteneur ne démarre pas (protège le NVMe)
         source: ${LIBRARY_ROOT}/.cache-debrid
         target: /cache-vfs
         bind: { create_host_path: false }
@@ -63,7 +66,7 @@ services:
     environment:
       <<: *lsio-env
       PROWLARR__AUTH__METHOD: Forms
-      PROWLARR__AUTH__REQUIRED: Enabled   # 13/12 : connexion exigée aussi depuis le LAN (utilisateur MEDIA_WEB_USER, secrets/apps.env)
+      PROWLARR__AUTH__REQUIRED: Enabled   # connexion exigée partout ; DisabledForLocalAddresses : sans mot de passe depuis le réseau local
     env_file: [ ./secrets/prowlarr.env ]
     volumes: [ ./config/prowlarr:/config ]
     mem_limit: 1g
@@ -98,12 +101,13 @@ services:
     <<: *commun
     image: lscr.io/linuxserver/radarr:7.0.3@sha256:aadd795db4c32fd8a94afce373491d37e8030a1c876b845b5eb37f18e79b9bda
     container_name: media-radarr
+    stop_grace_period: 30s                     # reprise-20261227 : 30 s au lieu de 10 pour fermer proprement la base SQLite avant SIGKILL
     cap_drop: [ ALL ]                      # audit 22/12 (M-10) : capacités minimales de l'image LinuxServer (s6 : chown, changement d'utilisateur)
     cap_add: [ CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER ]
     environment:
       <<: *lsio-env
       RADARR__AUTH__METHOD: Forms
-      RADARR__AUTH__REQUIRED: Enabled   # 13/12 : connexion exigée aussi depuis le LAN (utilisateur MEDIA_WEB_USER, secrets/apps.env)
+      RADARR__AUTH__REQUIRED: Enabled   # connexion exigée partout ; DisabledForLocalAddresses : sans mot de passe depuis le réseau local
     env_file: [ ./secrets/radarr.env ]
     volumes:
       - ./config/radarr:/config
@@ -120,6 +124,11 @@ services:
         source: "/srv/media/trident/Films"
         target: /data/trident/films
         bind: { create_host_path: false }
+      # audits-20261227 (non corrigé, limite connue) : les montages du Trident (ici et dans sonarr, bazarr, samba, demandes, porte, mobile-flux) sont
+      # pris au démarrage du conteneur : après une reconnexion USB, le conteneur garde l'ancien montage mort jusqu'à sa recréation.
+      # Monter la racine /srv/media/trident en « rslave » ne suffit pas (essai rejouable : scripts/tests/trident-propagation-test.py ; le nouveau montage n'arrive
+      # que si le disque était ABSENT au démarrage) et exposerait tout le disque (dossiers privés compris) ; seul un montage du PARENT recevrait
+      # la reconnexion. Remède actuel : recréer les conteneurs concernés après le retour du disque (scripts/disques-veille.py ne signale que le montage de l'hôte).
     mem_limit: 2g
     ports: [ "${LAN_IP}:7878:7878", "127.0.0.1:7878:7878" ]
     healthcheck:                           # B2-07 / B3-17 (registre-20261219) : sonde de l'API (sans clé)
@@ -134,12 +143,13 @@ services:
     <<: *commun
     image: lscr.io/linuxserver/sonarr:4.0.20@sha256:b1741c12b620ed9345bafd5b0266c28ac8c44b46a3ee8548ab0f15c501d54156
     container_name: media-sonarr
+    stop_grace_period: 30s                     # reprise-20261227 : 30 s au lieu de 10 pour fermer proprement la base SQLite avant SIGKILL
     cap_drop: [ ALL ]                      # audit 22/12 (M-10) : capacités minimales de l'image LinuxServer (s6 : chown, changement d'utilisateur)
     cap_add: [ CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER ]
     environment:
       <<: *lsio-env
       SONARR__AUTH__METHOD: Forms
-      SONARR__AUTH__REQUIRED: Enabled   # 13/12 : connexion exigée aussi depuis le LAN (utilisateur MEDIA_WEB_USER, secrets/apps.env)
+      SONARR__AUTH__REQUIRED: Enabled   # connexion exigée partout ; DisabledForLocalAddresses : sans mot de passe depuis le réseau local
     env_file: [ ./secrets/sonarr.env ]
     volumes:
       - ./config/sonarr:/config
@@ -216,6 +226,7 @@ services:
     <<: *commun
     image: media-trailers:actuel
     container_name: media-trailers
+    init: true                                 # reprise-20261227 : tini en PID 1 ; Python n'est plus PID 1 (qui ignorait SIGTERM : arrêt forcé après 10 s à chaque recréation) et les processus fils sont récoltés
     command: [ "python3", "-I", "/app/serveur.py" ]
     user: "${PUID}:${PGID}"
     env_file: [ ./secrets/trailers.env ]
@@ -336,6 +347,7 @@ services:
     <<: *commun
     image: crazymax/samba:4.23.8@sha256:b37f7af97c773eddb593537f64da6389e5ee6695bcecf44f3ba1a8a6bcf34125
     container_name: media-samba
+    stop_grace_period: 30s                     # reprise-20261227 : 30 s au lieu de 10 pour fermer proprement les sessions SMB avant SIGKILL
     cap_drop: [ ALL ]                      # audit 22/12 (M-10) : s6 + smbd (changement d'utilisateur, port 445)
     cap_add: [ CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER, NET_BIND_SERVICE ]
     cpu_shares: 512                            # 22/12 : chemin de lecture / pages utilisateur : poids ~20 (le reste de la pile : 128)
@@ -547,6 +559,7 @@ services:
     <<: *commun
     image: python:3.13.11-alpine3.23@sha256:2f607129b1b915a949320bf0c4831a73d1c1b1be663c2b1d8c93aa35a5f44a95
     container_name: media-stream
+    init: true                                 # reprise-20261227 : tini en PID 1 ; Python n'est plus PID 1 (qui ignorait SIGTERM : arrêt forcé après 10 s à chaque recréation) et les processus fils sont récoltés
     cpu_shares: 512                            # 22/12 : chemin de lecture / pages utilisateur : poids ~20 (le reste de la pile : 128)
     command: [ "python3", "-I", "/app/serveur.py" ]
     user: "${PUID}:${PGID}"
@@ -574,6 +587,11 @@ services:
   #     (jeton MOBILE_TOKEN, aucun port publié). Sources en lecture seule. Code : scripts/mobile/mobile_flux.py. Retour : voir plan/GUIDE-EXPLOITATION.md.
   mobile-flux:
     <<: *commun
+    # audits-20261227 : image LOCALE, absente de tout registre (donc ni empreinte de registre ni suivi Diun). Origine : media-dovi:1 = étiquette
+    # posée sur media-trailers:actuel (`docker tag media-trailers:actuel media-dovi:1`, installation/serveur/installer.sh), construite depuis
+    # config/trailers/build/Dockerfile (python:3.13.11-alpine3.23 + ffmpeg + yt-dlp). Relevé du 27/12/2026 (docker image inspect) :
+    # sha256:794632b73865552b2817724f0f0da94241f13552e6a87a94769326ca3698407b, créée le 14/12/2026. trailers-maj.sh ne déplace PAS cette
+    # étiquette : elle reste sur cette image tant qu'on ne la repose pas à la main. Reconstruction : voir plan/MIGRATION-NUC.md.
     image: media-dovi:1
     container_name: media-mobile-flux
     entrypoint: [ "nice", "-n", "10" ]
@@ -637,7 +655,60 @@ services:
     cap_drop: [ ALL ]
     read_only: true
     tmpfs: [ "/tmp:size=16m,mode=1777" ]
+    # audits-20261227 : Diun n'a ni port ni sonde à lui : contrôle léger (processus vivant, liste d'images lisible et non vide, base
+    # inscriptible), outils busybox de l'image. « unhealthy » est vu par media-garde-canal (alerte, hors clés), jamais de relance automatique.
+    healthcheck:
+      test: [ "CMD-SHELL", "pidof diun >/dev/null && test -s /etc/diun/images.yml && test -w /data || exit 1" ]
+      interval: 5m
+      timeout: 5s
+      retries: 3
+      start_period: 30s
     depends_on: [ ntfy ]
+
+  # --- Lingarr (lingarr-20261227, accord jmorin du 27/12) : traduction LOCALE de sous-titres anglais -> français pour Bazarr
+  #     (translator_type=lingarr, lingarr_url http://lingarr:9876). Fournisseur « localai » = relais hôte media-lingarr-relais
+  #     (172.31.90.1:11435 -> Ollama 127.0.0.1:11434, modèle qwen4:35b-a3b imposé, refus 503 quand la station travaille).
+  #     IP FIXE 172.31.90.240 : seule adresse admise par nftables (scripts/media-isolement.sh, chaîne hote) et par le relais.
+  #     Aucun port publié, pas d'accès aux médias (Bazarr envoie le texte des répliques), base SQLite dans config/lingarr/.
+  #     Clé d'API Lingarr (AUTH_ENABLED) : connue de Bazarr seul (translator.lingarr_token). Pas de Sonarr/Radarr, télémétrie coupée.
+  lingarr:
+    <<: *commun
+    image: ghcr.io/lingarr-translate/lingarr:1.5.0@sha256:c448e581e0970525f6b29aad7db9e9389efe99d30e08b91498fddac68e831261
+    container_name: media-lingarr
+    user: "${PUID}:${PGID}"
+    networks:
+      media-net:
+        ipv4_address: 172.31.90.240
+    environment:
+      TZ: ${TZ}
+      ASPNETCORE_URLS: "http://+:9876"
+      DB_CONNECTION: sqlite
+      AUTH_ENABLED: "true"
+      TELEMETRY_ENABLED: "false"
+      MAX_CONCURRENT_JOBS: "1"
+      SERVICE_TYPE: "localai"
+      LOCAL_AI_ENDPOINT: "http://172.31.90.1:11435/v1/chat/completions"
+      LOCAL_AI_MODEL: "qwen4:35b-a3b"
+      LOCAL_AI_STRUCTURED_OUTPUT: "true"
+      USE_BATCH_TRANSLATION: "true"
+      SOURCE_LANGUAGES: '[{"name":"English","code":"en"}]'
+      TARGET_LANGUAGES: '[{"name":"French","code":"fr"}]'
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_gcServer: "0"
+      HOME: /tmp
+    volumes:
+      - ./config/lingarr:/app/config
+    cpus: 2
+    mem_limit: 768m
+    cap_drop: [ ALL ]
+    read_only: true
+    tmpfs: [ "/tmp:size=64m,mode=1777" ]
+    healthcheck:
+      test: [ "CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9876" ]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
 
 secrets:
   samba_kodi_password:

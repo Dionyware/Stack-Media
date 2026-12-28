@@ -619,7 +619,7 @@ def enfants_refuse(genre, tmdb):
 def fiche(genre, tmdb, profil):
     dispo = CTX["dispo"]
     if profil == "enfants" and enfants_refuse(genre, tmdb):
-        return {"type": genre, "tmdb": tmdb, "erreur": "Profil Enfants : ce titre est réservé au profil Parent."}
+        return {"type": genre, "tmdb": tmdb, "refuse": True, "erreur": "Profil Enfants : ce titre est réservé au profil Parent."}   # L1-fiche-film (28/12) : refus, pas une panne (pas de « Réessayer »)
     s = dispo.statut(genre, tmdb, 0)        # comme l'ouverture d'une fiche à la TV : au plus UNE vérification mise en file (plafonds de dispo.py)
     m = dispo.meta(genre, tmdb)
     c = carte_meta(genre, tmdb, {"statut": s}, profil)
@@ -630,6 +630,24 @@ def fiche(genre, tmdb, profil):
         c.update(enrichir_fiche(genre, tmdb, s, profil))
     except Exception as e:          # la fiche de base reste utilisable
         log("fiche enrichie %s:%d : %s" % (genre, tmdb, type(e).__name__))
+    if genre == "movie" and s.get("code") == "bib":
+        langue_du_fichier(c, tmdb)
+    return c
+
+
+def langue_du_fichier(c, tmdb):
+    """correctif-sintel (27/12) : film présent -> la langue MESURÉE sur le fichier (langue_fichier, sous_titres_fichier) ; la règle d'avant la
+    prise ne passe plus pour la langue du fichier : langue_prevue vidé, gardé en mots dans « prevu » (affiché « pas encore mesurée (prévu : …) »)."""
+    r_ = sys.modules.get("regarder")
+    try:
+        m = r_.langues_fichier(tmdb) if r_ and hasattr(r_, "langues_fichier") else {}
+    except Exception as e:
+        log("langue du fichier %d : %s" % (tmdb, type(e).__name__))
+        m = {}
+    c["langue_fichier"] = m.get("langue_fichier") or ""
+    c["sous_titres_fichier"] = m.get("sous_titres_fichier") or ""
+    c["prevu"] = c.get("langue_prevue") or ""
+    c["langue_prevue"] = ""
     return c
 
 
@@ -724,7 +742,18 @@ def _resultats(r):
 def _chercher_suite(q, profil, f):
     items = memo("cherche:" + norm(q), 600, f)
     corrige = None
-    if len(norm(q)) >= 4 and (len(items) < 3 or not any(norm(q) in norm(x["titre"]) for x in items[:5])):          # 19/12 : recherche tolérante aux fautes (« interstelar », « dnue », « gray anatomy »)
+    try:       # remediation-titre-original (27/12) : titre d'origine ou alternatif déjà connu ici (« Sen to Chihiro ») : exact devant, début derrière
+        ex, de = par_alias(q)
+        pos = {(x["type"], x["tmdb"]): x for x in items}
+        ex = [pos.get((x["type"], x["tmdb"]), x) for x in ex]      # déjà trouvé en ligne : ce résultat-là, remonté
+        deja = {(x["type"], x["tmdb"]) for x in ex}
+        items = ex + [x for x in items if (x["type"], x["tmdb"]) not in deja]
+        deja |= {(x["type"], x["tmdb"]) for x in items}
+        items = items + [x for x in de if (x["type"], x["tmdb"]) not in deja]
+    except Exception as e:
+        log("chercher (alias) : %s" % type(e).__name__)
+        ex = []
+    if not ex and len(norm(q)) >= 4 and (len(items) < 3 or not any(norm(q) in norm(x["titre"]) for x in items[:5])):          # 19/12 : recherche tolérante aux fautes (« interstelar », « dnue », « gray anatomy »)
         corrige = correction(q)
         if corrige:
             q2 = corrige
@@ -945,7 +974,7 @@ def ajouter(genre, tmdb, mode, profil):
         return True, "« %s » est suivi : les prochains épisodes seront téléchargés automatiquement, notification à l'arrivée." % nom
     if mode == "prevenir" and not sorti:
         return True, "« %s » est surveillé : téléchargement automatique à la sortie, notification à l'arrivée." % nom
-    return True, "Demande envoyée : « %s ». Suivi dans « En cours »." % nom
+    return True, "Demande envoyée : « %s ». Suivi dans Plus › Demandes." % nom   # idees-20261226 : « En cours » a quitté l'accueil le 25/12
 
 
 def action(c):
@@ -1127,6 +1156,13 @@ def enrichir_fiche(genre, tmdb, s, profil):
                 except (ValueError, TypeError):
                     pass
     sortie["qualite"] = q
+    f_ = sys.modules.get("foyer")
+    if genre == "movie" and s.get("code") == "bib" and profil != "enfants" and not (f_ and f_.enfant(profil)):
+        try:   # vague 3, lot 4 : édition et langue du fichier possédé, en mots, sous le titre (affichage seul ; rien pour Enfants)
+            r_ = sys.modules.get("regarder")
+            sortie["reperes"] = r_.reperes_fiche(tmdb) if r_ else {}
+        except Exception as e:
+            log("repères de la fiche %d : %s" % (tmdb, type(e).__name__))
     sortie["dans_liste"] = dans_liste(profil, genre, tmdb)
     so = sys.modules.get("sorties")          # sorties-20261219 : jalons de sortie, bonne version attendue, option auto
     if so:
@@ -1167,6 +1203,57 @@ def vocabulaire():
                     mots[m] = mots.get(m, 0) + 1
         return {"titres": titres, "mots": mots}
     return memo("vocabulaire", 3600, f)
+
+
+def alias_titres():
+    """remediation-titre-original (27/12) : titres d'origine et alternatifs DÉJÀ connus de la station (fiches en cache, Radarr/Sonarr) ->
+    {"alias": {forme normalisée: [(genre, tmdb)]}, "noms": {(genre, tmdb): (titre, année)}}. 1 h en mémoire, aucune requête de plus."""
+    def f():
+        alias, noms = {}, {}
+
+        def ajouter(g, n, *ts):
+            for t in ts:
+                k = norm(t) if isinstance(t, str) else ""
+                if k and (g, n) not in alias.setdefault(k, []):
+                    alias[k].append((g, n))
+        try:
+            with CTX["dispo"].VERROU, CTX["dispo"].db() as c:
+                lignes = c.execute("SELECT cle, json FROM meta WHERE cle GLOB 'movie:[0-9]*' OR cle GLOB 'tv:[0-9]*'").fetchall()
+            for cle, j in lignes:
+                x, (g, n) = json.loads(j), cle.split(":", 1)
+                if isinstance(x, dict) and n.isdigit() and x.get("titre"):
+                    noms[(g, int(n))] = (x["titre"], x.get("annee"))
+                    alt = x.get("alternes")
+                    ajouter(g, int(n), x.get("titre_orig"), *(alt if isinstance(alt, list) else []))
+        except Exception as e:
+            log("alias_titres : %s" % type(e).__name__)
+        for g in ("movie", "tv"):
+            for t in CTX["dispo"].titres_arr(g) or []:
+                n = t.get("tmdbId") if isinstance(t, dict) else None
+                if isinstance(n, int) and n > 0 and t.get("title"):
+                    noms.setdefault((g, n), (t["title"], t.get("year") or None))
+                    ajouter(g, n, t["title"], t.get("originalTitle"), *[a.get("title") for a in t.get("alternateTitles") or [] if isinstance(a, dict)])
+        return {"alias": alias, "noms": noms}
+    return memo("alias-titres", 3600, f)
+
+
+def par_alias(q):
+    """-> (exacts, débuts) : titres dont un nom d'origine ou alternatif vaut la recherche (« Sen to Chihiro » -> « Le Voyage de Chihiro »),
+    ou commence par elle (4 lettres au moins). Format des résultats de recherche ; 8 au plus."""
+    n = norm(q)
+    if len(n) < 3:
+        return [], []
+    v = alias_titres()
+    ex, de, vus = [], [], set()
+    debuts = [ids for a, ids in v["alias"].items() if a.startswith(n + " ")] if len(n) >= 4 else []
+    for cible, ids in [(ex, v["alias"].get(n, []))] + [(de, x) for x in debuts]:
+        for g, t in ids:
+            if (g, t) not in vus and len(vus) < 8:
+                vus.add((g, t))
+                titre, annee = v["noms"].get((g, t), (None, None))
+                if titre:
+                    cible.append({"type": g, "tmdb": t, "titre": titre, "annee": annee, "poster": _poster_tmdb(g, t), "resume": ""})
+    return ex, de
 
 
 def correction(q):
@@ -1268,7 +1355,8 @@ def _calendrier(profil):
     for g in groupes.values():
         eps_ = sorted(g.pop("eps"))
         s0, e0, t0 = eps_[0]
-        g["sous"] = "S%02dE%02d" % (s0, e0) + ("-E%02d" % eps_[-1][1] if len(eps_) > 1 else "") + (" · %s" % t0 if len(eps_) == 1 and t0 and not t0.startswith("Episode ") else "")
+        g["sous"] = "S%d · É%d" % (s0, e0) + (" à É%d" % eps_[-1][1] if len(eps_) > 1 else "")   # vague 3 lot 12 (constat 16) : une seule écriture à l'écran
+        g["sous"] = g["sous"] + (" · %s" % t0 if len(eps_) == 1 and t0 and not t0.startswith("Episode ") else "")
         if e0 == 1:
             g["sous"] = ("Nouvelle série · " if s0 == 1 else "Nouvelle saison · ") + g["sous"]
         g["etat"] = "Téléchargé" if g["fichiers"] >= len(eps_) else ""
@@ -1394,7 +1482,7 @@ def _reprendre_commun(profil):
     for x in A.reprises(pid, enf)[:16]:
         if enf and (exclu(x["type"], x["tmdb"], x["titre"]) or not ok_enfants(x["type"], x["tmdb"], x["titre"])):
             continue
-        ep, reste = "S%02dE%02d" % (x["s"], x["e"]) if x["s"] is not None else "", "reste %s" % duree_txt(x["reste"] * 60) if x["reste"] else ""
+        ep, reste = "S%d · É%d" % (x["s"], x["e"]) if x["s"] is not None else "", "reste %s" % duree_txt(x["reste"] * 60) if x["reste"] else ""   # audits-20261227 (constat 16) : « S1 · É2 » partout à l'écran
         items.append({"type": x["type"], "tmdb": x["tmdb"], "titre": x["titre"], "annee": x["annee"], "pct": x["pct"], "poster": x["poster"] or _poster_tmdb(x["type"], x["tmdb"]),
                       "sous": "Prochain : " + ep + (" · %d non vus" % x["non_vus"] if x["non_vus"] > 1 else "") if x["suite"] else " · ".join(b for b in (ep, reste) if b),
                       "quand": x["quand"], "s": x["s"], "e": x["e"]})
@@ -1456,7 +1544,7 @@ def _reprendre(profil):
             continue
         vus.add(e.get("tvshowid"))
         items.append({"type": "tv", "tmdb": tmdb, "titre": _titre_fr("tv", tmdb, e.get("showtitle")), "pct": int(100 * r["position"] / r["total"]),
-                      "sous": "S%02dE%02d · reste %s" % (e["season"], e["episode"], duree_txt(r["total"] - r["position"])),
+                      "sous": "S%d · É%d · reste %s" % (e["season"], e["episode"], duree_txt(r["total"] - r["position"])),   # audits-20261227 (constat 16)
                       "quand": e.get("lastplayed") or "", "poster": _poster_tmdb("tv", tmdb)})
     # séries commencées sans épisode entamé : prochain épisode non vu (6 séries au plus, triées par dernière lecture)
     for sid, se in sorted(series.items(), key=lambda kv: kv[1].get("lastplayed") or "", reverse=True)[:6]:
@@ -1472,7 +1560,7 @@ def _reprendre(profil):
         if not n:
             continue
         items.append({"type": "tv", "tmdb": tmdb, "titre": _titre_fr("tv", tmdb, se.get("title")), "pct": 0,
-                      "sous": "Prochain : S%02dE%02d" % (n[0]["season"], n[0]["episode"]), "quand": se.get("lastplayed") or "", "poster": _poster_tmdb("tv", tmdb)})
+                      "sous": "Prochain : S%d · É%d" % (n[0]["season"], n[0]["episode"]), "quand": se.get("lastplayed") or "", "poster": _poster_tmdb("tv", tmdb)})
     items.sort(key=lambda x: x["quand"], reverse=True)
     return {"items": items[:16], "kodi": True}
 

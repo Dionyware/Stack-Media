@@ -2,7 +2,8 @@
 """Tests hors ligne de audit-expert-integration-20261224 (lot 1 + réponses de jmorin) : garde du son, contrôle après arrivée, demande et
 exécution du retour automatique (Radarr, base et module de retour simulés), piste d'origine. Aucun réseau, aucun fichier de la médiathèque."""
 import importlib.util, json, os, sqlite3, sys, tempfile
-R = '/srv/media-stack/scripts/qualite'
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
+R = PILE + '/scripts/qualite'
 sys.path.insert(0, R)
 import qualite_lib as Q
 
@@ -126,6 +127,41 @@ open(tmp + '/casse.json', 'w').write('{ pas du json')
 Q.REGLES_V2_FICHIER = tmp + '/casse.json'; os.remove(tmp + '/regles-etat.json')
 verif('fichier illisible : protections actives', Q.regle_v2('c1_son_controle_apres') == 'actif' and os.path.exists(tmp + '/regles-etat.json'))
 Q.REGLES_V2_FICHIER, Q.REGLES_V2_ETAT = anc_f, anc_e
+
+# ---- vague1-20261226 (lot qualite-moteur) : son sans perte des noms ffprobe, faux remux mesuré, codec mal lu par la box (signalé seulement)
+Q.SECOURS_SANS_DTS_FORCE = False
+for cod, att in (('pcm_s24le', 3), ('pcm_s16le', 3), ('pcm_s32le', 3), ('pcm_bluray', 3), ('alac', 3), ('flac', 3), ('PCM', 3), ('LPCM', 3),
+                 ('pcm_mulaw', 1), ('pcm_alaw', 1), ('aac', 1), ('ac3', 1), ('eac3', 1)):
+    verif('rang mesuré %s = %d' % (cod, att), Q.rang_piste({'codec': cod, 'profil': ''}) == att)
+verif('nom de release LPCM / FLAC / ALAC sans perte', Q.rang_audio(['LPCM 5.1']) == 3 and Q.rang_audio(['FLAC 2.0']) == 3 and Q.rang_audio(['ALAC']) == 3)
+verif('mesure ffprobe : film en PCM 24 bits compté sans perte', Q.son_servi_mesure(FILM, [{'codec': 'pcm_s24le', 'profil': '', 'langue': 'eng', 'canaux': 6}]) == 3)
+Q.REGLES_V2_FORCE.clear(); Q.REGLES_V2_FORCE.update(c1_son_garde='actif', c3_dv_selon_master='actif')
+crx = {'rel': {'title': 'F.2160p.UHD.BluRay.REMUX.DV.HDR.TrueHD.Atmos.7.1-X', 'quality': {'quality': {'name': 'Remux-2160p', 'resolution': 2160}}, 'infoHash': 'h'},
+       'tier': 80.0, 'dv': '8', 'audio': 6}
+p_atmos = [{'codec': 'truehd', 'profil': 'Dolby TrueHD + Dolby Atmos', 'canaux': 8, 'langue': 'eng'}]
+m_faux = dict(m, dv='8', debit_video=18.0, pistes=p_atmos)
+e_hdr = {'tier': 70.0, 'audio': 6, 'dv': 'aucun', 'qualite': 'Remux-2160p', 'edition': 'cinema'}
+v_f, _, c_f = Q.juger_mesure(FILM, crx, m_faux, e_hdr, 7800)
+verif('« Remux » mesuré à 18 Mb/s : palier d un encode Blu-ray DV (61), pas d un remux', c_f['tier'] == 61.0 and c_f.get('faux_remux_mesure') is True)
+verif('« Remux » mesuré à 18 Mb/s : ni pris ni proposé contre un vrai remux HDR10 (avant : « à choisir » comme un remux)', v_f == 'non')
+v_v, _, c_v = Q.juger_mesure(FILM, crx, dict(m_faux, debit_video=55.0), e_hdr, 7800)
+verif('vrai remux mesuré à 55 Mb/s : palier remux P8 (80) gardé, toujours proposé', c_v['tier'] == 80.0 and not c_v.get('faux_remux_mesure') and v_v == 'a-choisir')
+verif('borne haute prudente : 28 Mb/s estimés + 2 pistes = 31 : remux gardé', Q.juger_mesure(FILM, crx, dict(m_faux, debit_video=28.0, pistes=p_atmos * 2), e_hdr, 7800)[2]['tier'] == 80.0)
+verif('débit inconnu (0) : le nom décide comme avant', Q.juger_mesure(FILM, crx, dict(m_faux, debit_video=0), e_hdr, 7800)[2]['tier'] == 80.0)
+verif('1080p : « Remux » à 9 Mb/s rangé encode Blu-ray (30)', Q.juger_mesure(FILM, dict(crx, rel=dict(crx['rel'], quality={'quality': {'name': 'Remux-1080p', 'resolution': 1080}})),
+      dict(m_faux, h=1080, w=1920, dv='aucun', hdr='SDR', debit_video=9.0), {'tier': 25.0, 'audio': 1, 'dv': 'aucun', 'qualite': 'WEBDL-1080p', 'edition': 'cinema'}, 7800)[2]['tier'] == 30.0)
+verif('codec box : AV1 signalé', Q.codec_box({'videoCodec': 'AV1', 'videoBitDepth': 10}) == 'AV1')
+verif('codec box : H.264 10 bits SDR signalé', Q.codec_box({'videoCodec': 'h264', 'videoBitDepth': 10}) == 'AVC 10 bits' and Q.codec_box({'videoCodec': 'x264', 'videoBitDepth': '10'}) == 'AVC 10 bits')
+verif('codec box : HEVC 10 bits, H.264 8 bits, vide : rien', Q.codec_box({'videoCodec': 'HEVC', 'videoBitDepth': 10}) is None and Q.codec_box({'videoCodec': 'x264', 'videoBitDepth': 8}) is None and Q.codec_box(None) is None)
+Q.REGLES_V2_FORCE.update(b1_son_servi='coupe', b2_faux_remux='coupe', b3_hdr_douteux='coupe', b6_editions='coupe')
+f_av1 = {'id': 5, 'path': '/data/trident/films/F (2020)/F.mkv', 'size': 9e9, 'relativePath': 'F.mkv', 'sceneName': 'F.2020.1080p.WEB-DL.AV1-X',
+         'quality': {'quality': {'name': 'WEBDL-1080p', 'resolution': 1080}},
+         'mediaInfo': {'resolution': '1920x1080', 'videoCodec': 'AV1', 'videoBitDepth': 10, 'videoDynamicRangeType': '', 'audioCodec': 'EAC3', 'runTime': '2:00:00'}}
+e_av1 = Q.etat_film(None, {'id': 9, 'hasFile': True, 'movieFile': f_av1})
+f_hevc = dict(f_av1, mediaInfo=dict(f_av1['mediaInfo'], videoCodec='HEVC'))
+e_hevc = Q.etat_film(None, {'id': 9, 'hasFile': True, 'movieFile': f_hevc})
+verif('etat_film : AV1 possédé signalé (codec_box), rang inchangé', e_av1.get('codec_box') == 'AV1' and e_av1['tier'] == e_hevc['tier'] and 'codec_box' not in e_hevc)
+Q.REGLES_V2_FORCE.clear(); Q.SECOURS_SANS_DTS_FORCE = None
 
 open(tmp + '/src.json', 'w').write('{}'); verif('copie pour la page : atomique, 644', Q.copier_pour_page(tmp + '/src.json', 'c.json', tmp + '/page') and oct(os.stat(tmp + '/page/c.json').st_mode & 0o777) == '0o644')
 print(f'audit-expert : {ok} vérifications, {ko} échec(s)')

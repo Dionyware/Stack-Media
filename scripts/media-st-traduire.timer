@@ -1,0 +1,12 @@
+# lingarr-20261227 : origine = scripts/media-st-traduire.timer du dépôt, copié dans /etc/systemd/system/.
+# Retour : systemctl disable --now media-st-traduire.timer
+[Unit]
+Description=Traduction locale de nuit des sous-titres (01:30, hors lecture et hors travail de la station)
+
+[Timer]
+OnCalendar=*-*-* 01:30:00
+RandomizedDelaySec=5min
+Persistent=false
+
+[Install]
+WantedBy=timers.target

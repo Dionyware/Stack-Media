@@ -1,0 +1,11 @@
+# auto-reparation-20261226 (lot M) : toutes les 3 min (3 contrôles malades de suite ET 10 min au moins avant une relance)
+[Unit]
+Description=Relance bornée des conteneurs malades : toutes les 3 min
+
+[Timer]
+OnBootSec=6min
+OnUnitActiveSec=3min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

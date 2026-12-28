@@ -37,6 +37,17 @@ def heure_paris(utc):
         return None
 
 
+def date_paris(utc):
+    """vague 4 (27/12, prochains épisodes) : jour de diffusion à Paris (AAAA-MM-JJ) ; « date » reste le jour d'origine de la chaîne
+    (un épisode américain de 21 h passe le lendemain à 3 h à Paris). None si l'heure UTC manque ou est illisible."""
+    try:
+        d = datetime.datetime.fromisoformat(str(utc).replace("Z", "+00:00"))
+        z = _zone()
+        return d.astimezone(z).strftime("%Y-%m-%d") if z and d.tzinfo else None
+    except ValueError:
+        return None
+
+
 def personnes(D):
     """{profil: [(nom, nature 'realisateur'|'acteur', titre preuve)]} d'après le modèle de goûts de chaque profil adulte."""
     out = {}
@@ -229,6 +240,11 @@ def calculer(D, sagas_res=None):
     titres, evenements = {}, []
     raisons = {}          # cle -> {profil: phrase}
 
+    suivis = {}           # profil -> {cle} : titres que le profil suit vraiment (prévenir, demandé, ma liste, sa série) ; pas les goûts ni les sagas
+
+    def suivi(cle, pid):
+        suivis.setdefault(pid, set()).add(cle)
+
     def raison(cle, pid, phrase):
         r = raisons.setdefault(cle, {})
         if pid not in r:
@@ -326,12 +342,15 @@ def calculer(D, sagas_res=None):
         titres[cle]["actions"]["prevenir_deja"] = sorted(D.prevenir.get(("movie", str(t))) or [])
         for pid in D.prevenir.get(("movie", str(t))) or []:
             raison(cle, pid, "Tu as demandé à être prévenu.")
+            suivi(cle, pid)
         for w in sorted(why):
             if w == "demande":
                 for pid in D.demandes_par.get(("movie", str(t))) or {D.adultes[0]["id"] if D.adultes else "parent"}:
                     raison(cle, pid, "Tu l'as demandé.")
+                    suivi(cle, pid)
             elif w.startswith("liste:"):
                 raison(cle, w[6:], "Dans ta liste.")
+                suivi(cle, w[6:])
             elif w.startswith("saga:"):
                 for p in D.profils:
                     if not p.get("enfant") or f["enfants"]:
@@ -414,7 +433,8 @@ def calculer(D, sagas_res=None):
                                     "notable": False, "dates": [], "prenable": None}
         item["etat"] = {"code": code, "libelle": libelle, "detail": det}
         item["saisons"][str(sn)] = {"episodes": [{"s": e["s"], "e": e["e"], "titre": e.get("titre") if e.get("titre") not in ("TBA", "TBD") else None,
-                                                  "date": e["date"], "heure_paris": heure_paris(e.get("utc")), "chez_toi": e["fichier"]} for e in eps],
+                                                  "date": e["date"], "heure_paris": heure_paris(e.get("utc")), "date_paris": date_paris(e.get("utc")),
+                                                  "chez_toi": e["fichier"]} for e in eps],
                                     "fin_saison": {"date": fin_date, "phrase": "Fin de la saison %d le %s (%d épisodes)." % (sn, F.date_fr(fin_date), sai.get("n") or 0)}
                                     if fin_date else None}
         titres[cle] = item
@@ -422,6 +442,8 @@ def calculer(D, sagas_res=None):
         for p in D.profils:
             if (p.get("enfant") and info["enfants"] and info["possede"]) or (not p.get("enfant") and p["id"] == prop and s.get("suivi")):
                 raison(cle, p["id"], "Ta série%s." % (", sur %s" % s["reseau"] if s.get("reseau") else ""))
+                if not p.get("enfant"):
+                    suivi(cle, p["id"])
         for e in eps:
             h = heure_paris(e.get("utc"))
             nouvelle = e["e"] == 1
@@ -490,7 +512,7 @@ def calculer(D, sagas_res=None):
     for cle, t in titres.items():
         t["pour_toi"] = {p["id"]: phrase_pour_toi(D, t, p, demandes.get((t["genre"], t["tmdb"])) or {})
                          for p in D.profils if not p.get("enfant") or t["enfants"]}
-    return {"genere": F.date_courte(auj), "maj": int(F.maintenant()), "fenetre": {"debut": debut, "fin": fin},
+    return {"genere": F.date_courte(auj), "maj": int(F.maintenant()), "suivis": {p: sorted(c) for p, c in suivis.items()}, "fenetre": {"debut": debut, "fin": fin},
             "forme": "titres{cle film-<tmdb>|serie-<tmdb>: {genre, tmdb, titre, annee, affiche, genres[], duree_min, enfants, notable, "
                      "etat{code chez_toi|demande|version_provisoire|bientot_salle|bientot_video|video|salle|a_venir|diffuse|inconnu, libelle, detail}, "
                      "dates[{type, date, pays_nom, libelle, sens, prenable, pays_mineur? (true : première date mondiale d'un pays hors des grands marchés, détail seulement)}], "
@@ -498,7 +520,7 @@ def calculer(D, sagas_res=None):
                      "actions{demander, deja_demande, prevenir_video, prevenir_deja[profil], ma_liste{profil: bool}}, (films) video{t (epoch ; estimée, ou date annoncée mise en avant : France, puis États-Unis, puis première mondiale d'un grand marché)|null, "
                      "t_min, t_max (epochs, seulement si estimee), estimee, zone fr|us|monde|null, pays_nom, type, confiance confirmee|une_source|constatee|estimee|inconnue, phrase, explication, "
                      "ailleurs{t, pays_nom, type}|null (date d'un pays mineur, plus tôt : détail)}, repousse{sens, libelle, detail, avant, apres (epochs), jours, t_constat}|null, (séries) reseau, saisons{n: {episodes[{s, e, titre, date, "
-                     "heure_paris, chez_toi}], fin_saison{date, phrase}|null}}}} ; evenements[{id, date, cle, type (salle|numerique|physique _monde|_fr, numerique_us|physique_us quand la première mondiale est d'un pays mineur, "
+                     "heure_paris, date_paris (jour à Paris ; date : jour d'origine de la chaîne), chez_toi}], fin_saison{date, phrase}|null}}}} ; evenements[{id, date, cle, type (salle|numerique|physique _monde|_fr, numerique_us|physique_us quand la première mondiale est d'un pays mineur, "
                      "video_estimee : estime true, t, t_min, t_max ; libellé « En vidéo · date estimée »), pays_mineur? (true : seule date connue, d'un pays mineur), libelle, heure_paris?, prenable, phrase}] ; "
                      "pour_toi{profil: phrase} (demandé le…, dans ta liste, attendu en vidéo le…, version provisoire) ; "
                      "vues{tout, tout_enfants, pour_toi_<profil>: {nb, nb_cette_semaine, nb_ce_mois (événements à venir d'ici 30 jours), sections[{id passe|cette_semaine|semaine_prochaine|ce_mois_ci|plus_tard, libelle, nb, "
@@ -575,25 +597,39 @@ def phrase_pour_toi(D, t, p, dem):
     return s[0].upper() + s[1:] + "."
 
 
-def ics(cal, pid):
-    """Agenda .ics des dates « Pour toi » d'un profil : événements d'une journée, titres seulement (aucune raison, aucun nom)."""
+def ics(cal, pid, seulement_suivis=False):
+    """Agenda .ics des dates « Pour toi » d'un profil : événements d'une journée, titres seulement (aucune raison, aucun nom).
+    Une alarme (VALARM) la veille à 10 h pour les titres que le profil suit ; seulement_suivis : flux « Mes suivis » (ces titres-là seuls).
+    Alarme VALARM « TRIGGER:-PT14H » (un événement d'une journée commence à 00:00 : 14 h avant = la veille à 10 h) et flux « seulement mes suivis » :
+    repris de Moonlight 4.0.0 (Skolven), plugin.video.moonlight/resources/lib/lum/web.py, calendar(), l. 107-121."""
     vue = cal["vues"].get("pour_toi_" + pid) or {}
     ids = {i for s in vue.get("sections") or [] if s["id"] != "passe" for j in s["jours"] for i in j["evenements"]}
+    suivis = set((cal.get("suivis") or {}).get(pid) or [])
     stamp = datetime.datetime.fromtimestamp(cal["maj"], datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     L = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//mediatheque//calendrier des sorties//FR", "CALSCALE:GREGORIAN",
-         "X-WR-CALNAME:Sorties", "X-WR-TIMEZONE:Europe/Paris"]
+         "X-WR-CALNAME:" + ("Mes suivis" if seulement_suivis else "Sorties"), "X-WR-TIMEZONE:Europe/Paris"]
 
     def esc(s):
-        return str(s or "").replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+        # contre-examen-20261228 : un retour chariot seul (titre venu de TMDb ou de Sonarr) restait tel quel et pouvait passer pour une fin de
+        # ligne chez certains lecteurs d'agenda (propriétés injectées) ; CR et CRLF -> \n échappé, autres caractères de contrôle retirés (RFC 5545, TEXT)
+        s = str(s or "").replace("\r\n", "\n").replace("\r", "\n")
+        s = "".join(c for c in s if c == "\n" or c == "\t" or not (ord(c) < 32 or ord(c) == 127))
+        return s.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
     for e in cal["evenements"]:
         if e["id"] not in ids:
+            continue
+        suivi = e["cle"] in suivis
+        if seulement_suivis and not suivi:
             continue
         t = cal["titres"][e["cle"]]
         d = F.jour(e["date"])
         uid = hashlib.sha1(("%s|%s|%s" % (e["cle"], e["type"], e["libelle"])).encode()).hexdigest()[:20]
         L += ["BEGIN:VEVENT", "UID:%s@sorties.invalid" % uid, "DTSTAMP:" + stamp, "DTSTART;VALUE=DATE:" + d.strftime("%Y%m%d"),
               "DTEND;VALUE=DATE:" + (d + datetime.timedelta(days=1)).strftime("%Y%m%d"),
-              "SUMMARY:" + esc("%s : %s" % (t["titre"], e["libelle"])), "DESCRIPTION:" + esc(e["phrase"]), "TRANSP:TRANSPARENT", "END:VEVENT"]
+              "SUMMARY:" + esc("%s : %s" % (t["titre"], e["libelle"])), "DESCRIPTION:" + esc(e["phrase"]), "TRANSP:TRANSPARENT"]
+        if suivi:
+            L += ["BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:-PT14H", "DESCRIPTION:" + esc("%s : %s" % (t["titre"], e["libelle"])), "END:VALARM"]
+        L.append("END:VEVENT")
     L.append("END:VCALENDAR")
     out = []
     for l in L:                         # pliage des lignes à 75 octets (RFC 5545)

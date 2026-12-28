@@ -4,7 +4,8 @@
   2. trident_lib.verrou_prendre / verrou_rendre (création exclusive, rendu seulement par le porteur) ;
   3. trident-corbeille.py, code réel lancé dans un dossier temporaire (faux trident_lib) : avertissement avant purge, PAS-DE-PURGE,
      lots privés et a-garder jamais purgés, noms inattendus et liens ignorés, ntfy en panne = pas de purge, corbeille absente (disque
-     absent), purge interrompue au milieu puis reprise, état illisible = arrêt sans suppression ;
+     absent), purge interrompue au milieu puis reprise, état illisible = arrêt sans suppression, lots disparus retirés de l'état
+     (audits-20261227, jamais si la corbeille est absente) et état écrit de façon atomique ;
   4. doublons-appliquer.py (controler, deplacer, retour) : fichier changé ou absent refusé, collision refusée sans perte, chemin qui
      sort du disque refusé, disque absent = rien déplacé, retour après arrêt au milieu.
 Aucun vrai disque, aucun service, aucun réseau : faux modules api et lib_commun, dossiers temporaires."""
@@ -66,6 +67,30 @@ verifier("verrou sans pid récent : gardé", verrous.surveiller(v, avec_ntfy=Fal
 os.utime(v, (time.time() - 2 * 3600 - 60,) * 2)
 verifier("verrou sans pid > 2 h : périmé (comportement documenté, audit M3)", verrous.examiner(v)["perime"] is True)
 os.remove(v)
+
+# notifs-bruit-20261226 : verrou d'un banc d'essai (vrai script, verrou déplacé) -> canal des essais ; vrai verrou de la pile -> comme avant
+NOTES = []
+class FauxLC:
+    SUJET_ESSAI = "media-essai"
+    ntfy = staticmethod(lambda titre, message, **k: NOTES.append((titre, k.get("topic"))) or True)
+vrai_lc, vraie_pile, verrous.lc = verrous.lc, verrous.PILE, FauxLC
+for chemin in ("/run/media-tests-nuit/travail/rapatriement-banc-1/a4/KODI-VERROU", "/run/env25/travail/x/KODI-VERROU", "/tmp/env25-banc.T88P/a4/KODI-VERROU",
+               "/run/socle-mesure-tests/travail/x/KODI-VERROU", "/run/banc-socle-complet.DoIA/a4/KODI-VERROU", "/tmp/ia-autour-banc-0AhK/a4/KODI-VERROU",
+               "/dev/shm/banc-jamais-vu/DEMANDES-VERROU", vraie_pile + "/scripts/tests/travail/KODI-VERROU"):
+    verifier("banc reconnu : " + chemin, verrous.verrou_reel(chemin) is False)
+verifier("vrais verrous reconnus", verrous.verrou_reel(vraie_pile + "/KODI-VERROU") and verrous.verrou_reel(vraie_pile + "/DEMANDES-VERROU"))
+def perimer(age=0, texte="rapatriement (pid %d)\n" % p.pid):
+    open(v, "w").write(texte); os.utime(v, (time.time() - age,) * 2); NOTES.clear()
+    verrous.surveiller(v, journal=lambda m: None); return list(NOTES)
+verifier("verrou périmé d'un banc : sujet des essais", perimer() == [("KODI-VERROU périmé retiré", "media-essai")])
+vivant = "banc (pid %d)\n" % os.getpid()
+r = perimer(2 * 3600, vivant)
+verifier("verrou tenu d'un banc : sujet des essais", len(r) == 1 and r[0][1] == "media-essai")
+verrous.PILE = TMP                                             # TMP joue la racine de la pile : le verrou est alors un vrai
+r = perimer(2 * 3600, vivant)
+verifier("vrai verrou tenu : signalé malgré l'essai de même nom juste avant", len(r) == 1 and "tenu depuis" in r[0][0] and r[0][1] is None)
+verifier("VRAI verrou périmé : toujours signalé, sujet habituel", perimer() == [("KODI-VERROU périmé retiré", None)])
+verrous.lc, verrous.PILE = vrai_lc, vraie_pile
 
 # ---------------------------------------------------------------- 2. trident_lib : verrou Kodi
 tl = charger("trident_lib", os.path.join(SCRIPTS, "trident", "trident_lib.py"))
@@ -183,6 +208,28 @@ n, p = lot(d, 60)
 open(os.path.join(d, "plan", "corbeille-etat.json"), "w").write("{tronqué")
 r = lancer_corbeille(d, "--appliquer")
 verifier("état illisible : échec sans suppression", r.returncode != 0 and os.path.isdir(p))
+# 3i. audits-20261227 : lots disparus retirés de l'état (--appliquer seulement), jamais si la corbeille est absente ; écriture atomique
+d = banc_corbeille("disparus")
+n, p = lot(d, 2)
+etat_f = os.path.join(d, "plan", "corbeille-etat.json")
+json.dump({n: {}, "20261201-000000": {"prevenu": "2026-12-01T00:00:00", "purge": "2026-12-04T00:00:00"}, "20261202-000000": {}}, open(etat_f, "w"))
+r = lancer_corbeille(d, "--simuler")
+verifier("simulation : état des lots disparus inchangé", "20261201-000000" in json.load(open(etat_f)))
+r = lancer_corbeille(d)                                 # audits-20261227 (reprise) : sans option, rien retiré
+verifier("lancement sans option : état des lots disparus inchangé", r.returncode == 0 and "20261201-000000" in json.load(open(etat_f))
+         and "lot disparu" not in r.stdout)
+r = lancer_corbeille(d, "--appliquer")
+e = json.load(open(etat_f))
+verifier("lots disparus retirés de l'état, lot présent gardé", r.returncode == 0 and set(e) == {n} and r.stdout.count("lot disparu : retiré de l'état") == 2)
+verifier("écriture atomique : aucun fichier temporaire laissé", not os.path.exists(etat_f + ".tmp") and os.listdir(os.path.join(d, "plan")) == ["corbeille-etat.json"])
+src_corb = open(os.path.join(SCRIPTS, "trident", "trident-corbeille.py"), encoding="utf-8").read()
+verifier("écriture par fichier temporaire, fsync puis os.replace", "os.fsync(" in src_corb and "os.replace(tmp, ETAT)" in src_corb
+         and 'json.dump(etat, open(ETAT, "w")' not in src_corb)
+d = banc_corbeille("disparus-absente")
+json.dump({"20261201-000000": {"prevenu": "2026-12-01T00:00:00"}}, open(os.path.join(d, "plan", "corbeille-etat.json"), "w"))
+r = lancer_corbeille(d, "--appliquer")
+verifier("corbeille absente (disque non monté) : rien retiré de l'état", r.returncode == 0
+         and "20261201-000000" in json.load(open(os.path.join(d, "plan", "corbeille-etat.json"))))
 
 # ---------------------------------------------------------------- 4. doublons-appliquer.py
 da = charger("doublons_appliquer", os.path.join(SCRIPTS, "trident", "doublons-appliquer.py"), retirer_main=True)

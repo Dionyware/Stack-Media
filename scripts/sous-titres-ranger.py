@@ -3,14 +3,17 @@
 (et le relevé de la station) en reconnaisse la langue. Ne touche à AUCUNE vidéo, ne supprime rien, n'écrase rien, ne déplace rien
 hors du dossier de la vidéo.
 
-Convention Kodi 21 (lecture du nom de la fin vers le début) : « <nom de la vidéo>.[<nom libre>.]<langue>[.hi|.sdh|.cc][.forced].<ext> »,
-langue en code court (« fr »), comme les sous-titres déjà posés par Bazarr (« .fr.srt », « .fr.hi.srt »).
+Convention Kodi 21 (lecture du nom de la fin vers le début) : « <nom de la vidéo>.[<nom libre>.]<langue>[.sdh|.cc][.forced].<ext> »,
+langue en code court (« fr »), comme les sous-titres déjà posés par Bazarr (« .fr.srt »).
+tele-complete-20261227 : « .hi » n'est PAS un drapeau pour Kodi, c'est le code de l'HINDI : « X.fr.hi.srt » est annoncé « hindi » (relevé de la
+base de la télé du 27/12 : langue « hin » pour 22 des 34 vidéos déjà lues dont le seul « .hi » est un « .fr.hi »). Il devient « .fr.sdh » (malentendants).
 
 Cas traités (sous-titres TEXTE seulement : .srt .ass .ssa .vtt ; le contenu est lu pour reconnaître le français) :
   sans-langue  : « <vidéo>.srt », « <vidéo>.hi.srt », « <vidéo>.1.hi.srt » dont le texte est en français
-                 -> « <vidéo>.fr.srt », « <vidéo>.fr.hi.srt », « <vidéo>.1.fr.hi.srt » (le n° reste comme nom libre) ;
+                 -> « <vidéo>.fr.srt », « <vidéo>.fr.sdh.srt », « <vidéo>.1.fr.sdh.srt » (le n° reste comme nom libre) ;
   langue-mal-ecrite : « .french. », « .francais. », « .vf. », « .vostfr. », « .FR. », « .fre. », « .fra. » -> « .fr. » (si le texte est
                  bien du français) ;
+  hi-lu-hindi  : « .fr.hi.srt » -> « .fr.sdh.srt » ;
   autre-nom    : sous-titre au nom d'une ANCIENNE version de la vidéo (Sonarr/Radarr ont renommé ou remplacé la vidéo) : rattaché à la
                  seule vidéo du dossier, ou à la vidéo de même SxxEyy ; langue prise du nom, sinon du texte.
 Jamais : renommer si la cible existe déjà, si le texte n'est pas reconnu comme français (option --langues fr,en pour l'anglais),
@@ -128,7 +131,9 @@ def propositions(dossier, langues=('fr',), lister=os.listdir):
         lue = langue_texte(lire(os.path.join(dossier, f)))
         if lang and not code:
             continue                                      # autre langue écrite (es, de...) : hors sujet
-        if code and lang.lower() == code and cas is None:
+        if code and lang.lower() == code and cas is None and 'hi' in drap:
+            cas = 'hi-lu-hindi'
+        elif code and lang.lower() == code and cas is None:
             continue                                      # déjà conforme (« .fr. », « .en. »)
         if code is None:
             if lue not in langues:
@@ -143,6 +148,7 @@ def propositions(dossier, langues=('fr',), lister=os.listdir):
             if code not in langues:
                 continue
             cas = cas or 'langue-mal-ecrite'
+        drap = list(dict.fromkeys('sdh' if t == 'hi' else t for t in drap))      # « hi » = hindi pour Kodi
         cible = '.'.join([base] + noms + [code] + drap) + ext
         if cible == f:
             continue

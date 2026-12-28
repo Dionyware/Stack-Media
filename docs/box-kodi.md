@@ -2,7 +2,14 @@
 
 Côté télé : une Ugoos AM6B+ sous CoreELEC 21 (Kodi 21), avec l'habillage Arctic Fuse 3 et l'add-on TMDb Helper. Tout ce qui est posé sur la box est dans [`box/kit/`](../box/kit/) ; les outils qui la pilotent depuis le serveur sont dans [`scripts/`](../scripts/) (noms en `kodi-*`, `box-*`, `af3-*`) et [`outils/box/`](../outils/box/).
 
-**Pas de capture de la box ici.** Les captures publiées jusqu'au 23/12/2026 montraient l'interface d'avant l'épuration et un historique de visionnage réel : elles ont été retirées le 24/12/2026. L'interface épurée (voir plus bas) a été posée sans écran et n'a encore été vue par personne ; elle sera photographiée après vérification sur un vrai téléviseur, avec une médiathèque de démonstration.
+**Captures (28/12/2026)** : skin Arctic Fuse 3 en 3.8.8, fond noir. L'accueil montre la vraie médiathèque (publié avec l'accord de son propriétaire) ; la fiche et la liste, des films libres de la fondation Blender. Aucun prénom visible.
+
+![Accueil : film « À la une » avec logo, durée, 4K Dolby Vision, résumé, heure de fin, boutons Lire, Plus d'informations, Bande-annonce, Ma liste, puis la rangée Reprendre](captures/box-accueil.jpg)
+
+| ![Fiche d'un film : titre, durée, résumé, heure de fin, bouton « Lire » doré, réalisateur, langue, genre, édition](captures/box-fiche.jpg) | ![Liste de films : fond de l'affiche, résumé, heure de fin, affiches en rangée](captures/box-liste.jpg) |
+|---|---|
+
+Les captures publiées jusqu'au 23/12/2026 montraient l'interface d'avant l'épuration et un historique de visionnage réel : elles ont été retirées le 24/12/2026.
 
 ## Principes
 

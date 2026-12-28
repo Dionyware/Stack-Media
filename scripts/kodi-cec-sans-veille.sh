@@ -5,6 +5,8 @@
 #   kodi-cec-sans-veille.sh --appliquer [--attendre N]  sauvegarde, arrêt de Kodi, écriture de peripheral_data/cec_CEC_Adapter.xml (profil actif
 #                                                       ET profil maître), redémarrage de Kodi, relecture. --attendre N : patiente jusqu'à N minutes
 #                                                       qu'aucune lecture ne soit en cours et que KODI-VERROU soit libre (sinon sortie 3, rien écrit)
+#                                                       audits-20261227 : et que personne n'ait touché la télécommande depuis 2 min
+#                                                       (System.IdleTime(120)) ; lecture et repos revérifiés juste avant l'arrêt de Kodi
 #   kodi-cec-sans-veille.sh --retour [AAAAMMJJ-HHMMSS]  remet les fichiers CEC de la sauvegarde (la dernière par défaut) et relance Kodi
 #
 # Règles de la maison respectées : verrou /srv/media-stack/KODI-VERROU (pose atomique, levé en sortie), jamais d'écriture pendant une lecture,
@@ -91,6 +93,15 @@ info "box $H : hostname CoreELEC, os-release CoreELEC vérifiés"
 
 lire_valeur() { rssh "sed -n 's/.*<setting id=\"$1\" value=\"\\([^\"]*\\)\".*/\\1/p' '$2' 2>/dev/null | head -1"; }
 etat_lecture() { rpc '{"jsonrpc":"2.0","method":"Player.GetActivePlayers","id":1}' | jq -r 'if .result then (.result|length) else "?" end' 2>/dev/null || echo "?"; }
+# audits-20261227 : « true » si personne n'a touché la télécommande depuis 2 min (menus parcourus = pas le moment d'arrêter Kodi) ; sinon « false » ou « ? »
+au_repos() { rpc '{"jsonrpc":"2.0","method":"XBMC.GetInfoBooleans","params":{"booleans":["System.IdleTime(120)"]},"id":1}' | jq -r 'if .result then (.result["System.IdleTime(120)"]|tostring) else "?" end' 2>/dev/null || echo "?"; }
+# audits-20261227 : dernier contrôle juste avant « systemctl stop kodi » (le verrou est pris, mais une lecture ou des menus ont pu commencer depuis)
+encore_libre() {
+  local l r; l=$(etat_lecture); r=$(au_repos)
+  [[ $l == 0 && $r == true ]] && return 0
+  info "box plus libre au moment d'arrêter Kodi (lecteurs=$l, repos 2 min=$r) : Kodi NON arrêté, réglages CEC inchangés ; relancer plus tard"
+  exit 3
+}
 
 afficher_valeurs() {   # afficher_valeurs : tableau avant -> prévu pour chaque fichier
   local f kv id v cur
@@ -120,13 +131,15 @@ fi
 etape "Garde-fous (lecture en cours, verrou Kodi)"
 fin=$(( $(date +%s) + ATTENDRE*60 ))
 while true; do
-  lect=$(etat_lecture)
-  if [[ $lect == 0 ]] && ( set -o noclobber; echo "agent cec-sans-veille $(date +%FT%T) (réglages CEC sans veille)" > "$VERROU" ) 2>/dev/null; then VERROU_PRIS=1; break; fi
-  [[ $lect == 0 ]] && why="verrou tenu par : $(cut -c1-70 "$VERROU" 2>/dev/null)" || why="lecture en cours ou Kodi injoignable (état=$lect)"
+  lect=$(etat_lecture); repos=$([[ $lect == 0 ]] && au_repos || echo "?")
+  if [[ $lect == 0 && $repos == true ]] && ( set -o noclobber; echo "agent cec-sans-veille $(date +%FT%T) (réglages CEC sans veille)" > "$VERROU" ) 2>/dev/null; then VERROU_PRIS=1; break; fi
+  if [[ $lect != 0 ]]; then why="lecture en cours ou Kodi injoignable (état=$lect)"
+  elif [[ $repos != true ]]; then why="télécommande utilisée depuis moins de 2 min (System.IdleTime(120)=$repos)"   # audits-20261227
+  else why="verrou tenu par : $(cut -c1-70 "$VERROU" 2>/dev/null)"; fi
   if (( $(date +%s) >= fin )); then info "reporté ($why) : rien n'a été écrit"; exit 3; fi
   info "$(date +%T) attente : $why"; sleep 30
 done
-info "aucune lecture, verrou pris"
+info "aucune lecture, télécommande au repos depuis 2 min, verrou pris"
 
 if [[ $MODE == --retour ]]; then
   etape "Retour arrière"
@@ -134,6 +147,7 @@ if [[ $MODE == --retour ]]; then
   [[ -n $HORO ]] || die "aucune sauvegarde CEC sur la box"
   B=/storage/.claude-cec-avant-$HORO
   rssh "[ -f '$B/home.cec_CEC_Adapter.xml' ] && [ -f '$B/master.cec_CEC_Adapter.xml' ]" || die "sauvegarde incomplète : $B"
+  encore_libre
   rssh 'systemctl stop kodi; i=0; while pidof kodi.bin >/dev/null 2>&1; do i=$((i+1)); [ $i -gt 40 ] && exit 1; sleep 1; done' || die "Kodi ne s'arrête pas"; KODI_ARRETE=1
   rssh "cp -p '$B/home.cec_CEC_Adapter.xml' '${FICHIERS[0]}' && cp -p '$B/master.cec_CEC_Adapter.xml' '${FICHIERS[1]}'"
   rssh "systemctl start kodi"; KODI_ARRETE=0
@@ -152,6 +166,7 @@ info "retour arrière : $0 --retour $TS"
 etape "Valeurs avant"; afficher_valeurs
 
 etape "Arrêt propre de Kodi, écriture, redémarrage"
+encore_libre
 rssh 'systemctl stop kodi; i=0; while pidof kodi.bin >/dev/null 2>&1; do i=$((i+1)); [ $i -gt 40 ] && exit 1; sleep 1; done' || die "Kodi ne s'arrête pas"
 KODI_ARRETE=1; info "Kodi arrêté"
 for f in "${FICHIERS[@]}"; do

@@ -56,7 +56,150 @@ def noter(c, maintenant=None):
     return True, "noté"
 
 
+# ---------------------------------------------------------------- vague 3, lot 6 (26/12) : mesures légères de la page sur le téléphone
+# POST /w/journal-mesure : nombres bornés et mots d'une liste fermée, rien d'autre (aucun texte libre, ni adresse, ni profil, ni cookie).
+# Une ligne par mesure dans /data/mesures-page.jsonl, 30 jours gardés ; GET /w/mesures?appareil=iPhone : médiane et pire valeur, maison et dehors.
+MESURES = os.environ.get("MESURES_PAGE", "/data/mesures-page.jsonl")
+GARDE_S, M_FENETRE, M_PLAFOND, M_MAX_OCTETS = 30 * 86400, 600, 120, 2_000_000
+APPAREILS = ("iPhone", "iPad", "Android", "Windows", "Mac", "Linux", "autre")
+LIEUX = ("maison", "dehors")
+_M = threading.Lock()
+_M_ENV = []
+_M_PURGE = [0.0]
+
+
+def _borne(x, maxi, decimales=0):
+    if isinstance(x, bool) or not isinstance(x, (int, float)) or x != x or x < 0 or x > maxi:
+        return None
+    return int(round(x)) if not decimales else round(float(x), decimales)
+
+
+def mesure_propre(c):
+    """-> dict borné, ou None si le corps ne ressemble pas à une mesure (type, appareil et lieu tirés de listes fermées)."""
+    if not isinstance(c, dict) or c.get("type") not in ("ouverture", "retour") or c.get("appareil") not in APPAREILS or c.get("lieu") not in LIEUX:
+        return None
+    if any(isinstance(v, str) and len(v) > 12 for v in c.values()):
+        return None                                                    # aucun texte libre
+    e = {"type": c["type"], "appareil": c["appareil"], "lieu": c["lieu"], "installe": c.get("installe") is True}
+    for k in ("ouverture_ms", "affiche_ms", "fcp_ms", "lcp_ms", "retour_ms"):
+        e[k] = _borne(c.get(k), 120_000)
+    e["cls"] = _borne(c.get("cls"), 10, 3)
+    e["requetes"] = _borne(c.get("requetes"), 5000)
+    e["stock_mo"] = _borne(c.get("stock_mo"), 1_000_000, 1)
+    e["quota_mo"] = _borne(c.get("quota_mo"), 10_000_000, 1)
+    e["local_ko"] = _borne(c.get("local_ko"), 100_000)
+    if e["ouverture_ms"] is None and e["retour_ms"] is None:
+        return None
+    return e
+
+
+def _lire_mesures():
+    try:
+        with open(MESURES, encoding="utf-8") as f:
+            return [json.loads(x) for x in f if x.strip().startswith("{")]
+    except (OSError, ValueError):
+        return []
+
+
+def noter_mesure(c, maintenant=None):
+    t = maintenant or time.time()
+    e = mesure_propre(c)
+    if e is None:
+        return False, "refusé"
+    e = dict({"quand": int(t)}, **e)
+    with _M:
+        while _M_ENV and t - _M_ENV[0] > M_FENETRE:
+            _M_ENV.pop(0)
+        if len(_M_ENV) >= M_PLAFOND:
+            return False, "plafond"
+        _M_ENV.append(t)
+        try:
+            trop = os.path.exists(MESURES) and os.path.getsize(MESURES) > M_MAX_OCTETS
+            if trop or t - _M_PURGE[0] > 86400:                      # une fois par jour : on ne garde que 30 jours
+                _M_PURGE[0] = t
+                garde = [x for x in _lire_mesures() if isinstance(x, dict) and t - (x.get("quand") or 0) <= GARDE_S][-20000:]
+                if trop:
+                    garde = garde[len(garde) // 2:]
+                tmp = MESURES + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    f.writelines(json.dumps(x, ensure_ascii=False) + "\n" for x in garde)
+                os.replace(tmp, MESURES)
+            with open(MESURES, "a", encoding="utf-8") as f:
+                f.write(json.dumps(e, ensure_ascii=False) + "\n")
+        except OSError:
+            return False, "écriture"
+    return True, "noté"
+
+
+def _s(ms):
+    return ("%.1f s" % (ms / 1000.0)).replace(".", ",")
+
+
+def _mediane(v):
+    v = sorted(v)
+    n = len(v)
+    return v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2.0
+
+
+def resume(appareil, maintenant=None):
+    """Médiane et pire valeur du temps d'ouverture (première affiche, sinon page prête) sur 30 jours, à la maison et dehors."""
+    t = maintenant or time.time()
+    app = appareil if appareil in APPAREILS else "autre"
+    L = [x for x in _lire_mesures() if isinstance(x, dict) and x.get("appareil") == app and t - (x.get("quand") or 0) <= GARDE_S]
+    nom = {"iPhone": "ce téléphone", "Android": "ce téléphone", "iPad": "cette tablette"}.get(app, "cet appareil")
+    par = {}
+    for x in L:
+        if x.get("type") == "ouverture":
+            v = x.get("affiche_ms") or x.get("ouverture_ms")
+            if v:
+                par.setdefault(x.get("lieu"), []).append(v)
+    if not par:
+        return {"ok": True, "n": 0, "texte": "", "detail": ""}
+    morceaux = ["%s %s" % (_s(_mediane(par[l])), "à la maison" if l == "maison" else "dehors") for l in LIEUX if l in par]
+    pires = ["%s %s" % (_s(max(par[l])), "à la maison" if l == "maison" else "dehors") for l in LIEUX if l in par]
+    n = sum(len(v) for v in par.values())
+    st = next((x for x in reversed(L) if x.get("stock_mo") is not None), None)
+    detail = "Au pire : %s · %d ouverture%s en 30 jours" % (", ".join(pires), n, "s" if n > 1 else "")
+    if st and st.get("quota_mo"):
+        detail += (" · place utilisée : %s Mo" % ("%.1f" % st["stock_mo"]).replace(".", ","))
+    return {"ok": True, "n": n, "texte": "Ouverture sur %s : %s" % (nom, ", ".join(morceaux)), "detail": detail}
+
+
+def route_mesure(h, meth, chemin):
+    if chemin == "/w/mesures":
+        if meth != "GET":
+            return False
+        if not h.exiger_web():
+            return True
+        if h.profil_impose() == "enfants":
+            h.envoyer(200, {"ok": False})
+            return True
+        import urllib.parse as up
+        q = dict(up.parse_qsl(up.urlsplit(h.path).query))
+        h.envoyer(200, resume(q.get("appareil", "")))
+        return True
+    if chemin != "/w/journal-mesure":
+        return False
+    if meth != "POST":
+        h.envoyer(405, {"erreur": "méthode"})
+        return True
+    if not h.exiger_web():
+        return True
+    if not (h.headers.get("X-Requested-With") == "demandes" and "json" in h.headers.get("Content-Type", "") and h.origine_ok()):
+        h.envoyer(403, {"ok": False})
+        return True
+    if h.profil_impose() == "enfants":                 # profil Enfants : aucune mesure gardée
+        h.envoyer(200, {"ok": False})
+        return True
+    c = h.corps_json(brut=True, maxi=2048) or {}
+    ok, _ = noter_mesure(c if isinstance(c, dict) else {})
+    h.envoyer(200, {"ok": ok})
+    return True
+
+
 def route(h, meth, chemin):
+    if chemin in ("/w/journal-mesure", "/w/mesures"):     # vague 3, lot 6
+        return route_mesure(h, meth, chemin)
     if chemin != "/w/journal-erreur":
         return False
     if meth != "POST":

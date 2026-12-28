@@ -68,7 +68,7 @@ FICHE = "\n        " + F1 + "\n        " + V_FICHE + """
             <control type="label">
                 <left>20</left>
                 <right>20</right>
-                <font>font_small_bold</font>
+                <font>font_tiny_bold</font>
                 <textcolor>FFFFFFFF</textcolor>
                 <shadowcolor>FF000000</shadowcolor>
                 <align>center</align>

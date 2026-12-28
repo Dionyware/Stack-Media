@@ -1,0 +1,10 @@
+[Unit]
+Description=Audit des fichiers de la bibliothèque, chaque dimanche à 10:40, hors fenêtre de nuit (bibliotheque-reconciliation-20261226, reprise-20261227)
+
+[Timer]
+OnCalendar=Sun *-*-* 10:40:00
+RandomizedDelaySec=600
+Persistent=true
+
+[Install]
+WantedBy=timers.target

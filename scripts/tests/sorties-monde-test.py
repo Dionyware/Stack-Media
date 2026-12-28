@@ -4,10 +4,11 @@ gestionnaires simulés. Vérifie : première date mondiale (territoires US écar
 Radarr ; lecture d'un flux sans garder d'adresse ; CAM écarté ; film suivi + profil + cache -> une recherche ; titre ni demandé ni suivi ->
 seulement proposé ; identifiant de cache absent -> rien ne se déclenche ; ligne du bilan seulement s'il y a du nouveau qui le concerne."""
 import datetime, importlib.util, json, os, sys, tempfile
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 os.environ.setdefault("MEDIA_DECISIONS_DITES", tempfile.mkdtemp(prefix="dites-essai-"))   # environnement-20261225 : décisions « dites » des essais hors des vrais journaux (le 25/12, Digger et « Serie S08E08 » y étaient écrits)
 T = tempfile.mkdtemp()
 os.environ.update(SM_SORTIE=T + '/page', SM_ETAT=T + '/etat', VN_SORTIE=T + '/page', VN_ETAT=T + '/etat')
-R = '/srv/media-stack/scripts/sorties'
+R = PILE + '/scripts/sorties'
 def charger(nom, f):
     s = importlib.util.spec_from_file_location(nom, f); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); return m
 SM = charger('sm', R + '/sorties-monde.py')
@@ -119,7 +120,7 @@ els = [{'genre': 'movie', 'titre': 'Digger', 'quand': '2026-12-25T01:10:00+01:00
        {'genre': 'movie', 'titre': 'Hier midi', 'quand': '2026-12-24T12:00:00+01:00', 'pourquoi': ['x']}]
 verif('bilan : seulement ce qui le concerne, paru cette nuit', VN.ligne_bilan(els, n) == 'Paru cette nuit : Digger, Série (S02)')
 verif('bilan : rien de nouveau -> aucune ligne', VN.ligne_bilan(els[2:], n) is None)
-sys.path.insert(0, '/srv/media-stack/scripts'); import lib_commun as lc
+sys.path.insert(0, PILE + '/scripts'); import lib_commun as lc
 verif('bilan : message rangé au bilan, jamais sonnant (jour et nuit)', lc.regle_de('Paru cette nuit : Digger') == ('veille-paru', 'B', 'bilan', 'bilan'))
 # goûts (intelligence-20261224, suite 3) : proposition seulement, jamais de prise
 import time as _t

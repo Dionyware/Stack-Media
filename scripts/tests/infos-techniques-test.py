@@ -2,8 +2,9 @@
 """Essai HORS Kodi de script.infos.techniques (faux xbmc / xbmcgui / xbmcaddon / xbmcvfs, faux /sys, fausse route station). Aucune box touchée.
 usage : python3 -I scripts/tests/infos-techniques-test.py"""
 import http.server, json, os, sys, tempfile, threading, time, types
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 
-KIT = '/srv/media-stack/plan/am6b/kit/script.infos.techniques'
+KIT = PILE + '/plan/am6b/kit/script.infos.techniques'
 R = tempfile.mkdtemp(prefix='it-racine-')
 def ecrire(p, t):
     os.makedirs(os.path.dirname(R + p), exist_ok=True); open(R + p, 'w').write(t)

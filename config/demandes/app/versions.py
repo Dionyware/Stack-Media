@@ -154,6 +154,9 @@ def _lire_json(chemin, defaut):
 
 def journaliser(action, cle, detail):
     ligne = dict({"quand": time.strftime("%Y-%m-%dT%H:%M:%S"), "action": action, "cible": cle}, **detail)
+    d_ = CTX.get("dispo")
+    if d_ is not None and getattr(getattr(d_, "_ESSAI", None), "oui", False):   # lot A 26/12 : ligne due à une requête d'essai (garde de pwa-qualite)
+        ligne["essai"] = True
     try:
         with _VERROU, open(JOURNAL, "a") as f:
             f.write(json.dumps(ligne, ensure_ascii=False) + "\n")
@@ -333,8 +336,9 @@ def enrichir(a, c, nom):
 
 
 def _st_txt(st, a):
-    if st:
-        return ", ".join(V.LANGUES_NOM.get(x, x).replace("VF", "français") for x in st[:4])
+    if st:   # correctif-sintel (27/12) : le français d'abord (il était tu au-delà de la 4e piste), puis « et N autres »
+        st = sorted(st, key=lambda x: x != "fre")
+        return ", ".join(V.LANGUES_NOM.get(x, x).replace("VF", "français") for x in st[:4]) + (" et %d autre%s" % (len(st) - 4, "s" if len(st) > 5 else "") if len(st) > 4 else "")
     if a["langues"]["vostfr"]:
         return "français (intégrés)"
     if a["langues"]["multi"]:

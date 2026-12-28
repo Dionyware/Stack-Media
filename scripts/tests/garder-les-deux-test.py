@@ -4,12 +4,13 @@ Vérifie : simulation sans effet ; application = renommages seulement (mêmes in
 tout dossier de film Radarr (un rescan ou une montée de qualité, qui n'agissent que dans movie.path, ne la voient pas) ; refus (lien, dossier
 Radarr, déjà fait, rien en propre) ; retour EXACT (chemins et inodes d'origine)."""
 import importlib.util, json, os, sys, tempfile, time
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 T = tempfile.mkdtemp()
 for d in ('corbeille', 'movies', 'trident/Thor (2017) {tmdb-1}', 'cfg/config/qualite/a-choisir', 'tickets', 'sauv'):
     os.makedirs(os.path.join(T, d), exist_ok=True)
 os.environ.update(GLD_RACINE=T + '/cfg', GLD_REGISTRE=T + '/cfg/reg.json', GLD_PAGE=T + '/cfg/page.json', GLD_JOURNAL=T + '/cfg/j.log',
                   GLD_TICKETS=T + '/tickets', GLD_CORBEILLE=T + '/corbeille', GLD_FILMS=T + '/movies', GLD_SAUV=T + '/sauv')
-s = importlib.util.spec_from_file_location('gld', '/srv/media-stack/scripts/qualite/garder-les-deux.py'); G = importlib.util.module_from_spec(s); s.loader.exec_module(G)
+s = importlib.util.spec_from_file_location('gld', PILE + '/scripts/qualite/garder-les-deux.py'); G = importlib.util.module_from_spec(s); s.loader.exec_module(G)
 G.HOTE = (('/data/trident/films', T + '/trident'), ('/data/library', T))
 G.seuil_go = lambda: 0.0
 G.Q.ntfy = lambda *a, **k: None
@@ -116,7 +117,7 @@ v('ticket seul : version « longue » reprise de la décision', r3.get('500-long
 # --- cartes « À choisir » : troisième action et décision
 os.environ.update(ACH_ETAT=T + '/ach/etat', ACH_PAGE=T + '/ach/page', ACH_TICKETS=T + '/tickets', ACH_CORBEILLE=T + '/corbeille',
                   ACH_SANS_SYSTEMCTL='1', ACH_GARDES_DEUX=T + '/cfg/reg.json')
-s2 = importlib.util.spec_from_file_location('ach', '/srv/media-stack/scripts/qualite/a-choisir.py'); A = importlib.util.module_from_spec(s2); s2.loader.exec_module(A)
+s2 = importlib.util.spec_from_file_location('ach', PILE + '/scripts/qualite/a-choisir.py'); A = importlib.util.module_from_spec(s2); s2.loader.exec_module(A)
 pts_imax = [('edition-imax', "l'édition IMAX", True), ('dv', 'le Dolby Vision', False)]
 o = A.offre_garder(pts_imax, '/data/x/inexistant.mkv')
 v('offre : IMAX perdu -> « Garder les deux »', o and o['version'] == 'IMAX' and o['libelle'] == 'Garder les deux' and 'IMAX' in o['explication'], o)

@@ -2,7 +2,10 @@
    réutilise ses fonctions (j, esc, garder, ouvrirFiche via data-a="fiche", badgesTech, montrerVue). Données : GET /w/collections et
    /w/collection (collec.py) ; le profil Enfants est filtré CÔTÉ SERVEUR. Aucune action d'écriture ici.
    lot Ce soir (26/12) : 12 rayons montés, la suite au défilement (modèle suite() de navigation.js) ; une collection ouverte a son entrée
-   d'historique (#collections/<id>) : « retour » revient à la liste, au même endroit, puis à l'écran d'où l'on venait. */
+   d'historique (#collections/<id>) : « retour » revient à la liste, au même endroit, puis à l'écran d'où l'on venait.
+   Saga complète (26/12/2026, demande de jmorin) : une saga ouverte montre TOUS ses titres dans l'ordre (sortie, ou histoire quand la station la
+   connaît), chez toi ou non, avec leur état en mots, « 3 sur 7 chez toi · 2 vus » et « Prochain à voir » (champ saga de /w/collection).
+   Un toucher ouvre la fiche du titre ; aucune action nouvelle ici. Le changement d'ordre se fait sur place, sans nouvelle lecture. */
 "use strict";
 (function(){
   const css=`
@@ -12,7 +15,15 @@
   #coll-plus{display:flex;margin:20px auto 0;min-height:44px}#coll-plus[hidden]{display:none}
   .coll-ordre{display:inline-flex;gap:6px;margin:0 0 10px}
   .coll-intro{color:var(--dim);font-size:14px;margin:4px 0 12px}
-  .coll-retour{margin:0 0 10px}`;   /* lot 6 (22/12) : la réduction des libellés de la barre du bas (7 onglets) est retirée : 5 onglets sur téléphone */
+  .coll-retour{margin:0 0 10px}
+  .coll-saga-tete{margin:2px 0 12px;font-size:16px;line-height:1.4;color:var(--t1)}
+  .coll-prochain{display:flex;flex-wrap:wrap;align-items:center;gap:0 6px;margin:0 0 14px;font-size:16px;line-height:1.4;color:var(--t2)}
+  .coll-prochain button{min-height:44px;padding:0;border:0;background:none;color:var(--t1);font:inherit;font-weight:600;text-align:left;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+  .coll-prochain button:focus-visible{outline:2px solid var(--laiton);outline-offset:3px}
+  .coll-sg .tuile .vis{min-height:44px}
+  .coll-sg .tuile[data-mot="absent"] .vis img,.coll-sg .tuile[data-mot="avenir"] .vis img{opacity:.55}
+  .coll-sg .tuile .mot{font-size:14px;line-height:1.4;color:var(--t2)}
+  .coll-sg .tuile[data-mot="chez"] .mot,.coll-sg .tuile[data-mot="vu"] .mot,.coll-sg .tuile[data-mot="route"] .mot{color:var(--t1);font-weight:600}`;   /* lot 6 (22/12) : la réduction des libellés de la barre du bas (7 onglets) est retirée : 5 onglets sur téléphone */
   const st=document.createElement("style");st.textContent=css;document.head.appendChild(st);
 
   /* onglet et vue */
@@ -23,7 +34,7 @@
   apres.after(lien);
   const vue=document.createElement("div");vue.className="vue";vue.id="vue-collections";vue.hidden=true;
   vue.innerHTML=`<section><h2>Collections<span class="n" id="c-coll"></span></h2>
-    <p class="coll-intro" id="coll-intro">Rangées calculées automatiquement à partir de ta médiathèque : réalisateurs, sagas dans l'ordre, vitrines image et son, films primés, jamais vus, pour ce soir, ambiances…</p>
+    <p class="sous coll-intro" id="coll-intro">Rangées calculées automatiquement à partir de ta médiathèque : réalisateurs, sagas dans l'ordre, vitrines image et son, films primés, jamais vus, pour ce soir, ambiances…</p>
     <div class="filtres coll-groupes" role="group" aria-label="Familles de collections" id="coll-groupes"></div></section>
     <div id="coll-liste"><p class="vide">Chargement…</p></div><div id="coll-fin" aria-hidden="true"></div><button type="button" class="bt petit" id="coll-plus" hidden>Afficher plus</button>`;
   document.querySelector("main").appendChild(vue);
@@ -44,7 +55,7 @@
       <div class="act"><button class="ba icone" data-a="ba" data-k="${k}" aria-label="Bande-annonce de ${esc(o.titre)}" title="Bande-annonce">${ic("play")}</button><button data-a="fiche" data-k="${k}">Détails</button></div></article>`;
   }
   function section(c){
-    return `<section class="coll-sec"><h2>${esc(c.titre)}<span class="n">${+c.n}</span>${c.n>c.items.length||c.a_ordre_histoire?`<button type="button" class="plus" data-coll="${esc(c.id)}">Tout voir</button>`:""}</h2>
+    return `<section class="coll-sec" data-cid="${esc(c.id)}"><h2>${esc(c.titre)}<span class="n">${+c.n}</span>${c.n>c.items.length||c.a_ordre_histoire||c.saga_complete?`<button type="button" class="plus" data-coll="${esc(c.id)}">Tout voir</button>`:""}</h2>
       <p class="sous">${esc(c.sous)}</p><div class="rangee">${c.items.map(o=>tuileC(o,c)).join("")}</div></section>`;
   }
   function puces(){
@@ -82,6 +93,7 @@
   function liste(auMemeEndroit){
     const de=DETAIL;DETAIL=null;
     if(!GARDE){charger();return}
+    if(vieux())setTimeout(relire,0);
     const g=GARDE;GARDE=null;$("#coll-liste").replaceChildren(g.f);$("#coll-plus").hidden=N>=VIS.length;g.x.forEach(([r,x])=>{r.scrollLeft=x});
     if(!auMemeEndroit)return;
     placer(g.y);const b=[...document.querySelectorAll("#coll-liste [data-coll]")].find(e=>e.dataset.coll===de);if(b)b.focus({preventScroll:true});
@@ -98,23 +110,61 @@
     const g=$("#coll-liste .grille"),p=b.closest(".coll-pied"),n=g.childElementCount;g.insertAdjacentHTML("beforeend",c.items.map(o=>tuileC(o,c)).join(""));p.outerHTML=piedC(c);
     const f=g.children[n]&&g.children[n].querySelector("button,a");if(f)f.focus({preventScroll:true});
   }
+  /* saga complète : une tuile par titre (affiche, rang dans l'ordre affiché, titre, état en mots) ; écrite seulement si elle change */
+  let SAGA=null;
+  function tuileS(o,n){
+    const k=garder({type:"movie",tmdb:+o.tmdb,titre:o.titre,annee:o.annee,poster:o.poster,_m:"saga-complete"});
+    const img=urlOk(o.poster)?`<img src="${esc(o.poster)}" alt="" loading="lazy">`:`<span class="sansimg">${esc(o.titre)}</span>`;
+    return `<article class="tuile" data-mot="${esc(o.mot_cle)}" data-n="${esc(norm(o.titre))}"><button class="vis" data-a="fiche" data-k="${k}" aria-label="${esc(o.titre)}, ${esc(o.mot)} : détails">${img}<span class="coll-rang" aria-hidden="true">${n}</span></button>
+      <div class="txt"><h3 class="t">${esc(o.titre)}${o.annee?` <span class="m">(${+o.annee})</span>`:""}</h3><div class="mot">${esc(o.mot)}</div></div></article>`;
+  }
+  function rendreSaga(L,RET){
+    const c=SAGA,s=c.saga,hist=ORDRE==="histoire"&&Array.isArray(s.histoire)&&s.histoire.length?s.histoire:null;
+    const F=new Map(s.films.map(o=>[+o.tmdb,o])),ordre=hist?hist.map(Number).filter(i=>F.has(i)).map(i=>F.get(i)):s.films;
+    const p=(s.prochain||{})[hist?"histoire":"sortie"];
+    const pk=p?garder({type:"movie",tmdb:+p.tmdb,titre:p.titre,_m:"saga-complete"}):"";
+    const ordreBt=s.a_histoire?`<div class="coll-ordre" role="group" aria-label="Ordre"><button type="button" class="puce" data-cordre="sortie" aria-pressed="${!hist}">Ordre de sortie</button><button type="button" class="puce" data-cordre="histoire" aria-pressed="${!!hist}">Ordre de l'histoire</button></div>`:"";
+    const h=`<section class="coll-sec coll-sg" data-saga="${esc(c.id)}">${RET}<h2>${esc(c.titre)}<span class="n">${s.films.length}</span></h2><p class="coll-saga-tete">${esc(s.resume)}</p>
+      ${p?`<p class="coll-prochain">Prochain à voir :<button type="button" data-a="fiche" data-k="${pk}">${esc(p.titre)}</button></p>`:""}${ordreBt}
+      <div class="grille">${ordre.map((o,i)=>tuileS(o,i+1)).join("")}</div><p class="detail">${hist?"Dans l'ordre de l'histoire.":"Dans l'ordre de sortie."} Un toucher ouvre la fiche du titre.</p></section>`;
+    const sig=c.id+"|"+ORDRE+"|"+JSON.stringify(s);if(L.dataset.sig===sig&&L.querySelector(".coll-sg"))return;
+    L.innerHTML=h;L.dataset.sig=sig;
+  }
   async function detail(id,ordre){
     garderListe();DETAIL=id;ORDRE=ordre||"sortie";
     const RET=`<button type="button" class="puce coll-retour" data-cretour>${ic("arrow-left")} Toutes les collections</button>`,rate=()=>{L.innerHTML=RET+`<p class="vide">Collection indisponible.</p>`};
-    const L=$("#coll-liste");L.innerHTML=`<div class="grille">${sq(6)}</div>`;
+    const L=$("#coll-liste");L.innerHTML=`<div class="grille">${sq(6)}</div>`;delete L.dataset.sig;SAGA=null;
     let r;try{r=await j(`/w/collection?id=${encodeURIComponent(id)}&ordre=${ORDRE}&profil=${profil}`)}catch(e){if(DETAIL===id)rate();return}
     if(DETAIL!==id)return;   /* revenu à la liste entre-temps */
     const c=(r.collections||[])[0];if(!c){rate();return}
+    if(c.saga&&Array.isArray(c.saga.films)&&c.saga.films.length>1){SAGA=c;rendreSaga(L,RET);window.scrollTo({top:0});if(window.dejaVuBouton)window.dejaVuBouton(id);return}
     const ordreBt=c.a_ordre_histoire?`<div class="coll-ordre" role="group" aria-label="Ordre"><button type="button" class="puce" data-cordre="sortie" aria-pressed="${c.ordre==="sortie"}">Ordre de sortie</button><button type="button" class="puce" data-cordre="histoire" aria-pressed="${c.ordre==="histoire"}">Ordre de l'histoire</button></div>`:"";
     L.innerHTML=`<section class="coll-sec" data-saga="${esc(id)}">${RET}<h2>${esc(c.titre)}<span class="n">${+c.n}</span></h2><p class="sous">${esc(c.sous)}${c.ordre==="histoire"?" · dans l'ordre chronologique de l'histoire":""}</p>${ordreBt}
       <div class="grille">${c.items.map(o=>tuileC(o,c)).join("")}</div>${piedC(c)}</section>`;
     window.scrollTo({top:0});
     if(window.dejaVuBouton)window.dejaVuBouton(id);
   }
+  /* audit 26/12 : relecture au bout de 5 min, comme la Médiathèque ; rien n'est redessiné si la liste est la même, ni pendant qu'une collection est ouverte */
+  let LU_A=0,LU_T="",EN_LECTURE=false;const vieux=()=>charge&&Date.now()-LU_A>300000,hors=()=>typeof HORS!=="undefined"&&HORS;
+  async function relire(){
+    if(EN_LECTURE||!vieux())return;EN_LECTURE=true;LU_A=Date.now();
+    const pr=profil;let r=null;try{r=await j("/w/collections?profil="+pr)}catch(e){r=null}
+    EN_LECTURE=false;if(hors())LU_A=0;
+    if(!r||!r.pret||pr!==profil||!charge)return;
+    const t=JSON.stringify(r.collections);if(t===LU_T)return;
+    if(DETAIL){LU_A=0;return}
+    /* lot A 26/12 : la position horizontale de chaque rayon est gardée (par identifiant de collection) */
+    const xs=new Map([...document.querySelectorAll("#coll-liste .coll-sec[data-cid]")].map(e=>{const r=e.querySelector(".rangee");return[e.dataset.cid,r?r.scrollLeft:0]}).filter(e=>e[1]>0));
+    LU_T=t;DONNEES=r;const n=N,y=scrollY;rendre();while(N<n&&N<VIS.length)monter();if(!vue.hidden)scrollTo(0,y);
+    /* remise tout de suite, puis encore après le chargement des affiches (l'aimantation des rayons la ramène sinon à 0), seulement si le rayon est resté à 0 */
+    const remettre=prem=>{if(xs.size)document.querySelectorAll("#coll-liste .coll-sec[data-cid]").forEach(e=>{const x=xs.get(e.dataset.cid),r=e.querySelector(".rangee");if(x&&r&&(prem||r.scrollLeft===0))r.scrollLeft=x})};
+    remettre(true);[400,900,1600].forEach(d=>setTimeout(remettre,d));
+  }
+  document.addEventListener("retour-app",()=>{if(vueCour==="collections"&&!DETAIL)relire()});   /* lot A 26/12 : retour au premier plan limité (page.html) */
   async function charger(force){
-    if(charge&&!force){if(!DETAIL)rendre();return}
+    if(charge&&!force){if(!DETAIL)rendre();if(vieux())relire();return}
     if(force)GARDE=null;
-    try{DONNEES=await j("/w/collections?profil="+profil);charge=true}catch(e){DONNEES={pret:false,message:"Collections indisponibles pour l'instant."}}
+    try{DONNEES=await j("/w/collections?profil="+profil);charge=true;LU_A=hors()?0:Date.now();LU_T=JSON.stringify(DONNEES.collections)}catch(e){DONNEES={pret:false,message:"Collections indisponibles pour l'instant."}}
     if(!DETAIL)rendre();else if(DONNEES.pret)puces();
   }
   /* ---------- historique : une entrée pour l'écran Collections, une par collection ouverte ----------
@@ -148,7 +198,7 @@
   document.addEventListener("click",e=>{
     const g=e.target.closest("[data-cg]");if(g){GROUPE=g.dataset.cg;if(DETAIL){GARDE=null;retour()}else rendre();window.scrollTo({top:0});return}
     const p=e.target.closest("[data-coll]");if(p){const id=p.dataset.coll;garderListe();empiler(enc(id),{liste:true});detail(id);return}
-    const o=e.target.closest("[data-cordre]");if(o&&DETAIL){detail(DETAIL,o.dataset.cordre);return}
+    const o=e.target.closest("[data-cordre]");if(o&&DETAIL){if(SAGA&&SAGA.id===DETAIL){ORDRE=o.dataset.cordre;rendreSaga($("#coll-liste"),`<button type="button" class="puce coll-retour" data-cretour>${ic("arrow-left")} Toutes les collections</button>`);if(window.dejaVuBouton)window.dejaVuBouton(DETAIL);return}detail(DETAIL,o.dataset.cordre);return}
     const su=e.target.closest("[data-csuite]");if(su&&DETAIL){suite(su);return}
     if(e.target.closest("[data-cretour]"))retour()
   });

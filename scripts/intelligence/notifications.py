@@ -12,7 +12,13 @@ Sources (lecture seule) :
   - fonctions/ensemble.json     : « À voir ensemble » (lot ensemble2 du 26/12) : une proposition sans réponse donne au profil qui doit répondre
                                   (« attend ») un élément discret de type « ensemble » (« Camille te propose … », lien vers la fiche), un seul par
                                   proposition ; il disparaît dès la réponse (oui, pas ce soir) ou le retrait. Jamais pour le profil Enfants ;
-                                  ne sonne jamais (envoi « aucun » : ni immédiat ni résumé, quelles que soient les préférences et l'heure).
+                                  ne sonne jamais (envoi « aucun » : ni immédiat ni résumé, quelles que soient les préférences et l'heure) ;
+  - fonctions/reprises.json, ce-soir.json, pret.json (vague 3, lot 15, 26/12) : « Pas prêt pour ce soir ». Au premier calcul après 18:30, pour
+                                  chaque profil adulte : les 3 premiers titres de Reprendre et les 3 premiers de Ce soir (profil seul) dont la
+                                  vérification dit « pas prêt » donnent UN élément (« Pour ce soir : X S1 · É4 n'a pas encore ses sous-titres
+                                  français. »), ou rien ; un seul par soir et par profil (état : ETAT_PAS_PRET). Informe seulement : aucune
+                                  action, aucune recherche ; le lien ouvre la fiche. Les 7 premiers jours (à partir du premier élément) :
+                                  au résumé seulement (envoi « resume », jamais une sonnerie) ; ensuite réglable comme les autres types.
 État « lu » : décisions écrites par la page, un fichier par geste, dans notifications/decisions/ (la plus récente gagne).
 Préférences par profil (types affichés, types qui sonneraient, heures calmes) : notifications/preferences/<profil>.json, écrites par la page.
 Simulation de l'envoi : a-envoyer-<profil>.json = éléments non lus qui sonneraient et qui sont nouveaux depuis le passage précédent.
@@ -31,17 +37,21 @@ NTFY_CACHE = os.environ.get("NOTIFS_NTFY_CACHE", os.path.join(ic.RACINE, "config
 DISQUES_ETAT = os.environ.get("NOTIFS_DISQUES_ETAT", "/var/lib/media-disques")
 JOURS, MAX_ELEMENTS, GARDE_DECISIONS_J = 30, 200, 40
 FENETRE_ENVOI_S = 86400
-TYPES = ("sortie", "episode", "arrivee", "montee", "probleme", "info", "date", "annonce", "nuit", "ensemble")
+TYPES = ("sortie", "episode", "arrivee", "montee", "probleme", "info", "date", "annonce", "nuit", "ensemble", "pas_pret")
 PREF_DEFAUT = {"types": {"sortie": True, "episode": True, "arrivee": True, "montee": True, "probleme": True, "info": False, "date": True, "annonce": True, "nuit": True,
-                         "ensemble": True},
+                         "ensemble": True, "pas_pret": True},
                "calme": {"debut": "23:00", "fin": "07:30"},
                "sonner": {"sortie": True, "episode": True, "arrivee": False, "montee": False, "probleme": True, "info": False, "date": False, "annonce": False, "nuit": False,
-                          "ensemble": False},
+                          "ensemble": True, "pas_pret": False},   # finitions 26/12 : « Choisir ensemble » sonne (vote de ce soir) ; les propositions gardent l'envoi « aucun »
                "resume": {"actif": True, "heure": "07:30"}}
 DEMANDES_PAR = os.path.join(ic.DATA, "profils/demandes-par.jsonl")
 DATES = os.path.join(ic.DATA, "sorties/dates.json")
 ENSEMBLE = os.path.join(ic.DATA, "fonctions/ensemble.json")
 SILENCIEUX = ("ensemble",)        # types qui ne sonnent jamais, même au résumé (envoi « aucun ») : seulement dans le centre
+ETAT_PAS_PRET = os.path.join(ic.ETAT, "notifications-pas-pret.json")
+PAS_PRET_HEURE = (18, 30)          # premier calcul à partir de 18:30 (minuterie : :07, :22, :37, :52 -> 18:37)
+PAS_PRET_ESSAI_J = 7               # décision de jmorin (26/12) : 7 jours au résumé seulement, puis réglable comme les autres types
+PAS_PRET_PAR_SOURCE = 3
 CAL_SORTIES = {"numerique_fr", "numerique_monde", "physique_fr", "physique_monde", "salle_fr", "salle_monde", "nouvelle_saison", "fin_saison"}
 
 
@@ -183,7 +193,103 @@ def propositions(pid, ensemble, limite):
     return out
 
 
-def elements_profil(pid, enfant, nouveau, cal, fiches, pannes, maintenant, dates=None, demandes=None, nuits=None, ensemble=None):
+def _raison_pas_prete(p):
+    """Phrase courte « n'a pas encore ses sous-titres français » d'après les contrôles de pret.json (ok False), ou None (rien de clair)."""
+    ko = [c for c in (p.get("controles") if isinstance(p.get("controles"), list) else []) if isinstance(c, dict) and c.get("ok") is False]
+    quoi = {c.get("quoi"): str(c.get("texte") or "") for c in ko}
+    if "sous_titres" in quoi:
+        return "n'a pas encore ses sous-titres français"
+    if "lien" in quoi:
+        return "a son lien de streaming à revoir"
+    if "son" in quoi:
+        return "n'a pas de piste en version originale" if "originale" in quoi["son"] else "n'a pas de piste en français" if "fran" in quoi["son"] else "a un souci de son"
+    if "fichier" in quoi:
+        return "n'a pas encore son fichier"
+    return "n'est pas encore prêt" if ko else None
+
+
+def _se_txt(ep):
+    m = re.fullmatch(r"S(\d+)E(\d+)", ep or "")
+    return " S%d · É%d" % (int(m.group(1)), int(m.group(2))) if m else ""
+
+
+def pas_prets(pid, reprises, ce_soir, pret):
+    """Fonction pure : titres du profil qui ne sont pas prêts pour ce soir -> [{genre, tmdb, titre, episode, raison}] (au plus 6, sans doublon).
+    Les 3 premiers de Reprendre (reprendre, suite) puis les 3 premiers de Ce soir (groupe du profil seul, rangs 1 à 3, créneaux dans l'ordre).
+    Un titre sans vérification (absent de pret.json) n'est jamais dit « pas prêt ». Lecture tolérante."""
+    T = (pret or {}).get("titres") if isinstance((pret or {}).get("titres"), dict) else {}
+    out, vus = [], set()
+
+    def essayer(genre, tmdb, titre, ep, cle):
+        if genre not in ("movie", "tv") or not isinstance(tmdb, int) or isinstance(tmdb, bool) or (genre, tmdb) in vus:
+            return
+        p = T.get(cle) if cle else None
+        if not isinstance(p, dict) or p.get("pret") is not False:
+            return
+        r = _raison_pas_prete(p)
+        if r:
+            vus.add((genre, tmdb))
+            out.append({"genre": genre, "tmdb": tmdb, "titre": str(titre or "").strip(), "episode": ep if genre == "tv" else None, "raison": r})
+    R = ((reprises or {}).get("profils") or {}).get(pid)
+    R = [c for c in (R if isinstance(R, list) else []) if isinstance(c, dict) and c.get("type") in ("reprendre", "suite")][:PAS_PRET_PAR_SOURCE]
+    for c in R:
+        g = c.get("genre") if c.get("genre") in ("movie", "tv") else None
+        ep = c.get("episode") if isinstance(c.get("episode"), str) else None
+        essayer(g, c.get("tmdb"), c.get("titre"), ep, ("film-%s" % c.get("tmdb")) if g == "movie" else ("serie-%s:%s" % (c.get("tmdb"), ep) if ep else None))
+    P = (ce_soir or {}).get("propositions") if isinstance((ce_soir or {}).get("propositions"), dict) else {}
+    seul = next((g for g in P.values() if isinstance(g, dict) and g.get("profils") == [pid] and not g.get("enfants")), None)
+    vus_cs, cs = set(), []
+    for L in ((seul or {}).get("creneaux") or {}).values() if isinstance((seul or {}).get("creneaux"), dict) else []:
+        for x in L if isinstance(L, list) else []:
+            if isinstance(x, dict) and isinstance(x.get("rang"), int) and x["rang"] <= PAS_PRET_PAR_SOURCE and (x.get("genre"), x.get("tmdb")) not in vus_cs:
+                vus_cs.add((x.get("genre"), x.get("tmdb")))
+                cs.append(x)
+    cs.sort(key=lambda x: x["rang"])
+    for x in cs[:PAS_PRET_PAR_SOURCE]:
+        essayer(x.get("genre"), x.get("tmdb"), x.get("titre"), x.get("episode") if isinstance(x.get("episode"), str) else None, x.get("pret_cle"))
+    return out
+
+
+def element_pas_pret(titres, jour, maintenant):
+    """Un élément « pas_pret » pour la liste titres (pas_prets), ou None s'il n'y a rien à dire."""
+    if not titres:
+        return None
+    a = titres[0]
+    nom = (a["titre"] or "Un titre") + _se_txt(a["episode"])
+    phrase = "Pour ce soir : %s %s." % (nom, a["raison"])
+    if len(titres) > 1:
+        n = len(titres) - 1
+        phrase += " %d autre%s titre%s %s pas prêt%s non plus." % (n, "s" * (n > 1), "s" * (n > 1), "ne sont" if n > 1 else "n'est", "s" * (n > 1))
+    return {"type": "pas_pret", "titre": "Pas prêt pour ce soir", "cle": "pas-pret-%s" % jour, "genre": a["genre"], "tmdb": a["tmdb"], "quand": int(maintenant),
+            "phrase": couper(phrase), "lien": "#fiche/%s/%d" % (a["genre"], a["tmdb"])}
+
+
+def soirs_pas_pret(etat, profils, reprises, ce_soir, pret, maintenant):
+    """Fonction pure -> (nouvel état, {pid: [éléments]}). Un seul calcul par soir et par profil adulte (à partir de PAS_PRET_HEURE), même vide ;
+    les éléments des 30 derniers jours restent dans le centre. « essai » = dans les PAS_PRET_ESSAI_J jours qui suivent le tout premier élément."""
+    e = etat if isinstance(etat, dict) else {}
+    debut = e.get("debut") if isinstance(e.get("debut"), (int, float)) and not isinstance(e.get("debut"), bool) else None
+    par = {k: dict(v) for k, v in (e.get("profils") or {}).items() if isinstance(v, dict)} if isinstance(e.get("profils"), dict) else {}
+    l = time.localtime(maintenant)
+    jour = time.strftime("%Y-%m-%d", l)
+    soir = (l.tm_hour, l.tm_min) >= PAS_PRET_HEURE
+    garde = time.strftime("%Y-%m-%d", time.localtime(maintenant - JOURS * 86400))
+    out = {}
+    for p in profils:
+        pid = p["id"]
+        if p.get("enfant"):
+            continue
+        S = {j: x for j, x in par.get(pid, {}).items() if j >= garde}
+        if soir and jour not in S:
+            S[jour] = element_pas_pret(pas_prets(pid, reprises, ce_soir, pret), jour, maintenant)
+            if S[jour] and debut is None:
+                debut = int(maintenant)
+        par[pid] = S
+        out[pid] = [dict(x, essai=bool(debut is not None and x["quand"] < debut + PAS_PRET_ESSAI_J * 86400)) for j, x in sorted(S.items()) if isinstance(x, dict)]
+    return {"debut": debut, "profils": par}, out
+
+
+def elements_profil(pid, enfant, nouveau, cal, fiches, pannes, maintenant, dates=None, demandes=None, nuits=None, ensemble=None, pas_pret=None):
     """Fonction pure : éléments (avant « lu ») d'un profil, regroupés, plus récent d'abord.
     dates : sorties/dates.json (changements de date, annonces) ; demandes : {profil: {cle: "demander"|"prevenir"}} (profils/demandes-par.jsonl) ;
     ensemble : fonctions/ensemble.json (propositions « À voir ensemble » qui attendent la réponse du profil ; jamais pour Enfants)."""
@@ -257,6 +363,7 @@ def elements_profil(pid, enfant, nouveau, cal, fiches, pannes, maintenant, dates
                     "phrase": a.get("libelle") or "", "lien": "#fiche/%s/%s" % (a.get("genre"), a.get("tmdb")) if a.get("tmdb") else ""})
     if not enfant:
         out.extend(propositions(pid, ensemble, limite))
+        out.extend(dict(x) for x in (pas_pret or {}).get(pid) or [] if x.get("quand", 0) >= limite)      # vague 3, lot 15 : « Pas prêt pour ce soir »
         out.extend(dict(x) for x in nuits or [] if x.get("quand", 0) >= limite)      # « Cette nuit » : résumé de la nuit, au résumé du matin (jamais une sonnerie)
         for p in pannes or []:
             if p["quand"] < limite:
@@ -301,13 +408,14 @@ def appliquer_decisions(elements, decisions, pid):
     return elements
 
 
-def calculer(profils, nouveau, cal, fiches, pannes, decisions, prefs, maintenant, deja_annonces=None, dates=None, demandes=None, nuits=None, ensemble=None):
+def calculer(profils, nouveau, cal, fiches, pannes, decisions, prefs, maintenant, deja_annonces=None, dates=None, demandes=None, nuits=None, ensemble=None,
+             pas_pret=None):
     """Fonction pure -> {pid: journal}, {pid: a_envoyer}."""
     journaux, envois = {}, {}
     for p in profils:
         pid, enfant = p["id"], bool(p.get("enfant"))
         pref = preferences(pid, (prefs or {}).get(pid, {}))
-        els = appliquer_decisions(elements_profil(pid, enfant, nouveau, cal, fiches, pannes, maintenant, dates, demandes, nuits, ensemble), decisions, pid)
+        els = appliquer_decisions(elements_profil(pid, enfant, nouveau, cal, fiches, pannes, maintenant, dates, demandes, nuits, ensemble, pas_pret), decisions, pid)
         for x in els:
             # envoi : « immediat » (sonnerait), « resume » (résumé du jour) ou « aucun » (type coupé) ; décision du 25/12 : une arrivée
             # demandée par le profil ou « Me prévenir » part tout de suite, les autres arrivées, les montées, dates et annonces au résumé.
@@ -317,6 +425,8 @@ def calculer(profils, nouveau, cal, fiches, pannes, decisions, prefs, maintenant
             x["envoi"] = "aucun" if not montre else "immediat" if x["sonnerait"] else "resume"
             if x["type"] in SILENCIEUX:          # dans le centre seulement : ni sonnerie ni résumé, quelles que soient les préférences
                 x["sonnerait"], x["envoi"] = False, "aucun"
+            if x["type"] == "pas_pret" and x.get("essai"):      # vague 3, lot 15 : 7 premiers jours au résumé seulement (jamais une sonnerie)
+                x["sonnerait"], x["envoi"] = False, "resume" if montre else "aucun"
         visibles = [x for x in els if pref["types"].get(x["type"], x["type"] not in TYPES) or x.get("grave")]
         journaux[pid] = {"profil": pid, "genere": int(maintenant), "non_lus": sum(1 for x in visibles if not x["lu"]), "elements": els,
                          "types_masques": sorted(t for t, v in pref["types"].items() if not v)}
@@ -418,8 +528,10 @@ def main(a):
     decisions = lire_decisions()
     prefs = {p["id"]: ic.lire_json(os.path.join(PREFERENCES, "%s.json" % p["id"]), {}) or {} for p in profils}
     deja = ic.lire_json(ETAT_VUS, {}) or {}
+    etat_pp, pas_pret = soirs_pas_pret(ic.lire_json(ETAT_PAS_PRET, {}) or {}, profils, ic.lire_json(os.path.join(data, "fonctions/reprises.json"), {}) or {},
+                                       ic.lire_json(os.path.join(data, "fonctions/ce-soir.json"), {}) or {}, ic.lire_json(os.path.join(data, "fonctions/pret.json"), {}) or {}, t)
     journaux, envois = calculer(profils, nouveau, cal, fiches, lire_pannes(t), decisions, prefs, t, deja, ic.lire_json(DATES, {}) or {}, lire_demandes(), lire_nuits(t),
-                                ic.lire_json(ENSEMBLE, {}) or {})
+                                ic.lire_json(ENSEMBLE, {}) or {}, pas_pret)
     for pid, j in journaux.items():
         par = {}
         for x in j["elements"]:
@@ -437,6 +549,7 @@ def main(a):
         if not os.path.isdir(d):
             os.makedirs(d, mode=0o755)
             ic._chown_media(d)
+    ic.ecrire_json(ETAT_PAS_PRET, etat_pp)            # vague 3, lot 15 : un seul « pas prêt » par soir et par profil
     ic.ecrire_json(ETAT_VUS, {pid: sorted(set((deja.get(pid) or [])[-2000:]) | {x["id"] for x in envois[pid]["elements"]}) for pid in journaux})
     for d in lire_decisions():                         # décisions de plus de 40 jours rangées (jamais effacées par la page)
         if (d.get("quand") or t) < t - GARDE_DECISIONS_J * 86400:

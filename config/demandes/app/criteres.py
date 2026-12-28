@@ -771,7 +771,10 @@ def comprendre(texte, lexique=None, maintenant=None):
                     continue
                 j = i - 1 if i and ms[i - 1] in ("le", "la", "les", "l", "du", "des", "de", "d") else i
                 annonce = j and ms[j - 1] in ("saga", "sagas", "trilogie", "collection", "serie", "integrale", "tous", "toute", "toutes")
-                if c["tri"] or annonce:
+                # correctif 28/12 : « un james bond », « un star wars » : un nom de saga de 2 mots au moins précédé de « un » / « une » désigne
+                # un film de la saga. Sans cela, « james » était pris pour l'acteur Fraser James quand aucun acteur « Bond » n'est connu.
+                un_de = n >= 2 and i and ms[i - 1] in ("un", "une") and j == i
+                if c["tri"] or annonce or un_de:
                     c["saga"] = (lex.get("sagas_affichage") or {}).get(seg) or seg.title()
                     compris.append({"champ": "saga", "libelle": "saga " + c["saga"]})
                     pris.append(seg)

@@ -71,8 +71,9 @@ def log(m):
         _journal_fichier(ligne)
 
 
-def compter(evenement, duree=None, charge=None, raison=None):
-    """Compteur du jour (compteurs.json) : evenement = ok | refus | delai | echec | chauffe. Dates en nombre (epoch de minuit)."""
+def compter(evenement, duree=None, charge=None, raison=None, maintenant=None):
+    """Compteur du jour (compteurs.json) : evenement = ok | refus | delai | echec | chauffe. Dates en nombre (epoch de minuit).
+    reprise-20261227 : maintenant (epoch) injectable pour les essais ; None = horloge réelle (comportement du service inchangé)."""
     with _MES:
         f = os.path.join(MESURES, "compteurs.json")
         try:
@@ -81,7 +82,9 @@ def compter(evenement, duree=None, charge=None, raison=None):
         except (OSError, ValueError):
             d = {}
         jours = d.get("jours") if isinstance(d.get("jours"), dict) else {}
-        t = time.localtime()
+        if maintenant is None:
+            maintenant = time.time()
+        t = time.localtime(maintenant)
         minuit = int(time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1)))
         j = jours.setdefault(str(minuit), {"appels": 0, "ok": 0, "refus": {}, "delais": 0, "echecs": 0, "froids": 0, "chauffes": 0,
                                            "durees": [], "charges": []})
@@ -105,7 +108,7 @@ def compter(evenement, duree=None, charge=None, raison=None):
                 j["echecs"] += 1
         garder = sorted(jours, key=int)[-JOURS_GARDES:]
         d = {"forme": "jours{epoch minuit: {appels, ok, refus{raison: n}, delais, echecs, froids, chauffes, durees[s], charges[s]}}",
-             "maj": int(time.time()), "modele": MODELE, "jours": {k: jours[k] for k in garder}}
+             "maj": int(maintenant), "modele": MODELE, "jours": {k: jours[k] for k in garder}}
         try:
             tmp = f + ".tmp"
             with open(tmp, "w", encoding="utf-8") as h:

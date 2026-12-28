@@ -1,0 +1,11 @@
+# Correctifs B 26/12/2026
+[Unit]
+Description=Copie hors station chiffrée des sauvegardes : 04:55 (après la sauvegarde de 04:30 et l'essai de relecture de 04:50)
+
+[Timer]
+OnCalendar=*-*-* 04:55:00
+RandomizedDelaySec=2min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

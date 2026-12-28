@@ -71,7 +71,7 @@ lire_reglage() { python3 -I -c "import re,sys; m=re.search(r'<setting id=\"%s\"(
 verifier() {
   local e=0 v
   v=$(rpc Addons.GetAddonDetails '{"addonid":"service.reperes.saut","properties":["version","enabled"]}' | grep -o '"version": "[0-9.]*"' || true)
-  [[ $v == *1.3.0* ]] && dit "OK service.reperes.saut 1.3.0" || { dit "ÉCART service.reperes.saut : $v"; e=1; }
+  [[ $v == *1.[34].0* ]] && dit "OK service.reperes.saut $v" || { dit "ÉCART service.reperes.saut : $v"; e=1; }
   rssh "cat $UN_H" </dev/null > "$TMP/unh.xml"; rssh "cat $UN_E 2>/dev/null || true" </dev/null > "$TMP/une.xml"
   for k in includeWatched enablePlaylist autoPlayCreditsTime; do dit "Up Next home : $k = $(lire_reglage "$TMP/unh.xml" $k)"; done
   for k in includeWatched enablePlaylist; do dit "Up Next enfants : $k = $(lire_reglage "$TMP/une.xml" $k)"; done
@@ -100,6 +100,8 @@ sauvegarder() {
 }
 
 redemarrer_addon() {  # $1 addonid : désactivé puis réactivé (service relancé, réglages relus)
+  # audits-20261227 : lecture revérifiée juste avant (la garde n'a regardé qu'au début ; une lecture a pu démarrer entre-temps)
+  lecture_vide || { dit "lecture démarrée : add-on $1 non relancé (à refaire hors lecture)"; return 0; }
   rpc Addons.SetAddonEnabled "{\"addonid\":\"$1\",\"enabled\":false}" >/dev/null; sleep 2
   rpc Addons.SetAddonEnabled "{\"addonid\":\"$1\",\"enabled\":true}" >/dev/null; sleep 3
 }
@@ -130,10 +132,14 @@ appliquer() {   # $1 = 1 écrire, 0 simuler
   [[ -s $TMP/une.xml ]] && { regler "$TMP/une.xml" includeWatched true; regler "$TMP/une.xml" enablePlaylist true; }
   diff "$TMP/unh.avant" "$TMP/unh.xml" | sed 's/^/  home : /' || true; diff "$TMP/une.avant" "$TMP/une.xml" | sed 's/^/  enfants : /' || true
   if [[ $w == 1 ]]; then
-    rpc Addons.SetAddonEnabled '{"addonid":"service.upnext","enabled":false}' >/dev/null; sleep 2
-    rssh "cat > $UN_H.claude-new && mv -f $UN_H.claude-new $UN_H" < "$TMP/unh.xml"
-    [[ -s $TMP/une.xml ]] && rssh "cat > $UN_E.claude-new && mv -f $UN_E.claude-new $UN_E" < "$TMP/une.xml"
-    rpc Addons.SetAddonEnabled '{"addonid":"service.upnext","enabled":true}' >/dev/null; sleep 3
+    if ! lecture_vide; then   # audits-20261227 : bascule d'Up Next seulement hors lecture (revérifiée ici)
+      dit "lecture démarrée : Up Next non relancé, réglages NON écrits (à refaire hors lecture)"
+    else
+      rpc Addons.SetAddonEnabled '{"addonid":"service.upnext","enabled":false}' >/dev/null; sleep 2
+      rssh "cat > $UN_H.claude-new && mv -f $UN_H.claude-new $UN_H" < "$TMP/unh.xml"
+      [[ -s $TMP/une.xml ]] && rssh "cat > $UN_E.claude-new && mv -f $UN_E.claude-new $UN_E" < "$TMP/une.xml"
+      rpc Addons.SetAddonEnabled '{"addonid":"service.upnext","enabled":true}' >/dev/null; sleep 3
+    fi
   fi
   echo "== 4. keymap"
   if [[ $w == 1 ]]; then rssh "mkdir -p $(dirname $KM) && cat > $KM.claude-new && mv -f $KM.claude-new $KM && kodi-send --action='Action(reloadkeymaps)' >/dev/null" < "$KIT/episode-suivant/zz-episode-suivant.xml"; dit "posée, keymaps rechargées"
@@ -154,9 +160,13 @@ retour() {
   tar -C "$R/${ADD#/}" -cf - service.reperes.saut | rssh "rm -rf $ADD/service.reperes.saut && tar -C $ADD -xf -"
   rssh 'kodi-send --action="UpdateLocalAddons" >/dev/null' </dev/null; sleep 4; redemarrer_addon service.reperes.saut
   echo "== réglages d'Up Next remis"
-  rpc Addons.SetAddonEnabled '{"addonid":"service.upnext","enabled":false}' >/dev/null; sleep 2
-  rssh "cat > $UN_H" < "$R/${UN_H#/}"; [[ -s $R/${UN_E#/} ]] && rssh "cat > $UN_E" < "$R/${UN_E#/}"
-  rpc Addons.SetAddonEnabled '{"addonid":"service.upnext","enabled":true}' >/dev/null
+  if ! lecture_vide; then   # audits-20261227 : bascule d'Up Next seulement hors lecture (revérifiée ici)
+    dit "lecture démarrée : Up Next non relancé, réglages NON remis (relancer --retour $ARG hors lecture)"
+  else
+    rpc Addons.SetAddonEnabled '{"addonid":"service.upnext","enabled":false}' >/dev/null; sleep 2
+    rssh "cat > $UN_H" < "$R/${UN_H#/}"; [[ -s $R/${UN_E#/} ]] && rssh "cat > $UN_E" < "$R/${UN_E#/}"
+    rpc Addons.SetAddonEnabled '{"addonid":"service.upnext","enabled":true}' >/dev/null
+  fi
   echo "== TMDb Helper remis"; rssh "cat > $TK && rm -f $(dirname $TK)/__pycache__/kodi.*" < "$R/${TK#/}"; redemarrer_addon plugin.video.themoviedb.helper
   echo "== keymap"; if [[ -s $R/${KM#/} ]]; then rssh "cat > $KM" < "$R/${KM#/}"; else rssh "rm -f $KM" </dev/null; fi
   rssh "kodi-send --action='Action(reloadkeymaps)' >/dev/null" </dev/null

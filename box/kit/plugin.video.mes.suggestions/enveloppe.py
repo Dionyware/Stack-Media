@@ -96,6 +96,14 @@ def _dispo(li, typ, tid):
         li.setProperty(k, v)
 
 
+def art_propre(art):
+    """Images rendues par JSON-RPC, prêtes pour setArt : sans les vides ni les icônes par défaut EMBALLÉES (« image://DefaultFolder.png/ »).
+    box-erreurs-20261226 : Kodi (TextureCache, IsCachedImage) prend ce nom sans chemin pour une image déjà en cache et l'ouvre comme un
+    fichier : « DoWork - Direct texture file loading failed for DefaultFolder.png » à chaque rechargement de la rangée. L'icône nue
+    (« DefaultFolder.png ») que Kodi pose lui-même quand il n'y en a pas est, elle, trouvée dans les textures du skin."""
+    return {k: v for k, v in (art or {}).items() if v and not v.startswith("image://Default")}
+
+
 def _element(x):
     li = xbmcgui.ListItem(x.get("label") or x.get("title") or "", offscreen=True)
     tag = li.getVideoInfoTag()
@@ -126,9 +134,9 @@ def _element(x):
         tag.setDuration(int(x["runtime"]))
     if x.get("tmdb_id"):
         tag.setUniqueIDs({"tmdb": x["tmdb_id"]}, "tmdb")
-    art = {k: v for k, v in (x.get("art") or {}).items() if v}
+    art = art_propre(x.get("art"))
     art.setdefault("icon", art.get("poster") or art.get("thumb") or ("DefaultTVShows.png" if typ == "tv" else "DefaultMovies.png"))
-    li.setArt(art)                     # finitions 19/12 : icône explicite (sinon DefaultFolder.png, absent d'AF3 : erreur en boucle)
+    li.setArt(art)
     _dispo(li, typ, x.get("tmdb_id"))
     dossier = x.get("filetype") == "directory"
     if not dossier:

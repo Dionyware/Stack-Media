@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """series-nouveautes-20261225 (C2, C3) et maquettes du 25/12 : liste complète des versions, phrases d'attente, filtres, dates des demandes. Hors ligne."""
 import importlib.util, os, sys, tempfile
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 os.environ.setdefault('QUALITE_DONNEES', tempfile.mkdtemp())
 os.environ['VR_DONNEES'] = tempfile.mkdtemp()
-sys.path.insert(0, '/srv/media-stack/scripts/qualite')
+sys.path.insert(0, PILE + '/scripts/qualite')
 def charger(n, p):
     s = importlib.util.spec_from_file_location(n, p); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); return m
-VR = charger('vr', '/srv/media-stack/scripts/qualite/versions-reelles.py')
-MF = charger('mf', '/srv/media-stack/scripts/qualite/mediatheque-filtres.py')
+VR = charger('vr', PILE + '/scripts/qualite/versions-reelles.py')
+MF = charger('mf', PILE + '/scripts/qualite/mediatheque-filtres.py')
 ok = ko = 0
 def v(m, c, i=''):
     global ok, ko

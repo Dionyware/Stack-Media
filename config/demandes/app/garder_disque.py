@@ -11,6 +11,10 @@ Routes :
   GET  /api/garder-local/etat   (jeton)  ?type=movie&tmdb=N | ?type=tv&tvdb=N|tmdb=N[&saison=s[&episode=e]]  (sans paramètre : état brut nettoyé)
   POST /w/garder-local          (page web : identifiants web si hors LAN, Origin sur liste blanche, X-Requested-With)
   GET  /w/garder-local/etat     (page web, mêmes paramètres ; ajoute les champs d'affichage de la carte)
+  GET  /w/garder-local/avancement  (page web) : copies en cours, pour « Gardés » (progression-disque-20261226)
+Avancement (progression-disque-20261226, affichage seulement) : pourcentage, octets copiés et temps restant d'une copie en cours, lus dans
+etat.json (le moteur y écrit octets/total toutes les ~10 s) ou, s'il existe et qu'il est frais, dans avancement.json (proposé à la station : au plus
+toutes les 5 s, copie ET vérification). Débit MESURÉ entre deux relevés du moteur (jamais supposé) : sans deux relevés, pas de temps restant.
 Profil Enfants : refusé côté serveur (profil imposé par cookie ou déclaré dans le corps), sans jamais lire Radarr/Sonarr."""
 import json, os, re, secrets, sys, threading, time, urllib.parse
 
@@ -35,6 +39,13 @@ LIBELLES = {"aucun": "", "demande": "Demandé", "en_file": "En file", "en_cours"
             "refuse": "Refusé"}
 _LOCK = threading.Lock()
 _CACHE = {}
+AVANCE = REP + "/avancement.json"   # progression-disque-20261226 : petit fichier du moteur (patch station proposé) ; absent -> etat.json seul
+MAX_AVANCE = 4096
+AVANCE_FRAIS = 30          # avancement.json plus vieux : ignoré
+MESURE_MIN = 8             # écart minimal (s) entre deux relevés du moteur pour mesurer un débit
+MESURE_FENETRE = 90        # débit mesuré sur les relevés des 90 dernières secondes
+SILENCE = 120              # plus de relevé depuis 2 min : pas de temps restant (on le dit)
+_ECH = {}                  # cle -> [(horodatage du moteur, octets), ...] : relevés vus par ce processus
 
 
 def init(ctx):
@@ -70,6 +81,97 @@ def lire_etat():
     with _LOCK:
         _CACHE["etat"] = (time.time(), d, err)
     return d, err
+
+
+# ---------------------------------------------------------------- avancement d'une copie (progression-disque-20261226)
+def lire_avancement():
+    """avancement.json (proposé à la station) -> dict ou None. Cache d'1 s. Absent, gros, abîmé : None (on retombe sur etat.json)."""
+    c = _CACHE.get("av")
+    if c and time.time() - c[0] < 1:
+        return c[1]
+    d = None
+    try:
+        if os.path.getsize(AVANCE) <= MAX_AVANCE:
+            with open(AVANCE, encoding="utf-8") as f:
+                d = json.load(f)
+            if not isinstance(d, dict) or not isinstance(d.get("cle"), str):
+                d = None
+    except (OSError, ValueError):
+        d = None
+    with _LOCK:
+        _CACHE["av"] = (time.time(), d)
+    return d
+
+
+def nombre(v):
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and v >= 0 else None
+
+
+def noter(cle, t, octets):
+    """Relevé du moteur (horodatage du MOTEUR, pas de la lecture) -> fenêtre glissante. Retour en arrière (copie refaite) : on repart de zéro."""
+    with _LOCK:
+        L = _ECH.setdefault(cle, [])
+        if L and (octets < L[-1][1] or t < L[-1][0]):
+            L.clear()
+        if not L or t > L[-1][0]:
+            L.append((t, octets))
+        while len(L) > 2 and L[-1][0] - L[1][0] >= MESURE_FENETRE:
+            L.pop(0)
+        if len(_ECH) > 64:                                  # copies finies depuis longtemps : oubliées
+            for k in sorted(_ECH, key=lambda k: _ECH[k][-1][0] if _ECH[k] else 0)[:len(_ECH) - 64]:
+                _ECH.pop(k, None)
+
+
+def debit_mesure(cle):
+    with _LOCK:                                         # revue 27/12 : copie sous verrou (noter() modifie la liste)
+        L = list(_ECH.get(cle) or [])
+    if len(L) < 2 or L[-1][0] - L[0][0] < MESURE_MIN:
+        return None
+    d = (L[-1][1] - L[0][1]) / (L[-1][0] - L[0][0])
+    return d if d > 0 else None
+
+
+def reste_txt(s):
+    """Secondes -> « encore environ 12 min » (mots de tous les jours). None -> ''."""
+    if s is None:
+        return ""
+    if s < 60:
+        return "encore moins d'une minute"
+    m = int(s / 60 + 0.5)                               # arrondi au plus proche (2 min 30 -> 3 min)
+    return "encore environ %d min" % m if m < 120 else "encore environ %d h %02d" % (m // 60, m % 60)
+
+
+def avance_de(t, av, maintenant):
+    """Ticket en copie (etat.json « en_cours ») -> avancement mesuré :
+    {phase: copie|pause|verification, pct, octets, total, reste_s, silence_min}. pct None si rien de mesurable (vérification sans relevé)."""
+    cle = t.get("cle")
+    total, octets, maj = nombre(t.get("total")), nombre(t.get("octets")), nombre(t.get("maj"))
+    msg = str(t.get("message") or "")
+    phase = "pause" if msg.startswith("En pause") else "verification" if msg.startswith("Vérification") else "copie"
+    debit = None
+    if av and av.get("cle") == cle and nombre(av.get("t")) and maintenant - av["t"] < AVANCE_FRAIS and av.get("phase") in ("copie", "pause", "verification") \
+            and nombre(av.get("octets")) is not None and nombre(av.get("total")):
+        phase, octets, total, maj = av["phase"], float(av["octets"]), float(av["total"]), float(av["t"])
+        debit = nombre(av.get("debit_o_s")) or None
+    a = {"phase": phase, "pct": None, "octets": None, "total": int(total) if total else None, "reste_s": None, "silence_min": 0}
+    if not total or octets is None or maj is None:
+        return a
+    octets = min(octets, total)
+    if phase == "copie":
+        noter(cle + ":c", maj, octets)
+        debit = debit or debit_mesure(cle + ":c")
+    elif phase == "verification" and debit is None and av and av.get("cle") == cle:
+        noter(cle + ":v", maj, octets)
+        debit = debit_mesure(cle + ":v")
+    if phase == "verification" and not (av and av.get("cle") == cle and av.get("phase") == "verification"):
+        return a                                             # le moteur ne publie pas l'avancement de la relecture : rien d'inventé
+    a.update(pct=round(100.0 * octets / total, 1), octets=int(octets))
+    silence = maintenant - maj
+    if silence >= SILENCE and phase != "pause":
+        a["silence_min"] = int(silence // 60)
+    elif debit and phase != "pause":
+        a["reste_s"] = int((total - octets) / debit)
+    return a
 
 
 def entier(v, mini=0, maxi=10 ** 9):
@@ -233,6 +335,10 @@ def agreger(genre, t, items, tmdb, tvdb, saison, episode):
         r["par_episode"] = {"%d:%d" % (x["ids"]["saison"], x["ids"]["episode"]): {"etat": x.get("etat"), "pct": x.get("pct")}
                             for x in mine if isinstance(x.get("ids"), dict) and x["ids"].get("saison") is not None and x["ids"].get("episode") is not None
                             and x.get("etat") in ACTIFS + ("sur_le_disque", "echec_definitif")}
+    try:
+        avancement(r, etat, mine, reg, items)           # progression-disque-20261226 : pourcentage et temps restant mesurés (affichage)
+    except Exception:                                   # 28/12 : l'affichage de l'avancement ne fait jamais échouer « Garder »
+        pass
     if not vis:
         n, age = en_attente_station(genre, ref, saison, episode)
         if n:
@@ -248,6 +354,104 @@ def agreger(genre, t, items, tmdb, tvdb, saison, episode):
     r["registre_illisible"] = bool(etat.get("registre_illisible"))
     r["maj"] = etat.get("maj")
     return r
+
+
+EN_COPIE = ("en_cours", "nouvelle_version_en_cours")
+A_VENIR = ("demande", "en_file", "echec_a_reessayer")
+ORDRE_PHASE = ("copie", "pause", "verification", "rangement")
+
+
+def avances(etat, mine, reg):
+    """{cle: avancement} des entrées en copie (ticket « en_cours » du moteur ; « bascule » du registre = rangement, presque fini)."""
+    maintenant, av = time.time(), lire_avancement()
+    tk = {t.get("cle"): t for t in etat.get("en_cours") or [] if isinstance(t, dict) and t.get("action", "garder") == "garder"}
+    out = {}
+    for x in mine:
+        c = x.get("cle")
+        if x.get("etat") not in EN_COPIE or not c:
+            continue
+        if (reg.get(c) or {}).get("etat") == "bascule":
+            out[c] = {"phase": "rangement", "pct": 100.0, "octets": None, "total": None, "reste_s": None, "silence_min": 0}
+        elif c in tk:
+            out[c] = avance_de(tk[c], av, maintenant)
+    return out
+
+
+def resume_avance(mine, avs, tailles):
+    """Avancement d'une portée (film, saison, épisode) : pourcentage des octets copiés sur le total à copier (copies en cours + à venir dont la
+    taille est connue), temps restant au débit MESURÉ de la copie en cours. Une taille inconnue : pourcentage de la copie en cours seulement."""
+    if not avs:
+        return None
+    tete = sorted(avs.values(), key=lambda a: ORDRE_PHASE.index(a["phase"]))[0]
+    actifs = [x for x in mine if x.get("etat") in EN_COPIE + A_VENIR]
+    fait = tot = 0
+    complet = True
+    for x in actifs:
+        a = avs.get(x.get("cle"))
+        if a and a.get("total"):
+            tot += a["total"]
+            fait += a["total"] if a["phase"] in ("verification", "rangement") else (a.get("octets") or 0)
+        elif a and a["phase"] == "rangement":
+            continue
+        elif tailles.get(x.get("cle")):
+            tot += tailles[x["cle"]]
+        else:
+            complet = False
+    n_copie, n_attente = len(avs), len([x for x in actifs if x.get("cle") not in avs])
+    if complet and tot and (n_attente or n_copie > 1):
+        pct = round(100.0 * fait / tot, 1)
+        copie = [a for a in avs.values() if a["phase"] == "copie" and a.get("reste_s") is not None and a.get("total") and a.get("octets") is not None]
+        debit = (copie[0]["total"] - copie[0]["octets"]) / copie[0]["reste_s"] if copie and copie[0]["reste_s"] > 0 else None
+        reste = int((tot - fait) / debit) if debit else None
+    else:
+        pct, reste = tete.get("pct"), tete.get("reste_s")
+    if tete["phase"] != "copie" and tot > fait and n_attente:
+        reste = None                                     # rien ne se copie en ce moment (pause, vérification) : pas de chiffre
+    return {"phase": tete["phase"], "pct": pct, "reste_s": reste, "reste_txt": reste_txt(reste) if tete["phase"] in ("copie", "verification") else "",
+            "silence_min": tete.get("silence_min") or 0, "en_copie": n_copie, "en_attente": n_attente}
+
+
+def avancement(r, etat, mine, reg, items):
+    avs = avances(etat, mine, reg)
+    r["avance"] = resume_avance(mine, avs, {i.get("cle"): i["taille"] for i in items if i.get("taille") and i.get("cle")})   # 28/12 : un élément sans « cle » (trident) ne casse plus la pose
+    if "par_episode" in r:
+        for x in mine:
+            a, ids = avs.get(x.get("cle")), x.get("ids") or {}
+            k = "%s:%s" % (ids.get("saison"), ids.get("episode"))
+            if a and k in r["par_episode"]:
+                r["par_episode"][k].update(phase=a["phase"], pct=a["pct"] if a["pct"] is not None else r["par_episode"][k].get("pct"),
+                                           reste_txt=reste_txt(a["reste_s"]) if a["phase"] == "copie" else "")
+
+
+RX_EP = re.compile(r"\s+S\d{1,3}E\d{1,4}$")
+
+
+def copies_en_cours():
+    """Page « Gardés » : une ligne par film et par saison dont une copie est en cours ou attendue. Lecture seule de etat.json."""
+    etat, err = lire_etat()
+    reg = {r.get("cle"): r for r in etat.get("registre") or [] if isinstance(r, dict)}
+    tous = [x for x in titres_de(etat) if x.get("etat") in EN_COPIE + A_VENIR and str(x.get("cle", "")).startswith(("film:", "episode:"))]
+    groupes = {}
+    for x in tous:
+        ids = x.get("ids") or {}
+        tm = entier(ids.get("tmdb_id"), 1)
+        if not tm:
+            continue
+        if x["cle"].startswith("film:"):
+            k = ("movie", tm, None)
+        else:
+            k = ("tv", tm, entier(ids.get("saison"), 0, 500))
+        groupes.setdefault(k, []).append(x)
+    lignes = []
+    for (genre, tm, saison), xs in groupes.items():
+        avs = avances(etat, xs, reg)
+        tailles = {x["cle"]: (reg.get(x["cle"]) or {}).get("taille") for x in xs if isinstance((reg.get(x["cle"]) or {}).get("taille"), (int, float))}
+        a = resume_avance(xs, avs, tailles) or {"phase": "attente", "pct": None, "reste_s": None, "reste_txt": "", "silence_min": 0,
+                                                "en_copie": 0, "en_attente": len(xs)}
+        titre = RX_EP.sub("", str(xs[0].get("titre") or "")) or "?"
+        lignes.append({"type": genre, "tmdb": tm, "titre": titre, "saison": saison, "episodes": len(xs) if genre == "tv" else None, "avance": a})
+    lignes.sort(key=lambda l: (ORDRE_PHASE.index(l["avance"]["phase"]) if l["avance"]["phase"] in ORDRE_PHASE else 9, l["titre"]))
+    return {"ok": True, "copies": lignes[:20], "station": "absent" if err == "absent" else ("illisible" if err else "ok")}
 
 
 def place(etat):
@@ -441,7 +645,7 @@ def _q(h):
 def route(h, meth, chemin):
     """-> True si la requête a été traitée."""
     api = chemin in ("/api/garder-local", "/api/garder-local/etat")
-    web = chemin in ("/w/garder-local", "/w/garder-local/etat")
+    web = chemin in ("/w/garder-local", "/w/garder-local/etat", "/w/garder-local/avancement")
     if not (api or web):
         return False
     if api and not h.autorise_api():
@@ -450,6 +654,19 @@ def route(h, meth, chemin):
     if web and not h.exiger_web():
         return True
     enfants = web and h.profil_impose() == "enfants"
+    if chemin.endswith("/avancement"):                  # progression-disque-20261226 : « Gardés », copies en cours (lecture seule)
+        if meth != "GET":
+            h.envoyer(405, {"erreur": "méthode"})
+            return True
+        if enfants or _q(h).get("profil") == "enfants":
+            h.envoyer(200, {"ok": False, "copies": [], "message": MSG_ENFANTS})
+            return True
+        try:
+            h.envoyer(200, copies_en_cours())
+        except Exception as e:
+            log("%s : %s" % (chemin, type(e).__name__))
+            h.envoyer(502, {"erreur": "service indisponible pour l'instant"})
+        return True
     if chemin.endswith("/etat"):
         if meth != "GET":
             h.envoyer(405, {"erreur": "méthode"})

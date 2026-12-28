@@ -7,8 +7,9 @@ Aucune requête vers un indexeur, la box ou la TV. Fichier absent ou illisible :
 Routes :
   GET /w/sorties            -> {ok, titres{cle: …}, evenements{id: …}, vues{pour_toi, tout}, legende, genere} pour le profil de la page
                                (Enfants : vues tout_enfants et pour_toi_enfants, titres `enfants: true` seulement ; « raisons » du seul profil) ;
-  GET /w/sorties/agenda.ics -> agenda du profil (text/calendar), à ajouter au calendrier du téléphone."""
-import json, os, re, sys, threading, time
+  GET /w/sorties/agenda.ics -> agenda du profil (text/calendar), à ajouter au calendrier du téléphone ;
+  ?qui=<profil> (D1, 28/12) quand la requête n'a pas d'en-tête X-Profil (abonnement webcal, lien « Télécharger »)."""
+import json, os, re, sys, threading, time, urllib.parse
 
 DOSSIER = os.environ.get("FONCTIONS_DOSSIER", "/data/fonctions")
 
@@ -220,6 +221,13 @@ def route(h, meth, chemin):
         return True
     f_ = sys.modules.get("foyer")
     profil = (f_.qui() if f_ else None) or "parent"
+    if chemin.endswith(".ics") and f_ and not f_.qui():
+        # contre-examen-20261228 : l'agenda du téléphone (webcal) et le lien « Télécharger » partent SANS l'en-tête X-Profil :
+        # sans ce paramètre, un autre adulte du foyer recevait l'agenda (ou les suivis) de Parent. ?qui= n'est lu qu'en l'absence
+        # d'en-tête, et seulement pour un profil connu ; un profil enfant reste refusé plus bas (404).
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(getattr(h, "path", "") or "").query).get("qui", [""])[0]
+        if q and q != profil and f_.connu(q):
+            profil = q
     try:
         enfant = h.profil_impose() == "enfants" or profil == "enfants" or bool(f_ and f_.enfant(profil))
     except Exception:

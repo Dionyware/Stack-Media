@@ -1,0 +1,68 @@
+{
+ "_aide": "Skins suivis par scripts/skin-suivi.py. actif=false : déclaré, jamais interrogé. type depot-kodi : index = addons.xml du dépôt, zip = modèle d'URL ({version}, {ref} ; ref = branche, remplacée par le commit pour une candidate reconstruisible). type github : dernière version publiée du dépôt, asset = motif du zip. reference = version de départ (celle de la box), comparée à la première étude. versions_box = versions installées, complétées et corrigées par versions-attendues.txt.",
+ "skins": [
+  {
+   "id": "skin.arctic.fuse.3",
+   "nom": "Arctic Fuse 3",
+   "actif": true,
+   "source": {
+    "type": "depot-kodi",
+    "index": "https://raw.githubusercontent.com/jurialmunkey/repository.jurialmunkey/master/omega/zips/addons.xml",
+    "zip": "https://raw.githubusercontent.com/jurialmunkey/repository.jurialmunkey/{ref}/omega/zips/skin.arctic.fuse.3/skin.arctic.fuse.3-{version}.zip",
+    "ref": "master",
+    "commit": {"depot": "jurialmunkey/repository.jurialmunkey", "chemin": "omega/zips/skin.arctic.fuse.3/skin.arctic.fuse.3-{version}.zip"},
+    "notes": "jurialmunkey/skin.arctic.fuse.3"
+   },
+   "dependances": {
+    "index": "https://raw.githubusercontent.com/jurialmunkey/repository.jurialmunkey/master/repo/zips/addons.xml",
+    "zip": "https://raw.githubusercontent.com/jurialmunkey/repository.jurialmunkey/{ref}/repo/zips/{id}/{id}-{version}.zip",
+    "ref": "master",
+    "commit": {"depot": "jurialmunkey/repository.jurialmunkey", "chemin": "repo/zips/{id}/{id}-{version}.zip"}
+   },
+   "reference": {
+    "version": "3.8.8",
+    "url": "https://raw.githubusercontent.com/jurialmunkey/repository.jurialmunkey/8d9dd603f278a417d6b3c29d15350339c9f8376b/omega/zips/skin.arctic.fuse.3/skin.arctic.fuse.3-3.8.8.zip",
+    "sha256": "fd4740d2243468c770fa337ec11cb9792c25949be828a65dcbb15a1c8339d4a3"
+   },
+   "dossier_xml": "1080i",
+   "langues": ["en_gb", "fr_fr"],
+   "chaines": ["installation/box/manifeste/chaine-skin.txt", "installation/box/manifeste/chaine-skin-complement.txt"],
+   "lint": "scripts/af3-lint.py",
+   "marqueurs": "plan/am6b/kit/skin-suivi/marqueurs-skin.arctic.fuse.3.json",
+   "versions_box": {
+    "script.skinvariables": "2.3.25",
+    "script.texturemaker": "0.2.10",
+    "script.module.jurialmunkey": "0.2.39",
+    "script.module.infotagger": "0.1.0",
+    "plugin.video.themoviedb.helper": "6.22.8",
+    "resource.images.arctic.splash": "1.2.0",
+    "resource.font.inter.unicode": "0.0.2",
+    "resource.images.weathericons.white": "0.0.1",
+    "resource.images.studios.coloured": "0.0.1"
+   },
+   "correctifs_dependances": {
+    "plugin.video.themoviedb.helper": [
+     {"nom": "TMDBH-FR", "script": "plan/am6b/kit/tmdbh-fr/patch-tmdbh.py", "arguments": ["appliquer"]},
+     {"nom": "bandes-annonces et autres vidéos", "script": "plan/am6b/kit/plugin.video.bandes.annonces/reecritures.py", "arguments": ["appliquer"]}
+    ]
+   }
+  },
+  {
+   "id": "skin.lumiere",
+   "nom": "Lumière",
+   "actif": false,
+   "source": {
+    "type": "github",
+    "depot": "Skolven/Lumiere",
+    "tag": "^v(\\d+(?:\\.\\d+)+)$",
+    "asset": "^skin\\.lumiere-[0-9.]+\\.zip$"
+   },
+   "reference": null,
+   "dossier_xml": "xml",
+   "langues": ["en_gb", "fr_fr"],
+   "chaines": [],
+   "versions_box": {},
+   "correctifs_dependances": {}
+  }
+ ]
+}

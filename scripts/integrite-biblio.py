@@ -14,9 +14,17 @@ sont JAMAIS lus) :
   5. doublons de versions : plusieurs vidéos pour le même film ou le même épisode dans un dossier, fiche Kodi en double.
   6. (22/12/2026, accord de jmorin) vidéos RÉELLES de Films/ et Séries/ du Trident que ni Radarr ni Sonarr ne gèrent (Films/Tri,
      Documentaires, Animation…, ISO et liens exclus ; clé h:<chemin>) : lisibilité seulement (points 1), sans règle de durée ni de langue ;
+     (26/12, lot K) idem pour le pool WD : movies/ et tv/ hors Radarr/Sonarr (dont « <film> - Version IMAX|VF|longue »), trident-series/,
+     arrivee-disques/, documentaires-arte/, seance/ (clé h:pool/<chemin>) ;
      un fichier que ffprobe ouvre mais sans durée ou sans piste vidéo est classé « Fichier illisible » (tous types).
-AUCUNE correction automatique : rien n'est supprimé, remplacé ni renommé. Le rapport propose (⬆ Meilleure qualité = audit qualité et ses
-plafonds ; Bazarr ; tri manuel des doublons).
+  7. (27/12, audits-20261227) vidéo peut-être trop lourde pour la box : AV1 ou H.264 10 bits / 4:2:2 / 4:4:4 (pas de décodeur matériel
+     d'après config/home-cinema/chaine-decodage.json, image.decodage_box) AU-DELÀ du 1080p, où le décodage logiciel de Kodi risque de ne
+     pas suivre ; en 1080p ou moins, rien n'est signalé. Tous types ; information seulement (« à vérifier » sur la télé), sans recherche ni
+     remplacement proposé. Effet indirect connu (contre-vérification du 27/12) : comme les autres signalements en information, il compte
+     parmi les défauts d'un titre « bientôt regardé » pour scripts/intelligence/anticiper.py (priorite.json) ; ce module n'est pas dans
+     ce lot et n'a pas été modifié.
+AUCUNE correction automatique : rien n'est supprimé, remplacé ni renommé. Le rapport propose (« Choisir la version » depuis la fiche ;
+Bazarr ; tri manuel des doublons). Libellés sans émoji ni jargon (lot A 26/12, constat 11).
 
 Garde-fous de charge : nice 19 + ionice idle (unité), CPU seulement (ffprobe/ffmpeg dans le conteneur media-dovi:1 sans réseau,
 --cpus 1, aucun périphérique /dev/dri transmis, aucun -hwaccel : jamais le GPU) ; débit de lecture plafonné (INTEGRITE_DEBIT_MO, 12 Mo/s) ;
@@ -54,7 +62,17 @@ GO_MAX = float(os.environ.get("INTEGRITE_GO_MAX", "25"))      # revue-pm M-16 : 
 RECONTROLE_J = 60
 ECHANTILLON = 2 * 1024 * 1024
 RACINES = [("/data/library/movies/", "/srv/media/library/movies/"), ("/data/library/tv/", "/srv/media/library/tv/"),
-           ("/data/trident/films/", "/srv/media/trident/Films/"), ("/data/trident/series/", "/srv/media/trident/Séries/")]
+           ("/data/trident/films/", "/srv/media/trident/Films/"), ("/data/trident/series/", "/srv/media/trident/Séries/"),
+           # bibliotheque-reconciliation-20261226 (audit 26/12, P2 « le contrôle et la recherche d'orphelins sautent le pool WD ») : racines
+           # du pool que ni Radarr ni Sonarr ne déclarent (séries du Trident déplacées derrière des liens, arrivées de disques, ARTE, séance)
+           ("/data/library/trident-series/", "/srv/media/library/trident-series/"), ("/data/library/arrivee-disques/", "/srv/media/library/arrivee-disques/"),
+           ("/data/library/documentaires-arte/", "/srv/media/library/documentaires-arte/"), ("/data/library/seance/", "/srv/media/library/seance/")]
+# bibliotheque-reconciliation-20261226 : racines parcourues pour les vidéos RÉELLES que ni Radarr ni Sonarr ne gèrent (lisibilité seulement) :
+# (racine conteneur, racine hôte, préfixe de clé). Trident : clés « h:Films/… », « h:Séries/… » inchangées ; pool : « h:pool/… » (nouvelles).
+# Avant : RACINES[2:] seulement (Trident) ; les dossiers « <film> - Version IMAX|VF|longue » (garder-les-deux.py), les vidéos locales non
+# gérées de movies/ et tv/, trident-series/, arrivee-disques/, documentaires-arte/ et seance/ n'étaient jamais contrôlés.
+HORS = [("/data/trident/films/", "/srv/media/trident/Films/", "h:Films/"), ("/data/trident/series/", "/srv/media/trident/Séries/", "h:Séries/")] + \
+       [(c, h, "h:pool/" + h[len("/srv/media/library/"):]) for c, h in RACINES if h.startswith("/srv/media/library/")]
 # sante-fichiers-20261224 : « .. » seulement comme composant de chemin (remontée de dossier) ; avant, tout « ... » d'un titre
 # (« Naruto S04E14 - Ino, Shika, Chô... ») mettait le fichier hors périmètre pour toujours (les 3 fichiers jamais contrôlés).
 INTERDITS = re.compile(r"dossier priv|/photos/|\$recycle|system volume|lost\+found|/\.corbeille|(^|/)\.\.(/|$)", re.I)
@@ -71,10 +89,20 @@ EN = {"eng", "en", "english"}
 # sante-fichiers-20261224 : genres TMDb des contenus familiaux (profil Enfants : VF voulue, la VO n'y est qu'un plus)
 FAMILLE = {"family", "children", "kids"}
 EXCEPTIONS = PILE + "/config/integrite/exceptions.json"   # faux positifs vérifiés à la main : {cle: {cat: raison}}
+# sante-fichiers-20261226 (03) : « Vu, laisser comme ça » choisi depuis la page : {"laisses": {"<cle>|<cat>": {"fichier", "quand", …}}}
+LAISSES = PILE + "/config/demandes/data/integrite/laisses.json"
+# vague-20261227 (home-cinema-st) : tentatives de recalage Bazarr (scripts/bazarr-synchro-lot.py), lues pour dire « déjà tenté »
+SYNCHRO_LOT = PILE + "/config/integrite/synchro-lot.json"
 SEUIL_FIN_ST = 30          # s : dernier sous-titre au-delà de la fin de la vidéo
-CAT = {"lien-casse": ("Lien AllDebrid cassé", 1), "illisible": ("Fichier illisible", 1), "tronque": ("Fichier tronqué", 1),
-       "duree": ("Durée incohérente avec TMDb", 2), "audio": ("Piste audio manquante", 2), "sous-titres": ("Sous-titres FR manquants", 3),
-       "desynchro": ("Sous-titres peut-être désynchronisés", 3), "doublon": ("Doublon de versions", 3)}
+# sante-fichiers-20261226 : libellés en mots de tous les jours (aucun nom de service ni sigle) ; seules les clés (lien-casse…) sont lues ailleurs
+CAT = {"lien-casse": ("Lien de lecture en ligne cassé", 1), "illisible": ("Fichier illisible", 1), "tronque": ("Fichier coupé avant la fin", 1),
+       "duree": ("Durée différente de celle annoncée", 2), "audio": ("Langue du son à revoir", 2), "sous-titres": ("Sous-titres français manquants", 3),
+       "desynchro": ("Sous-titres peut-être décalés", 3), "doublon": ("Fichier en double", 3),
+       # audits-20261227 (D4.3) : fichier possédé dont la vidéo n'a pas de décodeur MATÉRIEL sur la box (AV1, H.264 10 bits / 4:2:2 / 4:4:4),
+       # d'après config/home-cinema/chaine-decodage.json (image.decodage_box), et plus grande que le 1080p (décodage logiciel incertain) ;
+       # toujours en information, rien n'est cherché ni remplacé. Reprise du 27/12 : libellé prudent (Kodi décode ces formats par le processeur)
+       "decodage-box": ("Vidéo peut-être trop lourde pour la box", 3)}
+CHAINE = PILE + "/config/home-cinema/chaine-decodage.json"
 ARRET = {"v": False}
 
 
@@ -212,7 +240,7 @@ def montage_vivant():
 
 # ---------------------------------------------------------------- contrôles d'un fichier
 SCRIPT = r'''F="$1"
-ffprobe -v error -show_entries format=duration,size,bit_rate,format_name:stream=index,codec_type,codec_name,channels,profile:stream_tags=language,title:stream_disposition=forced,default -of json "$F" 2>/tmp/e || { echo "ERREUR_PROBE"; head -c 300 /tmp/e; exit 0; }
+ffprobe -v error -show_entries format=duration,size,bit_rate,format_name:stream=index,codec_type,codec_name,channels,profile,width,height:stream_tags=language,title:stream_disposition=forced,default,attached_pic -of json "$F" 2>/tmp/e || { echo "ERREUR_PROBE"; head -c 300 /tmp/e; exit 0; }
 echo "=====FIN"
 ffmpeg -nostdin -v error -sseof -20 -i "$F" -t 4 -map 0:v:0? -map 0:a:0? -c copy -f null - 2>&1 | head -c 400
 echo "=====CODE $?"
@@ -229,7 +257,8 @@ def tuer_conteneur():
 
 def sonder(chemin_arr):
     COURANT["nom"] = "media-integrite-%d-%d" % (os.getpid(), int(time.time() * 1000) % 100000)
-    cmd = ["timeout", "180", "docker", "run", "--rm", "--init", "--name", COURANT["nom"], "--network", "none", "--user", "%s:%s" % (PUID, PGID), "--cap-drop", "ALL",
+    # audits-20261227 (AUDIT-PERF §6) : --log-driver none : la sortie ffprobe/ffmpeg est lue par le tube, dockerd ne la recopie plus sur le NVMe
+    cmd = ["timeout", "180", "docker", "run", "--rm", "--init", "--name", COURANT["nom"], "--network", "none", "--log-driver", "none", "--user", "%s:%s" % (PUID, PGID), "--cap-drop", "ALL",
            "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp:size=16m", "--memory", "512m", "--cpus", "1",
            "--cpu-shares", "64", "--blkio-weight", "10", "--pids-limit", "64",
            "-v", "/srv/media/library:/data/library:ro,rslave", "-v", "/srv/media/debrid:/mnt/debrid:ro,rslave",
@@ -333,7 +362,7 @@ def deviner_st(chemin_arr, probe):
     for s in probe.get("streams") or []:
         if s.get("codec_type") != "subtitle" or langue(s) not in ("und", "") or str(s.get("codec_name") or "").lower() not in ST_TEXTE:
             continue
-        cmd = ["timeout", "120", "docker", "run", "--rm", "--network", "none", "--user", "%s:%s" % (PUID, PGID), "--cap-drop", "ALL",
+        cmd = ["timeout", "120", "docker", "run", "--rm", "--network", "none", "--log-driver", "none", "--user", "%s:%s" % (PUID, PGID), "--cap-drop", "ALL",   # audits-20261227
                "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp:size=16m", "--memory", "256m", "--cpus", "1",
                "--cpu-shares", "64", "--blkio-weight", "10", "--pids-limit", "64",
                "-v", "/srv/media/library:/data/library:ro,rslave", "-v", "/srv/media/debrid:/mnt/debrid:ro,rslave",
@@ -406,8 +435,8 @@ def controler(x, debit):
     if lien and cible.startswith(DEBRID_CONT):
         reel = DEBRID_HOTE + cible[len(DEBRID_CONT):]          # la cible est un chemin du conteneur : sa place sur la station
         if not os.path.exists(reel):
-            return [{"cat": "lien-casse", "texte": "le lien pointe vers un fichier qui n'existe plus chez AllDebrid",
-                     "proposition": "⬆ Meilleure qualité (ou Relancer) depuis la fiche : l'audit qualité retrouvera une version en cache"}], None
+            return [{"cat": "lien-casse", "texte": "le lien pointe vers un fichier qui n'existe plus en ligne",
+                     "proposition": "Le fichier n'est plus disponible : à voir depuis la fiche."}], None
     elif lien and not os.path.exists(hote):
         return [{"cat": "lien-casse", "texte": "lien symbolique cassé (%s)" % cible[:80]}], None
     try:
@@ -417,13 +446,13 @@ def controler(x, debit):
     # 1b. lecture brute
     err = lire_echantillons(reel, taille, debit)
     if err:
-        return [{"cat": "illisible", "texte": err, "proposition": "fichier hors Radarr/Sonarr : à remplacer à la main" if x["type"] == "hors"
-                 else "⬆ Meilleure qualité depuis la fiche (remplacement par l'audit qualité, dans ses plafonds)"}], None
+        return [{"cat": "illisible", "texte": err, "proposition": "fichier hors de la médiathèque suivie : à remplacer à la main" if x["type"] == "hors"
+                 else "Le fichier ne s'ouvre pas : à voir depuis la fiche."}], None
     # 1c. ffprobe + fin du fichier
     probe, fin_txt = sonder(x["chemin"])
     if probe is None:
         return [{"cat": "illisible", "texte": "conteneur illisible : %s" % fin_txt[:160],
-                 "proposition": "fichier hors Radarr/Sonarr : à remplacer à la main" if x["type"] == "hors" else "⬆ Meilleure qualité depuis la fiche"}], None
+                 "proposition": "fichier hors de la médiathèque suivie : à remplacer à la main" if x["type"] == "hors" else "Le fichier ne s'ouvre pas : à voir depuis la fiche."}], None
     fmt = probe.get("format") or {}
     br = float(fmt.get("bit_rate") or 0) if str(fmt.get("bit_rate") or "").replace(".", "").isdigit() else 0
     debit.compter(int(br / 8 * 6) if br else 8 * 1024 * 1024)
@@ -451,6 +480,61 @@ def entendues_de(x, taille):
 ENTENDUES = {}
 
 
+DECODAGE = {}
+
+
+def capacites_box(chemin=None):
+    """audits-20261227 : image.decodage_box du profil de la chaîne ({} si absent ou illisible : rien n'est jugé). Lu une fois par passage."""
+    if chemin is None and "v" in DECODAGE:
+        return DECODAGE["v"]
+    try:
+        with open(chemin or CHAINE, encoding="utf-8") as f:
+            v = (json.load(f).get("image") or {}).get("decodage_box") or {}
+    except (OSError, ValueError, AttributeError):
+        v = {}
+    v = v if isinstance(v, dict) else {}
+    if chemin is None:
+        DECODAGE["v"] = v
+    return v
+
+
+# audits-20261227 (reprise après contre-vérification) : sans décodeur matériel, Kodi (CoreELEC) décode AV1 et H.264 10 bits par le
+# processeur (dav1d, ffmpeg) : en général fluide jusqu'au 1080p, incertain au-delà. Seules les vidéos plus grandes sont signalées.
+MAX_LOGICIEL = (1920, 1088)
+H264_SANS_MATERIEL = re.compile(r"\bHigh (10|4:2:2|4:4:4)", re.I)     # High 10, High 4:2:2, High 4:4:4 (Predictive), et leurs « Intra »
+
+
+def decodage_box(st, cap=None):
+    """audits-20261227 (D4.3) : pistes vidéo sans décodeur matériel sur la box (AV1 ; H.264 High 10 / 4:2:2 / 4:4:4), seulement si le
+    profil de la chaîne le déclare (valeur false), et seulement au-delà du 1080p (définition connue) : en dessous, le décodage
+    logiciel de Kodi suit en général. Niveau « info » (à vérifier à l'écran) : lecture seule, aucune recherche ni remplacement proposé.
+    Les images fixes (pochette mjpeg/png attachée) sont ignorées."""
+    cap = capacites_box() if cap is None else cap
+    out = []
+    for s in st:
+        if s.get("codec_type") != "video" or (s.get("disposition") or {}).get("attached_pic"):
+            continue
+        codec, prof = str(s.get("codec_name") or "").lower(), str(s.get("profile") or "")
+        try:
+            l, h = int(s.get("width") or 0), int(s.get("height") or 0)
+        except (TypeError, ValueError):
+            l, h = 0, 0
+        if l <= MAX_LOGICIEL[0] and h <= MAX_LOGICIEL[1]:
+            continue          # 1080p ou moins, ou définition inconnue : rien n'est affirmé
+        if codec == "av1" and cap.get("av1") is False:
+            quoi = "vidéo AV1"
+        elif codec == "h264" and H264_SANS_MATERIEL.search(prof) and cap.get("h264_high10") is False:
+            quoi = "vidéo H.264 %s" % prof
+        else:
+            continue
+        out.append({"cat": "decodage-box", "niveau": "info", "gravite": 3,
+                    "texte": "%s en %d×%d : la box n'a pas de décodeur matériel pour ce format ; Kodi le décode par le processeur, "
+                             "ce qui risque de ne pas suivre au-delà du 1080p (image saccadée possible)" % (quoi, l, h),
+                    "proposition": "à vérifier en lançant un passage sur la télé ; rien n'est cherché ni remplacé"})
+        break
+    return out
+
+
 def analyser(x, probe, fin_txt, taille, hote, entendues=None):
     """Partie sans lecture vidéo du contrôle (sante-fichiers-20261224) : durée, langues, sous-titres à partir de la sortie de ffprobe.
     Chaque problème porte un niveau : « a-traiter » (le foyer ne peut pas regarder correctement) ou « info » (écart à l'idéal,
@@ -462,18 +546,19 @@ def analyser(x, probe, fin_txt, taille, hote, entendues=None):
     except ValueError:
         duree = 0
     st = probe.get("streams") or []
-    prop_rempl = "fichier hors Radarr/Sonarr : à remplacer à la main" if x["type"] == "hors" else "⬆ Meilleure qualité depuis la fiche"
+    prop_rempl = "fichier hors de la médiathèque suivie : à remplacer à la main" if x["type"] == "hors" else "« Choisir la version » depuis la fiche."
     # 1d. (22/12) ffprobe a répondu mais le fichier n'a pas d'image ou pas de durée : illisible en pratique
     if not any(s.get("codec_type") == "video" for s in st) or duree <= 0:
         return [{"cat": "illisible", "texte": "aucune piste vidéo" if duree > 0 else "durée nulle ou inconnue",
-                 "proposition": "fichier hors Radarr/Sonarr : à remplacer à la main (rien n'est fait automatiquement)" if x["type"] == "hors"
-                 else "⬆ Meilleure qualité depuis la fiche"}], None
+                 "proposition": "fichier hors de la médiathèque suivie : à remplacer à la main (rien n'est fait automatiquement)" if x["type"] == "hors"
+                 else "Le fichier ne s'ouvre pas : à voir depuis la fiche."}], None
     # (24/12) « minuscule » : un fichier de moins de 10 Mo n'est tronqué que s'il prétend durer ; un bonus de 2 min de 4 Mo
     # (Extras de Breaking Bad, logo de la restauration Star Wars) est entier. Les films et épisodes gérés restent signalés.
     if taille < 10 * 1024 * 1024 and (x["type"] != "hors" or duree >= 300):
         pb.append({"cat": "tronque", "texte": "fichier minuscule (%d Ko pour %s)" % (taille // 1024, hm(duree)), "proposition": prop_rempl})
     if fin_txt and re.search(r"invalid data|error|corrupt|truncat|moov atom not found|end of file", fin_txt, re.I) and not re.search(r"non monotonous|timestamps are unset", fin_txt, re.I):
         pb.append({"cat": "tronque", "texte": "les dernières secondes ne se lisent pas (%s)" % fin_txt.splitlines()[0][:120], "proposition": prop_rempl})
+    pb += decodage_box(st)
     if x["type"] == "hors":      # (22/12) fichier non géré par Radarr/Sonarr : lisibilité seulement (lecture brute, ffprobe, fin du fichier), pas de règle de durée ni de langue
         return pb, {"duree": round(duree), "audio": [], "st_fr": False, "regle": "hors", "langue_connue": False}
     # 2. durée
@@ -486,9 +571,9 @@ def analyser(x, probe, fin_txt, taille, hote, entendues=None):
                            "proposition": "rien à faire si c'est la version longue voulue"})
             else:
                 pb.append({"cat": "duree", "texte": "fichier de %s, TMDb annonce %s (coupe, autre version ou fichier incomplet)" % (hm(duree), hm(rt)),
-                           "proposition": "vérifier la version ; ⬆ Meilleure qualité si c'est une mauvaise version"})
+                           "proposition": "à vérifier en regardant la fin du fichier"})
         elif x["type"] == "episode" and duree < 0.5 * rt:
-            pb.append({"cat": "duree", "texte": "épisode de %s pour %s attendues" % (hm(duree), hm(rt)), "proposition": "rechercher l'épisode dans Sonarr"})
+            pb.append({"cat": "duree", "texte": "épisode de %s pour %s attendues" % (hm(duree), hm(rt)), "proposition": "à vérifier en regardant la fin de l'épisode"})
     # 3. langues
     t = x["arr"]
     regle, vo = regle_titre(t)
@@ -556,24 +641,24 @@ def analyser(x, probe, fin_txt, taille, hote, entendues=None):
                 a = ("a-traiter", 2, "ni VO (%s) ni VF (pistes : %s)" % (vo, pistes_txt))
         if a:
             pb.append({"cat": "audio", "niveau": a[0], "gravite": a[1], "texte": a[2],
-                       "proposition": "⬆ Meilleure qualité depuis la fiche : l'audit qualité cherche une version MULTi/VOSTFR dans ses plafonds"
-                       if a[0] == "a-traiter" else "rien d'urgent ; une version MULTi viendra avec une mise à niveau"})
+                       "proposition": "La langue voulue manque dans ce fichier : à voir depuis la fiche."
+                       if a[0] == "a-traiter" else "rien d'urgent : on peut le regarder tel quel"})
     # Sous-titres FR : indispensables seulement quand le foyer écoute une langue étrangère SANS VF à côté
     if connues and regle in ("vo", "anime") and not st_fr and (not vf or (vo and vo != "fre" and vo in connues)):
         if t.get("bazarr_vide"):
             pb.append({"cat": "sous-titres", "niveau": "info", "gravite": 3,
                        "texte": "pas de sous-titres français : Bazarr est réglé sur « %s » pour ce titre (décision déjà prise)" % t["bazarr_vide"],
-                       "proposition": "rien à faire, sauf si le réglage Bazarr du titre est à revoir"})
+                       "proposition": "rien à faire, sauf si ce réglage du titre est à revoir"})
         elif any(p["cat"] == "audio" and p.get("niveau") == "a-traiter" for p in pb):
             pb.append({"cat": "sous-titres", "niveau": "info", "gravite": 3, "texte": "pas de sous-titres français ; c'est le fichier lui-même qui est à remplacer (voir piste audio)",
-                       "proposition": "⬆ Meilleure qualité depuis la fiche"})
+                       "proposition": "à voir depuis la fiche"})
         elif not vf and not st_en:
             pb.append({"cat": "sous-titres", "niveau": "a-traiter", "gravite": 2, "texte": "ni VF ni sous-titres français ou anglais (pistes : %s)" % pistes_txt,
-                       "proposition": "Bazarr : Rechercher les sous-titres du titre (ou attendre sa recherche automatique)"})
+                       "proposition": "la recherche de sous-titres français continue toute seule"})
         else:
             pb.append({"cat": "sous-titres", "niveau": "info", "gravite": 3,
                        "texte": "pas de sous-titres français ; %s (repli admis par la règle)" % ("VF présente" if vf else "sous-titres anglais présents"),
-                       "proposition": "Bazarr les ajoutera s'il en trouve (recherche automatique)"})
+                       "proposition": "ils seront ajoutés s'ils sont trouvés (recherche automatique)"})
     # 4. sous-titres externes FR suspects : dernier sous-titre au-delà de la fin de la vidéo, ou arrêt très tôt. Mesuré le 24/12 sur
     #    30 cas tirés au sort (calage sur la parole de la piste audio) : 22 vraiment décalés (21 sous-titres à 25 i/s sur une vidéo à
     #    23,976 i/s), 6 d'une autre version, 2 justes (déjà corrigés) : la mesure est fiable, le seuil est gardé.
@@ -589,15 +674,15 @@ def analyser(x, probe, fin_txt, taille, hote, entendues=None):
                 pb.append({"cat": "desynchro", "fichier_st": e["nom"], **({} if st_utile else {"niveau": "info", "gravite": 3}),
                            "texte": "%s : dernier sous-titre à %s pour une vidéo de %s%s" % (
                     e["nom"][-40:], hms(f_), hms(duree), " (écart de cadence 25/23,976 i/s ?)" if 1.035 < r < 1.05 else " (décalage ou autre version)"),
-                    "proposition": "Bazarr : Synchroniser ce sous-titre (corrige l'écart de cadence), sinon en rechercher un autre"})
+                    "proposition": "à vérifier sur un passage ; un recalage est tenté la nuit, sinon il faudra d'autres sous-titres"})
             elif r < 0.6 and duree > 3600:
                 pb.append({"cat": "desynchro", "fichier_st": e["nom"], **({} if st_utile else {"niveau": "info", "gravite": 3}),
                            "texte": "%s : s'arrête à %d %% de la vidéo (sous-titre d'un seul CD ou d'une autre version)" % (e["nom"][-40:], 100 * r),
-                           "proposition": "Bazarr : rechercher un autre sous-titre (la synchronisation ne comble pas la partie manquante)"})
+                           "proposition": "il faudra d'autres sous-titres (un recalage ne comble pas la partie manquante)"})
     if st_fr_genere and connues and regle in ("vo", "anime") and (not vf or (vo and vo != "fre" and vo in connues)):
         pb.append({"cat": "sous-titres", "niveau": "info", "gravite": 3, "genere": True,
                    "texte": "français généré : seuls des sous-titres produits par reconnaissance de la parole (.ia.fr.srt), pas de vrai sous-titre français",
-                   "proposition": "Bazarr continue de chercher un vrai sous-titre français"})
+                   "proposition": "la recherche de vrais sous-titres français continue toute seule"})
     info = {"duree": round(duree), "audio": audio, "st_fr": st_fr, "st_en": st_en, "regle": regle, "langue_connue": bool(connues),
             "st_fr_genere": st_fr_genere, "st_devinees": st_devinees}
     return pb, info
@@ -644,21 +729,43 @@ def inventaire():
                           "titre": "%s %s" % (s.get("title"), ("S%02dE%02d" % (int(m.group(1)), int(m.group(2)))) if m else os.path.basename(f.get("path") or "")),
                           "chemin": f.get("path"), "taille": f.get("size") or 0, "runtime_min": s.get("runtime") or 0, "arr": a, "dossier": s.get("path")})
     # (22/12) vidéos réelles du Trident que ni Radarr ni Sonarr ne gèrent (Films/Tri, Documentaires, One Piece Kaï…) : lisibilité seulement
-    geres = {vers_hote(x["chemin"]) for x in items}
-    for cont, hote in RACINES[2:]:
+    # bibliotheque-reconciliation-20261226 : et du pool WD (HORS) ; comparaison sur le chemin CANONIQUE (les séries du Trident déplacées sont
+    # gérées par Sonarr sous /data/trident/series/<Série> -> lien vers /data/library/trident-series/<Série> : jamais comptées deux fois)
+    geres = {canonique(vers_hote(x["chemin"]) or "") for x in items}
+    vus = set()
+    for cont, hote, prefixe in HORS:
         for rac, dirs, fs in os.walk(hote):
             dirs[:] = [d for d in dirs if not d.startswith(".") and not INTERDITS.search(os.path.join(rac, d) + "/")]
             for n in fs:
                 p = os.path.join(rac, n)
                 if n.startswith("._") or not VIDEO.search(n) or n.lower().endswith(".iso") or p in geres or not admis(p) or os.path.islink(p):
                     continue
+                c = canonique(p)
+                if c in geres or c in vus:
+                    continue
+                vus.add(c)
                 try:
                     taille = os.path.getsize(p)
                 except OSError:
                     continue
-                items.append({"cle": "h:" + p[len("/srv/media/trident/"):], "type": "hors", "tmdb": None, "titre": p[len("/srv/media/trident/"):],
-                              "chemin": cont + p[len(hote):], "taille": taille, "runtime_min": 0, "arr": {}, "dossier": None})
+                rel = p[len(hote):]
+                items.append({"cle": prefixe + rel, "type": "hors", "tmdb": None, "titre": prefixe[2:] + rel,
+                              "chemin": cont + rel, "taille": taille, "runtime_min": 0, "arr": {}, "dossier": None})
     return items
+
+
+def canonique(p):
+    """bibliotheque-reconciliation-20261226 : chemin hôte d'un fichier, dossiers parents résolus (liens symboliques), cibles « conteneur »
+    (/data/…) ramenées à l'hôte même si /data n'existe pas dans le bac à sable de l'unité. Le fichier lui-même n'est pas suivi."""
+    if not p:
+        return p
+    d = os.path.realpath(os.path.dirname(p))
+    for _ in range(5):
+        h = vers_hote(d + "/")
+        if not h or h.rstrip("/") == d:
+            break
+        d = os.path.realpath(h.rstrip("/"))
+    return os.path.join(d, os.path.basename(p))
 
 
 def doublons(items):
@@ -700,7 +807,7 @@ def doublons(items):
     for tm, l in c.items():
         if len(l) > 1:
             pb["k:%s" % tm] = {"cat": "doublon", "titre": "%s (%s)" % (l[0].get("titre"), l[0].get("annee")), "tmdb": int(tm), "type": "movie",
-                               "texte": "%d fiches Kodi pour le même film" % len(l), "proposition": "signaler à l'agent de la box (retrait ciblé d'une fiche)"}
+                               "texte": "%d fiches Kodi pour le même film" % len(l), "proposition": "une fiche en trop sur la télé : à retirer à la main"}
     return pb
 
 
@@ -717,14 +824,31 @@ def rapport(etat, items=None):
         probl.append(dict(p, cle=cle, titre=p.get("titre") or x.get("titre"), type=p.get("type") or x.get("type"), tmdb=p.get("tmdb") or x.get("tmdb"),
                           depuis=p.get("depuis"), nouveau=p.get("depuis", "") >= (etat.get("derniere_nuit") or {}).get("debut_txt", "9")))
     exc = lire_json(EXCEPTIONS, {})
+    lai = lire_json(LAISSES, {})
+    lai = lai.get("laisses") if isinstance(lai, dict) and isinstance(lai.get("laisses"), dict) else {}
+    syn = lire_json(SYNCHRO_LOT, {})
+    syn = syn if isinstance(syn, dict) else {}
     info = {}
     for p in probl:
+        # vague-20261227 : sous-titre décalé dont le recalage automatique a déjà été tenté sans effet suffisant (même fichier) : la
+        # proposition ne promet plus « un recalage est tenté la nuit » indéfiniment ; le niveau ne change pas (le décalage demeure).
+        t = syn.get(p["cle"]) if p["cat"] == "desynchro" else None
+        if (isinstance(t, dict) and t.get("etat") in ("inchange", "insuffisant", "echec", "recale-non-mesure") and p.get("fichier_st")
+                and os.path.basename(t.get("srt") or "") == p["fichier_st"]):
+            n_t, le = t.get("tentatives") or 1, (t.get("remesure") or t.get("date") or "")[:10]
+            p["recalage"] = {"tentatives": n_t, "le": le, "etat": t["etat"]}
+            p["proposition"] = ("recalage automatique déjà tenté%s (dernier le %s), sans effet suffisant : il faudra d'autres sous-titres "
+                                "ou un recalage à la main" % (" %d fois" % n_t if n_t > 1 else "", le))
         # sante-fichiers-20261224 : niveau « a-traiter » (le foyer ne peut pas regarder correctement) ou « info » (écart à l'idéal,
         # repli admis, faux positif vérifié). Les anciens résultats sans niveau restent « a-traiter » (rien n'est caché par défaut).
         raison = (exc.get(p["cle"]) or {}).get(p["cat"]) if isinstance(exc.get(p["cle"]), dict) else None
         if raison:
             p["niveau"], p["gravite"], p["verifie"] = "info", 3, raison
         p.setdefault("niveau", "a-traiter")
+        e = lai.get("%s|%s" % (p["cle"], p["cat"]))   # (03) laissé depuis la page : retombe si le fichier a changé (autre clé ou autre nom)
+        if isinstance(e, dict) and p["niveau"] == "a-traiter" and (not e.get("fichier") or e.get("fichier") == (p.get("fichier") or "")):
+            p["niveau_avant"], p["gravite_avant"] = "a-traiter", p.get("gravite") or CAT.get(p["cat"], (p["cat"], 3))[1]
+            p["niveau"], p["gravite"], p["laisse"] = "info", 3, e.get("quand") or True
         p["cat_txt"] = CAT.get(p["cat"], (p["cat"], 3))[0]
         p["gravite"] = p.get("gravite") or CAT.get(p["cat"], (p["cat"], 3))[1]
         (compte if p["niveau"] == "a-traiter" else info)[p["cat"]] = (compte if p["niveau"] == "a-traiter" else info).get(p["cat"], 0) + 1
@@ -737,10 +861,11 @@ def rapport(etat, items=None):
                             "derniere_nuit": etat.get("derniere_nuit"), "nuits": (etat.get("nuits") or [])[-7:]},
             # n = à traiter (le chiffre affiché) ; n_info = écarts sans conséquence pour le foyer (repli admis, version longue, vérifiés)
             "compteurs": [{"cat": k, "txt": CAT[k][0], "n": compte.get(k, 0), "n_info": info.get(k, 0)} for k in CAT],
-            "problemes": probl[:400], "n_problemes": n_a, "n_a_traiter": n_a, "n_information": sum(info.values()), "n_signalements": len(probl),
+            # bibliotheque-reconciliation-20261226 (audit 26/12, P3) : nombre d'entrées coupées par le plafond de 400 (760 -> 400 le 26/12)
+            "problemes": probl[:400], "problemes_tronques": max(0, len(probl) - 400), "n_problemes": n_a, "n_a_traiter": n_a, "n_information": sum(info.values()), "n_signalements": len(probl),
             "par_gravite": {str(g): sum(1 for p in probl if p["niveau"] == "a-traiter" and p["gravite"] == g) for g in (1, 2, 3)},
-            "regles": "Prise de vues réelles : VO + sous-titres FR · film français : VF · animé japonais : japonais + sous-titres FR · dessin animé : MULTi",
-            "garde_fous": "Rien n'est supprimé ni remplacé automatiquement. Contrôle la nuit (01:15-%s), faible priorité, CPU seulement, débit plafonné à %d Mo/s, en pause pendant une lecture sur la box. Dossiers Films et Séries seulement." % (FIN, DEBIT / 1e6)}
+            "regles": "Films et séries avec des acteurs : langue d'origine avec sous-titres français · film français : en français · animé japonais : japonais avec sous-titres français · dessin animé : français et langue d'origine",
+            "garde_fous": "Rien n'est supprimé ni remplacé automatiquement. Contrôle la nuit (01:15-%s), faible priorité, CPU seulement, débit plafonné à %d Mo/s, en pause pendant une lecture sur la box. Dossiers Films et Séries seulement (Trident, et sur le pool : films, séries, versions gardées, arrivées de disques, ARTE, séance)." % (FIN, DEBIT / 1e6)}
 
 
 def ntfy(titre, message):

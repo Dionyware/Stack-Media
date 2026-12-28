@@ -167,7 +167,7 @@ verifier("hors essai : la vérification est bien mise en file (témoin)", "HORS 
 verifier("serveur.py pose l'indicateur d'essai pour GET, HEAD et POST", src.count('dispo._ESSAI.oui = self.headers.get("X-Essai-Navigateur") == "1"') == 3)
 
 # ---------------------------------------------------------------- 5. page : défauts corrigés le 23/12 (un contrôle par défaut)
-D = open(APP + "/design.js", encoding="utf-8").read()
+D = open(APP + "/design.js", encoding="utf-8").read() + "\n" + open(APP + "/design_suite.js", encoding="utf-8").read()   # 28/12 : « Comment faire… » au second paquet
 V = open(APP + "/vus.js", encoding="utf-8").read()
 M = open(APP + "/mobile.js", encoding="utf-8").read()
 verifier("vocabulaire : plus de « version mobile » dans les textes de la page", "version mobile" not in M + D + V

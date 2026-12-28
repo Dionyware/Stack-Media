@@ -14,7 +14,7 @@ Radarr / Sonarr sont retirées de l'index et leurs fichiers allégés effacés (
 
 usage : images.py --simuler | --appliquer | --retour
 """
-import json, os, shutil, sys, time
+import json, os, re, shutil, sys, time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -194,7 +194,7 @@ def main(a):
     garder = {c + ".webp" for c, x in index.items() if x.get("paysage")} | {c + "-logo.webp" for c, x in index.items() if x.get("logo")}
     garder |= {"%s-affiche-%d.webp" % (c, l) for c, x in index.items() if x.get("affiche") for l in AFFICHES.values()}
     for n in os.listdir(DOSSIER) if os.path.isdir(DOSSIER) else []:
-        if n.endswith(".webp") and n not in garder:
+        if n.endswith(".webp") and n not in garder and not re.fullmatch(r"serie-\d+-ep-\d+-\d+\.webp", n):   # images d'épisode : episodes_fr.py (vague 3, lot 7)
             os.remove(os.path.join(DOSSIER, n))
     tot = sum(x["octets"] + (x.get("octets_logo") or 0) + sum((x.get("octets_affiche") or {}).values()) for x in index.values())
     # fonctions-20261225 point 3 : titres du calendrier sans image en paysage (souvent pas encore dans Radarr / Sonarr : aucune image locale)

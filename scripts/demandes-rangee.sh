@@ -34,7 +34,10 @@ echo "cible : CoreELEC confirmé ($H)"
 AD=/storage/.kodi/userdata/profiles/home/addon_data
 N=$AD/script.skinvariables/nodes/skin.arctic.fuse.3
 SK=/storage/.kodi/addons/skin.arctic.fuse.3/1080i
-lecture() { [[ $(rpc Player.GetActivePlayers '{}' | grep -o '"result": *\[[^]]' | wc -l) == 0 ]]; }
+# reprise-20261227 (lot kodi-verrous, MATRICE P2) : « Kodi ne répond pas » n'est plus « aucune lecture » (l'ancien grep comptait 0 lecteur sur une
+# réponse vide) ; garde-kodi.sh : vrai seulement sur une réponse explicite « result: [] » ; pause d'absence = refus.
+. "$PILE/scripts/garde-kodi.sh"; GARDE_KODI_HOTE=${KH:+$KH:8080}
+lecture() { [[ $(gk_etat) == libre ]]; }
 
 sauvegarde() {
   B=/storage/backup-claude-$(date +%Y%m%d-%H%M%S)-rangee-demandes
@@ -57,13 +60,17 @@ case $MODE in
   --etat)
     rssh 'python3 -I - etat' < $KIT/skin-demandes/patch-skin.py; rssh 'python3 -I - etat' < $KIT/rangee-demandes.py
     rssh 'grep -m1 "version=" /storage/.kodi/addons/plugin.video.mes.demandes/addon.xml | cut -c1-120; ls /storage/.kodi/addons/plugin.video.mes.demandes' ;;
-  --fichiers) lecture || { echo "lecture en cours : rien n'est écrit" >&2; exit 5; }; sauvegarde; fichiers ;;
-  --skin)     lecture || { echo "lecture en cours : rien n'est écrit" >&2; exit 5; }; skin ;;
-  --rangee)   lecture || { echo "lecture en cours : rien n'est écrit" >&2; exit 5; }; rangee ;;
-  --tout)     lecture || { echo "lecture en cours : rien n'est écrit" >&2; exit 5; }; sauvegarde; fichiers; rangee; skin ;;
+  --fichiers) lecture || { echo "lecture en cours ou Kodi muet : rien n'est écrit" >&2; exit 5; }; sauvegarde; fichiers ;;
+  --skin)     lecture || { echo "lecture en cours ou Kodi muet : rien n'est écrit" >&2; exit 5; }; skin ;;
+  --rangee)   lecture || { echo "lecture en cours ou Kodi muet : rien n'est écrit" >&2; exit 5; }; rangee ;;
+  --tout)     lecture || { echo "lecture en cours ou Kodi muet : rien n'est écrit" >&2; exit 5; }; sauvegarde; fichiers; rangee; skin ;;
   --retour)
-    lecture || { echo "lecture en cours : rien n'est écrit" >&2; exit 5; }   # revue-pm I-3
+    lecture || { echo "lecture en cours ou Kodi muet : rien n'est écrit" >&2; exit 5; }   # revue-pm I-3
     rssh 'python3 -I - retour' < $KIT/rangee-demandes.py; rssh 'python3 -I - retour' < $KIT/skin-demandes/patch-skin.py
-    recharger_skin 'kodi-send --action="RunScript(script.skinvariables,action=buildtemplate,force=True)" >/dev/null 2>&1; sleep 3; kodi-send --action="ReloadSkin()" >/dev/null 2>&1'
+    recharger_skin 'kodi-send --action="RunScript(script.skinvariables,action=buildtemplate,force=True)" >/dev/null 2>&1; echo buildtemplate demandé' | tee "$TMP/bt"
+    if grep -q '^buildtemplate demandé' "$TMP/bt"; then   # fiabilite-20261228 : pas de rechargement si une fenêtre s'est ouverte entre-temps
+      sleep 3
+      if python3 -I /srv/media-stack/scripts/kodi-ecran-repos.py --fenetre; then rssh 'kodi-send --action="ReloadSkin()" >/dev/null 2>&1'; else echo "ReloadSkin NON lancé (relancer --retour plus tard)"; fi
+    fi
     echo "Pour l'add-on 1.0.0 : restaurer plugin.video.mes.demandes depuis fichiers.tar de la sauvegarde « rangee-demandes » (ou le kit de sauvegardes/rangee-demandes-20261214-avant/) puis rpc Addons.SetAddonEnabled faux/vrai." ;;
 esac

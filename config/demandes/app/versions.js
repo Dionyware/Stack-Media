@@ -86,10 +86,14 @@ function entrees(){
   if(!FI)FI=fiHash();if(!FI)return;
   const c=$("#f-corps");if(!c)return;
   if(FI.type==="movie"){
-    if(c.querySelector("[data-vx-ouvrir]"))return;
     const rep=$$("details.d-repli",c).find(d=>/Version et pistes/.test((d.querySelector("summary")||{}).textContent||""));
+    /* decisions-20261226 (jmorin) : film de la médiathèque : l'entrée est TOUJOURS dans « Version et pistes ». Posée avant que la rubrique
+       (ou le bouton principal) existe, elle tombait sous « Plus d'options » ; elle y est déplacée une fois (aucune écriture si elle y est déjà).
+       Film pas encore chez toi : toujours « Plus d'options » (aide et loupe le disent ainsi) */
+    const ex=c.querySelector('[data-vx-ouvrir="film"]'),pr=$("#d-principal"),chezToi=!!(pr&&/^lire/.test(pr.dataset.k||""));   /* « lire » : le film est chez toi (design.js) */
+    if(ex){const bx=ex.closest(".vx-entree"),co=chezToi&&rep&&rep.querySelector(".d-corps");if(bx&&co&&bx.parentNode!==co)co.insertAdjacentElement("afterbegin",bx);return}
     const html=ligneEntree("Choisir la version","Toutes les versions existantes : taille, image, son, langues",'data-vx-ouvrir="film"');
-    if(rep){rep.querySelector(".d-corps").insertAdjacentHTML("afterbegin",html)}
+    if(rep&&chezToi){rep.querySelector(".d-corps").insertAdjacentHTML("afterbegin",html)}   /* pas encore chez toi : sous la fiche, design.js la range dans « Plus d'options » */
     else{const fo=c.querySelector("#f-options");if(fo)fo.insertAdjacentHTML("afterend",html)}
   }else{
     const s=saisonCourante(),eps=c.querySelector("#f-options .bloc.eps");

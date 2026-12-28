@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """series-nouveautes-20261225 (A3, préparé non appliqué) : séparation Blu-ray / WEB-DL / WEBRip d'un profil Sonarr (fonction pure), cas réel d'une
 série (Blu-ray présent, pack WEB : plus une montée). Hors ligne : profil reconstitué d'après le profil 14 du 25/12."""
-import importlib.util, sys
-s = importlib.util.spec_from_file_location('a3', '/srv/media-stack/scripts/qualite/profils-sonarr-a3.py'); A = importlib.util.module_from_spec(s)
-sys.path.insert(0, '/srv/media-stack/scripts/qualite'); s.loader.exec_module(A)
+import importlib.util, os, sys
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
+s = importlib.util.spec_from_file_location('a3', PILE + '/scripts/qualite/profils-sonarr-a3.py'); A = importlib.util.module_from_spec(s)
+sys.path.insert(0, PILE + '/scripts/qualite'); s.loader.exec_module(A)
 q = lambda i, n: {'id': i, 'name': n}
 p14 = {'id': 14, 'name': '1080p VO', 'cutoff': 1004, 'items': [
     {'id': 1005, 'name': 'Bluray|WEB 720p', 'allowed': False, 'items': [{'quality': q(5, 'WEBDL-720p')}, {'quality': q(14, 'WEBRip-720p')}, {'quality': q(6, 'Bluray-720p')}]},

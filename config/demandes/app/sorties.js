@@ -66,9 +66,9 @@ document.head.insertAdjacentHTML("beforeend",`<style id="so-style">
 .so-seance .l{flex:1;min-width:0}.so-seance small{display:block;font-size:12px;color:var(--t2)}.so-seance>.ic{color:var(--t2)}
 .so-peu{margin:12px 0 0;font-size:16px}
 .so-nv{margin-top:16px}.so-nv>h3{margin:0 0 8px;font-size:20px;font-weight:600}
-.so-nv ul.so-rail{display:flex;gap:12px;overflow-x:auto;list-style:none;margin:0 -16px;padding:0 16px;scrollbar-width:none;scroll-snap-type:x proximity}
+.so-nv ul.so-rail{display:flex;gap:12px;overflow-x:auto;list-style:none;margin:0 -16px;padding:0 16px;scrollbar-width:none;scroll-snap-type:x proximity;scroll-padding-left:16px}
 .so-nv ul.so-rail::-webkit-scrollbar{display:none}.so-nv ul.so-rail>li{flex:none;width:114px;scroll-snap-align:start}
-@media(min-width:900px){.so-nv ul.so-rail{margin:0;padding:0}.so-nv ul.so-rail>li{width:148px}}
+@media(min-width:900px){.so-nv ul.so-rail{margin:0;padding:0;scroll-padding-left:0}.so-nv ul.so-rail>li{width:148px}}
 .so-nt{display:block;width:100%;min-height:44px;padding:0;border:0;background:none;color:inherit;text-align:left;font:inherit;cursor:pointer}
 .so-nt .so-na{position:relative;display:block;aspect-ratio:2/3;border-radius:6px;overflow:hidden;background:var(--s2)}
 .so-nt .so-na img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
@@ -101,7 +101,8 @@ const teinte=s=>{let h=0;for(const c of String(s))h=(h*31+c.charCodeAt(0))%360;r
 const iniT=s=>String(s).split(/\s+/).filter(w=>/^[A-Za-zÀ-ÿ0-9]/.test(w)).slice(0,2).map(w=>w[0].toUpperCase()).join("");
 /* « Nouveau chez toi » (nouveau.json, 7 jours) en tête : les arrivées d'abord, les montées de qualité regroupées et dépliables */
 function nouveauH(){
-  const N=D.nouveau||{},A=(N.arrives||[]).filter(genreOk),M=(N.montees||[]).filter(genreOk);if(!A.length&&!M.length)return "";
+  /* vague 3, lot 13 : pour Enfants, les arrivées seulement, avec leur titre (ni montée de qualité ni « HD 1080p ») */
+  const E=enf()||!!D.enfant,N=D.nouveau||{},A=(N.arrives||[]).filter(genreOk).map(x=>E?Object.assign({},x,{phrase:""}):x),M=E?[]:(N.montees||[]).filter(genreOk);if(!A.length&&!M.length)return "";
   const carte=(x,i,k)=>`<li><button type="button" class="so-nt" data-so-nv="${k}:${i}" aria-label="${esc(x.titre)}${x.phrase?" : "+esc(x.phrase):""}"><span class="so-na">${x.affiche?`<img src="${esc(x.affiche)}" alt="" loading="lazy" decoding="async" width="114" height="171">`:`<span class="so-deg" style="--h:${teinte(x.titre)}" aria-hidden="true">${esc(x.titre)}</span>`}</span><small>${esc(x.phrase||x.titre)}</small></button></li>`;
   return `<section class="so-nv" aria-label="Nouveau chez toi"><h3>Nouveau chez toi <small class="so-sous" style="font-weight:400">${A.length===1?"1 arrivée":A.length+" arrivées"} en 7 jours</small></h3>
     ${A.length?`<ul class="so-rail">${A.map((x,i)=>carte(x,i,"a")).join("")}</ul>`:""}
@@ -121,6 +122,8 @@ function etatDe(ids){
   const ici=new Set(E.filter(e=>e.etat&&e.etat.code==="chez_toi").map(e=>e.s+":"+e.e)).size,n=nbEp(ids);
   return ici&&ici<n?{etat:{code:"",libelle:`${ici} sur ${n} chez toi`}}:E[0];
 }
+/* vague3-audit : « Demandé » puis « Tu l'as demandé. » disait deux fois la même chose : la raison se tait quand l'état la dit déjà */
+const raisonVue=(t,e)=>!!t.raison&&!(/^Tu l'as demandé\.?$/.test(t.raison)&&((e&&e.etat)||{}).libelle==="Demandé");
 /* état en mots : celui de la station ; une sortie « chez toi » porte la coche */
 function etat(t){const e=t.etat||{};if(!e.libelle)return "";return `<span class="so-p${e.code==="chez_toi"?" ok":""}">${e.code==="chez_toi"?IC("check",14):""}${esc(e.libelle||"")}</span>`}
 /* dates (ia-autour-20261225) : « Repoussé au … » en pastille, date estimée dite clairement ; champs absents ou d'un autre type : rien */
@@ -133,7 +136,7 @@ function ligne(id,ids){   /* ids : les épisodes d'une même série sortis le m�
     <span class="so-j${a?" auj":""}">${a?"auj.":d.toLocaleDateString("fr-FR",{weekday:"short"})}<b>${d.getDate()}</b></span>
     ${t.affiche?`<img class="so-aff" src="${esc(t.affiche)}" alt="" loading="lazy" decoding="async" width="40" height="60">`:`<span class="so-aff so-deg" style="--h:${teinte(t.titre)}" aria-hidden="true">${esc(iniT(t.titre))}</span>`}
     <span class="so-c"><span class="so-t">${esc(t.titre)}</span><span class="so-s${g?" so-num":""}">${esc(g?numeros(g):sous)}</span>
-      <span class="so-e">${etat(etatDe(g||[id]))}${repousse(t)}${t.raison?`<span class="pt">${esc(t.raison)}</span>`:""}</span></span>${IC("chevron-right")}</button>`;
+      <span class="so-e">${etat(etatDe(g||[id]))}${repousse(t)}${raisonVue(t,etatDe(g||[id]))?`<span class="pt">${esc(t.raison)}</span>`:""}</span></span>${IC("chevron-right")}</button>`;
 }
 const seule=id=>ligne(id)+"</li>";
 /* agenda : une ligne par série, au premier jour où elle sort ; le reste derrière « et 7 autres jusqu'au… » */
@@ -198,8 +201,12 @@ function rendre(){
       <p id="so-compte" role="status" aria-live="polite">${sem!=null&&(AG||GEN.size===2)?sem+" cette semaine · ":""}${n} à venir</p></div>
     ${peu}${nouveauH()}${corps}
     <a class="so-seance" href="/w/seance">${IC("clapperboard")}<span class="l">Séance de la semaine<small>Les bandes-annonces des sorties</small></span>${IC("chevron-right",18)}</a>
-    ${enf()||D.enfant?"":`<p class="so-abo"><a href="${esc(lienPage(false,"/w/sorties/agenda.ics").replace(/^http:/,"webcal:"))}">${IC("calendar-days",18)}M'abonner à mes sorties dans l'agenda du téléphone</a><a href="/w/sorties/agenda.ics" download="sorties.ics">${IC("download",18)}Télécharger le fichier d'agenda</a></p>`}`;
+    ${enf()||D.enfant?"":`<p class="so-abo"><a href="${esc(lienPage(false,icsU("/w/sorties/agenda.ics")).replace(/^http:/,"webcal:"))}">${IC("calendar-days",18)}M'abonner à mes sorties dans l'agenda du téléphone</a><a href="${esc(icsU("/w/sorties/agenda.ics"))}" download="sorties.ics">${IC("download",18)}Télécharger le fichier d'agenda</a></p>`}`;
 }
+/* contre-examen-20261228 (D1) : l'agenda abonné (webcal) et le fichier téléchargé partent sans l'en-tête X-Profil : le profil va dans l'adresse
+   (sauf Parent, titulaire : adresse inchangée). Sans cela, un autre adulte du foyer recevait l'agenda de Parent. */
+function icsU(c){const q=window.QUI;return q&&q!=="parent"&&/^[a-z][a-z0-9-]{1,23}$/.test(q)?c+"?qui="+q:c}
+window.soIcsU=icsU;   /* essais (node) */
 /* ---------- feuille d'une sortie ---------- */
 function feuilleSo(){let d=$("#so-f");if(d)return d;
   d=window.designFeuille?window.designFeuille("so-f",""):null;
@@ -216,7 +223,7 @@ function ouvrir(id,origine,ids){
   const A=t.actions||{},enfant=enf();
   const prim=t.etat&&t.etat.code==="chez_toi"?["film","Voir la fiche","fiche"]:A.demander&&!A.deja_demande?["plus","Demander","demander"]:null;
   c.innerHTML=`${h?"":`<h2 style="margin:0 0 4px;font-size:20px">${esc(t.titre)}</h2>`}<p class="so-detail">${t.genre==="tv"?"Série":"Film"}${t.annee?" · "+t.annee:""}${t.duree_min?" · "+Math.floor(t.duree_min/60)+" h "+String(t.duree_min%60).padStart(2,"0"):""}</p>
-    <p class="so-e">${etat(etatDe(IDS))}${repousse(t)}${t.raison?`<span class="pt">${esc(t.raison)}</span>`:""}</p>${repTxt(t)&&typeof t.repousse.detail==="string"&&t.repousse.detail?`<p class="so-detail" style="margin-top:8px">${esc(t.repousse.detail)}</p>`:""}${t.video&&t.video.estimee===true?`<p class="so-detail" style="margin-top:8px"><b>Date estimée.</b> ${esc([t.video.phrase,t.video.explication].filter(x=>typeof x==="string"&&x).join(" "))}</p>`:""}${suite?`<p class="so-detail" style="margin-top:8px">${esc(suite)}</p>`:""}
+    <p class="so-e">${etat(etatDe(IDS))}${repousse(t)}${raisonVue(t,etatDe(IDS))?`<span class="pt">${esc(t.raison)}</span>`:""}</p>${repTxt(t)&&typeof t.repousse.detail==="string"&&t.repousse.detail?`<p class="so-detail" style="margin-top:8px">${esc(t.repousse.detail)}</p>`:""}${t.video&&t.video.estimee===true?`<p class="so-detail" style="margin-top:8px"><b>Date estimée.</b> ${esc([t.video.phrase,t.video.explication].filter(x=>typeof x==="string"&&x).join(" "))}</p>`:""}${suite?`<p class="so-detail" style="margin-top:8px">${esc(suite)}</p>`:""}
     ${t.etat&&t.etat.detail?`<p class="so-detail" style="margin-top:8px">${esc(t.etat.detail)}</p>`:""}
     <dl class="so-dates">${ep?`<div><dt>${esc(ep)}</dt><dd>${esc(dateTxt(e.date))}</dd>${jourD(e.date)>=auj()&&(epi(id).etat||{}).code!=="chez_toi"&&e.phrase?`<small>${esc(e.phrase)}</small>`:""}</div>`:""}${(t.dates||[]).map(x=>`<div><dt>${esc(x.libelle)}</dt><dd>${esc(dateTxt(x.date))}</dd>${x.sens?`<small>${esc(x.sens)}</small>`:""}</div>`).join("")}${t.prenable&&t.prenable.phrase?`<div><dt>En bonne qualité</dt><dd>${esc(dateTxt(t.prenable.date))}</dd><small>${esc(t.prenable.phrase)}</small></div>`:""}</dl>
     ${A.deja_demande&&!t.pour_toi&&!(t.etat&&t.etat.code==="chez_toi")?`<p class="so-detail">Déjà demandé : il arrivera tout seul et tu seras prévenu.</p>`:""}
@@ -271,7 +278,8 @@ document.addEventListener("click",async ev=>{
 });
 async function charger(force){
   if(!force&&D&&Date.now()-charge<300000)return rendre();
-  try{const r=await fetch("/w/sorties",{credentials:"same-origin"});const x=await r.json();if(x&&x.ok){D=x;charge=Date.now();rendre()}else if(!D){const v=$("#vue-calendrier");if(v)v.classList.remove("so-pret")}}
+  try{const x=await window.j("/w/sorties?profil="+encodeURIComponent(typeof profil==="string"?profil:"parent"));   /* audit 26/12 : lecture commune : copie sur l'appareil et bandeau hors ligne */
+    if(x&&x.ok){D=x;charge=typeof HORS!=="undefined"&&HORS?0:Date.now();rendre()}else if(!D){const v=$("#vue-calendrier");if(v)v.classList.remove("so-pret")}}
   catch(e){}
 }
 {const v=$("#vue-calendrier");if(v){new MutationObserver(()=>{if(!v.hidden)charger()}).observe(v,{attributes:true,attributeFilter:["hidden"]});if(!v.hidden)charger()}}

@@ -1,0 +1,29 @@
+# precedemment-20261227 : origine = scripts/fonctions/media-precedemment.service du dépôt, copié dans /etc/systemd/system/.
+# Retour : systemctl disable --now media-precedemment.timer ; rm /etc/systemd/system/media-precedemment.{service,timer} ; daemon-reload ;
+#          python3 -I /srv/media-stack/scripts/fonctions/precedemment.py --retour [--appliquer]
+[Unit]
+Description=« Précédemment dans… » des séries en cours (qwen4 local, 25 min au plus, rien ne sort de la station)
+Documentation=file:///srv/media-stack/plan/fonctions-20261225/FONCTIONS-DONNEES.md
+After=media-stack.service media-lingarr-relais.service ollama.service
+OnFailure=media-notifier-echec@%n.service
+ConditionPathExists=/srv/media-stack/scripts/fonctions/precedemment.py
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /srv/media-stack/scripts/fonctions/precedemment.py --appliquer --plafond 1500 --appels 20
+StateDirectory=media-precedemment
+Environment=PRECEDEMMENT_ETAT=/var/lib/media-precedemment
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=35min
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=-/srv/media-stack/config/demandes/data/fonctions /var/lib/media-precedemment
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+LockPersonality=yes
+# réseau : la station seulement (Ollama, Sonarr, relais de la passerelle media-net)
+IPAddressDeny=any
+IPAddressAllow=localhost 172.31.90.1

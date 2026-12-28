@@ -1,8 +1,8 @@
 [Unit]
-Description=Relevé quotidien de l'espace des disques (06:55, avant le bilan du matin de 07:30) (fiabilite-disques-20261223)
+Description=Relevé quotidien de l'espace des disques (06:10, avant le contrôle de 06:25 et le bilan de 07:30) (fiabilite-disques-20261223)
 
 [Timer]
-OnCalendar=*-*-* 06:55:00
+OnCalendar=*-*-* 06:10:00
 Persistent=true
 
 [Install]

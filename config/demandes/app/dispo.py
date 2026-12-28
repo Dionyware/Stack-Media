@@ -733,7 +733,7 @@ def composer(genre, tmdb, m, loc, vf):
         return dict(base, code="bientot", badge="Bientôt", detail="Pas encore sorti — date inconnue")
     # sorti : disponible ou non
     if vf is None:
-        return dict(base, code="verif", badge="…", detail="Vérification de la disponibilité en cours")
+        return dict(base, code="verif", badge="", detail="On regarde s'il est disponible.")   # badge vide : listes et assistant lisent le cache sans relancer ; « On vérifie » n'est montré que sur la fiche (page.html)
     ver = datetime.datetime.fromtimestamp(vf["maj"]).strftime("%d/%m %H:%M") if vf.get("maj") else None
     if vf.get("ok"):
         lg = {"multi": "VO + VF", "vostfr": "VO sous-titrée", "vo": "VO", "vf": "VF seule"}.get(vf.get("langue"), "")

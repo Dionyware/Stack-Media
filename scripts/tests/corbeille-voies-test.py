@@ -2,9 +2,10 @@
 """erreurs-optimisation-20261225 : aucune voie ne met un fichier en corbeille avant que son remplaçant soit importé et contrôlé
 (cas réel : deux épisodes retirés sans remplaçant). Hors ligne, Sonarr simulé."""
 import importlib.util, json, os, re, sys, tempfile
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 D = tempfile.mkdtemp()
 os.environ['QUALITE_DONNEES'] = D; os.environ['VERSIONS_DONNEES'] = D
-sys.path.insert(0, '/srv/media-stack/scripts/qualite'); sys.path.insert(0, '/srv/media-stack/scripts')
+sys.path.insert(0, PILE + '/scripts/qualite'); sys.path.insert(0, PILE + '/scripts')
 ok = ko = 0
 def v(m, c, i=''):
     global ok, ko
@@ -12,7 +13,7 @@ def v(m, c, i=''):
     else: ko += 1; print('ÉCHEC', m, i)
 def charger(n, p):
     s = importlib.util.spec_from_file_location(n, p); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); return m
-SM = charger('sm', '/srv/media-stack/scripts/qualite/series-montee.py')
+SM = charger('sm', PILE + '/scripts/qualite/series-montee.py')
 Q, A = SM.Q, SM.A
 journal = []
 class Faux:
@@ -62,7 +63,7 @@ d['episodes']['91-S13E10']['etat'] = 'envoye'
 SM.suivre_episodes(Faux(apres={'hasFile': True, 'episodeFileId': 9999}), d, mesurer=lambda *a: {'erreur': 'EBML header parsing failed'})
 v('remplaçant illisible : alerte (l\'ancien reste en corbeille 30 jours)', d['episodes']['91-S13E10']['etat'] == 'alerte')
 # retour d'une prise de version : jamais retirer la version en place si l'ancienne n'est pas en corbeille
-VP = charger('vp', '/srv/media-stack/scripts/versions-prendre.py')
+VP = charger('vp', PILE + '/scripts/versions-prendre.py')
 VP.FILE = D
 json.dump({'id': 't9', 'action': 'prendre', 'genre': 'tv', 'arr_id': 91, 's': 13, 'e': 10, 'actuelles': [{'nom': 'absent-de-la-corbeille.mkv'}], 'nouveaux': [9999]},
           open(D + '/t9.json', 'w'))
@@ -78,12 +79,12 @@ VP.retour('t9', True)
 v('retour d\'une prise : ancienne version absente de la corbeille -> rien retiré', not [x for x in journal if x[0] == 'DELETE'])
 # les autres voies ne retirent jamais un fichier elles-mêmes : l'ancien part en corbeille par Radarr / Sonarr À l'import du remplaçant
 for nom in ('qualite/ameliorer.py', 'qualite/file-remux.py', 'qualite/repli-series.py', 'repli-demandes.py', 'sante-fichiers/animes-vo.py', 'qualite/series-montee.py'):
-    p = '/srv/media-stack/scripts/' + nom
+    p = PILE + '/scripts/' + nom
     if not os.path.exists(p):
-        p = '/srv/media-stack/scripts/qualite/' + os.path.basename(nom)
+        p = PILE + '/scripts/qualite/' + os.path.basename(nom)
     src = open(p).read()
     v('%s : aucune suppression de fichier par l\'API' % nom, not re.search(r"'DELETE',\s*f?['\"]/(movie|episode)file", src))
-src = open('/srv/media-stack/scripts/qualite/remplacements-langue.py').read()
+src = open(PILE + '/scripts/qualite/remplacements-langue.py').read()
 v('remplacements-langue (retour) : la nouvelle version n\'est retirée qu\'après avoir vérifié que l\'ancienne est en corbeille',
   src.index('if not a_remettre:') < src.index("arr('DELETE', ('/moviefile/%d'"))
 # plafond de nuit contrôlé AVANT toute requête aux indexeurs (cas réel : deux saisons cherchées pour rien)

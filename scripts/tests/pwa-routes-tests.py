@@ -189,13 +189,13 @@ def propre(nom, st, txt, duree, max_s=20):
 BEARER = {"Authorization": "Bearer " + JETON_API}
 ROUTES_GET = ["/w/vue", "/w/vitrine", "/w/fiche", "/w/chercher", "/w/bande-annonce", "/w/calendrier", "/w/reprendre", "/w/ma-liste", "/w/sagas",
               "/w/bilan", "/w/menage", "/w/demandes", "/w/profil", "/w/options", "/w/fichiers", "/w/regarder", "/w/note", "/w/a-noter",
-              "/w/gardes-supprimes", "/w/mobile/info", "/w/mobile/saison", "/w/tv/etat", "/w/nouveautes", "/w/quota", "/w/assistant/etat",
-              "/w/garder-local/etat", "/w/collections", "/w/collection", "/w/retro", "/w/integrite", "/w/pour-toi", "/w/seance", "/w/seance.json",
-              "/w/tv/riche", "/w/tv/rc", "/w/ba/xxxxxxxxxxx.mp4", "/w/ba/../../etc/passwd", "/w/flux/abcdefghijklmnopqrstuvwxyz",
+              "/w/gardes-supprimes", "/w/mobile/info", "/w/mobile/saison", "/w/mobile/envois", "/w/tv/etat", "/w/nouveautes", "/w/quota", "/w/assistant/etat",
+              "/w/garder-local/etat", "/w/garder-local/avancement", "/w/collections", "/w/collection", "/w/retro", "/w/integrite", "/w/pour-toi", "/w/seance", "/w/seance.json",
+              "/w/tv/riche", "/w/tv/rc", "/w/progression", "/w/mesures", "/w/journal-mesure", "/w/ba/xxxxxxxxxxx.mp4", "/w/ba/../../etc/passwd", "/w/flux/abcdefghijklmnopqrstuvwxyz",
               "/w/mobile/f/abcdefghijk.0123456789abcdef0123456789abcdef/x.mkv", "/w/mobile/m/0123456789abcdef0123456789abcdef/x.mp4",
               "/w/mobile/hls/0123456789abcdef0123456789abcdef/index.m3u8", "/w/seance/v/2026-S52/01-x.mp4", "/w/inconnue",
               "/a/tv/abc.0123456789abcdef0123456789abcdef", "/a/garder/abc.def", "/a/supprimer/%00", "/a/pour-toi/abc", "/a/inconnu",
-              "/", "/index.html", "/sw.js", "/manifest.webmanifest", "/options.js", "/mobile.js", "/tv.js", "/notes.js", "/icon-maskable-512.png",
+              "/", "/index.html", "/sw.js", "/manifest.webmanifest", "/options.js", "/progression.js", "/mobile.js", "/tv.js", "/notes.js", "/icon-maskable-512.png",
               "/splash/1170x2532.png", "/apple-touch-icon-precomposed.png", "/health"]
 ROUTES_API = ["/api/demandes", "/api/ma-liste", "/api/dispo", "/api/dispo/badges", "/api/dispo/etat", "/api/suggestions", "/api/chemin",
               "/api/options", "/api/fichiers", "/api/notes", "/api/statut", "/api/reperes", "/api/reperes/saison", "/api/reperes/etat", "/api/suite",
@@ -208,7 +208,7 @@ REQUETES = ["", "?type=&tmdb=&id=&q=&profil=&saison=&s=&e=&ids=", "?type=movie&t
             "?q=%E9%ZZ&type=movie&tmdb=%FF", "?ids=" + ",".join("movie:%d" % i for i in range(400)), "?type=episode&tmdb=1&s=1&e=1&source=x&limite=-5&note=abc&votes=x"]
 ROUTES_POST = ["/w/action", "/w/noter", "/w/tv", "/w/tv/ia", "/w/tv/rc", "/w/assistant", "/w/assistant/chauffe", "/w/mobile/convertir",
                "/w/mobile/annuler", "/w/mobile/supprimer", "/w/mobile/hls", "/w/mobile/hls/arret", "/w/mobile/saison", "/w/garder-local",
-               "/w/pour-toi/action", "/w/profil", "/w/inconnue", "/a/garder/abc.def", "/a/tv/abc.0123456789abcdef0123456789abcdef", "/a/pour-toi/abc"]
+               "/w/pour-toi/action", "/w/profil", "/w/journal-mesure", "/w/inconnue", "/a/garder/abc.def", "/a/tv/abc.0123456789abcdef0123456789abcdef", "/a/pour-toi/abc"]
 POST_API = ["/api/ma-liste", "/api/dispo/lot", "/api/dispo/suivre", "/api/supprimer", "/api/relancer", "/api/annuler", "/api/ameliorer",
             "/api/biblio/signaler", "/api/telecharger", "/api/noter", "/api/garder-local", "/api/reperes/signaler", "/api/tv/demande",
             "/api/pour-toi/action", "/api/assistant"]
@@ -231,6 +231,9 @@ def balayage(prefixe=""):
             st, txt, d = req("GET", r + q, entetes=BEARER)
             propre("GET %s%s (jeton)" % (r, q[:50]), st, txt, d)
     print(prefixe + "routes POST (corps absents, vides, non JSON, mal typés ; actions incomplètes)")
+    for r in ("/w/mobile/annuler", "/w/mobile/supprimer"):   # decisions-20261226 : version allégée retirée pour de bon (décision de jmorin)
+        st, txt, d = req("POST", r, corps={"travail": "0" * 32})
+        verif("POST %s retirée : 404" % r, st == 404, "%s %s" % (st, txt[:120]))
     for r in ROUTES_POST + POST_API:
         ent = BEARER if r.startswith("/api/") else {}
         for c in CORPS:
@@ -326,7 +329,7 @@ def enfants():
     verif("Enfants : bande-annonce par lien direct refusée", "http" not in txt and ('"refuse": true' in txt or ('"url": null' in txt and "Parent" in txt)), txt[:200])
     st, txt, _ = req("POST", "/w/action", corps={"action": "garder", "type": "movie", "id": 1, "profil": "parent"}, entetes=ck)
     verif("Enfants : « Protéger du ménage » refusé avant toute recherche du titre", "Profil Enfants" in txt, txt[:200])
-    for chemin, c in (("/w/mobile/supprimer", {"travail": "0" * 32}), ("/w/garder-local", {"type": "movie", "tmdb": 1, "action": "garder", "profil": "parent"})):
+    for chemin, c in (("/w/garder-local", {"type": "movie", "tmdb": 1, "action": "garder", "profil": "parent"}),):   # decisions-20261226 : /w/mobile/supprimer retirée
         st, txt, _ = req("POST", chemin, corps=c, entetes=ck)
         verif("Enfants : %s refusé" % chemin, st >= 400 or '"ok": false' in txt or '"ok":false' in txt, txt[:200])
 

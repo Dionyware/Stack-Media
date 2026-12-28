@@ -5,7 +5,8 @@
 #   --skin       : patch Arctic Fuse 3 (badge en haut des affiches Poster/Landscape + bandeau en tête de la fiche) puis ReloadSkin()
 #   --tout       : sauvegarde + fichiers + skin
 #   --retour     : retire le patch du skin, supprime l'add-on suggestions, remet script.demande.media 1.0.0 et le lecteur d'origine
-#   --capture N  : capture d'écran de l'écran actuel -> plan/am6b/captures/N.png (aucune navigation)
+#   --capture N  : capture d'écran de l'écran actuel -> plan/am6b/captures/N.png (aucune navigation) ; reprise-20261227 : refusée pendant une
+#                  lecture, si Kodi ne répond pas, ou si KODI-VERROU est tenu par un autre que « dispo-badges » (contrôlé avant toute connexion)
 # Exige le VERROU Kodi posé par l'appelant (ligne commençant par « dispo-badges »), aucune lecture en cours (sauf --etat / --capture).
 # Aucune commande CEC, aucun Clean, aucun redémarrage de Kodi. Secrets : mot de passe SSH par SSH_ASKPASS (fichier temporaire 600).
 set -euo pipefail
@@ -14,6 +15,14 @@ PILE=/srv/media-stack; KIT=$PILE/plan/am6b/kit
 MODE=${1:-}
 case $MODE in --etat|--fichiers|--skin|--tout|--retour|--capture) ;; *) echo "usage : $0 --etat|--fichiers|--skin|--tout|--retour|--capture NOM" >&2; exit 2;; esac
 [[ $MODE == --etat || $MODE == --capture ]] || grep -q '^dispo-badges' $PILE/KODI-VERROU 2>/dev/null || { echo "prendre d'abord le VERROU Kodi (ligne « dispo-badges … »)" >&2; exit 3; }
+# reprise-20261227 (lot kodi-verrous, MATRICE P2) : « Kodi ne répond pas » n'est plus « aucune lecture » (l'ancien grep comptait 0 lecteur sur une
+# réponse vide) ; garde-kodi.sh : vrai seulement sur une réponse explicite « result: [] » ; pause d'absence = refus.
+. "$PILE/scripts/garde-kodi.sh"; GARDE_KODI_HOTE=${KH:+$KH:8080}
+lecture() { [[ $(gk_etat) == libre ]]; }
+if [[ $MODE == --capture ]]; then   # reprise-20261227 : plus de TakeScreenshot pendant un film ni sous le verrou d'un autre
+  [[ -e $PILE/KODI-VERROU ]] && ! grep -q '^dispo-badges' $PILE/KODI-VERROU 2>/dev/null && { echo "KODI-VERROU tenu par un autre ($(head -c 80 $PILE/KODI-VERROU)) : pas de capture" >&2; exit 3; }
+  lecture || { echo "lecture en cours ou Kodi muet : pas de capture (relancer hors lecture)" >&2; exit 5; }
+fi
 sec() { grep -m1 "^$1=" "$PILE/secrets/$2" | cut -d= -f2- | tr -d '\n'; }
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 sec COREELEC_PASSWORD media.env > $TMP/pw; printf '#!/bin/sh\ncat %s\n' $TMP/pw > $TMP/ap; chmod 700 $TMP/ap
@@ -34,7 +43,6 @@ echo "cible : CoreELEC confirmé ($H)"
 AD=/storage/.kodi/userdata/profiles/home/addon_data
 TH=$AD/plugin.video.themoviedb.helper
 SK=/storage/.kodi/addons/skin.arctic.fuse.3/1080i
-lecture() { [[ $(rpc Player.GetActivePlayers '{}' | grep -o '"result": *\[[^]]' | wc -l) == 0 ]]; }
 
 sauvegarde() {
   B=/storage/backup-claude-$(date +%Y%m%d-%H%M%S)-dispo-badges
@@ -62,11 +70,11 @@ case $MODE in
   --capture)
     NOM=${2:?nom}; rssh "rm -f /storage/screenshots/dispo-$NOM.png; kodi-send --action='TakeScreenshot(/storage/screenshots/dispo-$NOM.png,sync)' >/dev/null 2>&1; sleep 2; cat /storage/screenshots/dispo-$NOM.png" > $PILE/plan/am6b/captures/$NOM.png
     ls -l $PILE/plan/am6b/captures/$NOM.png ;;
-  --fichiers) lecture || { echo "lecture en cours : rien n'est écrit" >&2; exit 5; }; sauvegarde; fichiers ;;
-  --skin)     lecture || { echo "lecture en cours : rien n'est écrit" >&2; exit 5; }; skin ;;
-  --tout)     lecture || { echo "lecture en cours : rien n'est écrit" >&2; exit 5; }; sauvegarde; fichiers; skin ;;
+  --fichiers) lecture || { echo "lecture en cours ou Kodi muet : rien n'est écrit" >&2; exit 5; }; sauvegarde; fichiers ;;
+  --skin)     lecture || { echo "lecture en cours ou Kodi muet : rien n'est écrit" >&2; exit 5; }; skin ;;
+  --tout)     lecture || { echo "lecture en cours ou Kodi muet : rien n'est écrit" >&2; exit 5; }; sauvegarde; fichiers; skin ;;
   --retour)
-    lecture || { echo "lecture en cours : rien n'est écrit" >&2; exit 5; }   # revue-pm I-3
+    lecture || { echo "lecture en cours ou Kodi muet : rien n'est écrit" >&2; exit 5; }   # revue-pm I-3
     rssh 'python3 -I - retour' < $KIT/skin-dispo/patch-skin.py
     rpc Addons.SetAddonEnabled '{"addonid":"plugin.video.mes.suggestions","enabled":false}'
     rssh 'rm -rf /storage/.kodi/addons/plugin.video.mes.suggestions'; recharger_skin 'kodi-send --action="ReloadSkin()" >/dev/null 2>&1'

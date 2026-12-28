@@ -1,0 +1,11 @@
+# bilan-sante-20261227
+[Unit]
+Description=Bilan de santé de la pile média : toutes les 15 min
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=15min
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

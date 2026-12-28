@@ -11,6 +11,13 @@ jamais une erreur) :
 Route : GET /w/mediatheque (identifiants web) -> {ok, maj, titres[{t, id, ti, a, p, an, f[], aj, d, g[], v, en}], n{films, series, animes}}
   f = aussi 4k, dv, fr (piste française), court (moins de 2 h), enf ; d = durée (min) ; g = genres ; v = vu par le profil ; en = épisodes vus
   t = movie|tv, id = tmdb, ti = titre, a = année, p = affiche, an = animé, f = filtres (vf, sans_perte, imax, longue), aj = arrivée (epoch).
+vague4-20261227 (idée n° 1, réécrite) : filtres par format, combinables : f = aussi fel (Dolby Vision FEL, profil 7 à double couche), atmos, dtsx.
+  « dv » couvre tout le Dolby Vision (MEL, P8, P5 compris : la page dit « Dolby Vision » pour MEL, seul FEL est nommé à part).
+  Sources, films seulement, pour le fichier ACTUEL de Radarr (movieFile.path ; un ancien fichier remplacé ne compte plus) :
+  - /data/qualite-fiches.json (mesure du profil Dolby Vision, techinfo.py) : « 7-FEL » -> fel + dv ; « 7-MEL », « 8 », « 5 » -> dv ;
+  - mediaInfo de Radarr (videoDynamicRangeType « DV… » -> dv ; audioCodec de la 1re piste) et /data/pistes-audio.json (toutes les pistes
+    mesurées du même fichier) : « TrueHD Atmos » ou « EAC3 Atmos » -> atmos ; « DTS-X » -> dtsx.
+  (Le relevé Kodi de biblio.py a bien atmos et dtsx, mais toujours faux : Kodi ne nomme que le codec, « truehd », « dtshd_ma ».)
 Profil Enfants : filtrage CÔTÉ SERVEUR (profil imposé, ou profil enfant du foyer) : seuls les titres marqués enfants passent.
 """
 import calendar, json, os, sys, threading, time
@@ -19,6 +26,8 @@ E = os.environ
 DATA = os.path.dirname(E.get("DEMANDES_ETAT", "/data/etat.db"))
 FONCTIONS = os.path.join(DATA, "fonctions")
 FILTRES = os.path.join(DATA, "qualite", "mediatheque-filtres.json")
+QFICHES = os.path.join(E.get("REPERES_DATA", DATA), "qualite-fiches.json")        # vague4 : profil Dolby Vision mesuré (techinfo.py)
+PISTES = E.get("PISTES_AUDIO", os.path.join(DATA, "pistes-audio.json"))           # vague4 : pistes audio mesurées
 TTL = 600
 CTX = {}
 _C = {"cle": None, "t": 0, "v": None}
@@ -119,6 +128,66 @@ def _filtres(d):
     return f
 
 
+def _base(chemin):
+    return chemin.replace("\\", "/").rsplit("/", 1)[-1] if isinstance(chemin, str) else ""
+
+
+def _son_format(codec):
+    """Nom de codec (Radarr ou mesure) -> "atmos", "dtsx" ou None."""
+    t = codec.lower() if isinstance(codec, str) else ""
+    if "atmos" in t:
+        return "atmos"
+    if t.replace(":", "-").replace(" ", "-") in ("dts-x", "dtsx") or t.startswith("dts-x") or t.startswith("dts:x"):
+        return "dtsx"
+    return None
+
+
+def formats(films=None, qfiches=None, pistes=None):
+    """{tmdb: {"fel", "dv", "atmos", "dtsx"} (sous-ensemble)} pour le fichier actuel de chaque film. Tout est facultatif et lu de façon tolérante."""
+    films = _liste_arr("movie") if films is None else films
+    qf = _json(QFICHES, {}) if qfiches is None else qfiches
+    qf = qf.get("fiches") if isinstance(qf, dict) and isinstance(qf.get("fiches"), dict) else {}
+    pi = _json(PISTES, {}) if pistes is None else pistes
+    par_nom = {}
+    for k, v in (pi.items() if isinstance(pi, dict) else ()):
+        if isinstance(v, dict) and v.get("type") == "film" and isinstance(v.get("pistes"), list):
+            par_nom[_base(k)] = [x[2] for x in v["pistes"] if isinstance(x, list) and len(x) > 2 and isinstance(x[2], str)]
+    out = {}
+    for t in films if isinstance(films, list) else []:
+        if not isinstance(t, dict):
+            continue
+        tm, mf = _entier(t.get("tmdbId")), t.get("movieFile")
+        if not tm or not isinstance(mf, dict):
+            continue
+        nom = _base(mf.get("path")) or _base(mf.get("relativePath"))
+        mi = mf.get("mediaInfo") if isinstance(mf.get("mediaInfo"), dict) else {}
+        f = set()
+        q = qf.get(nom) if nom else None
+        dvp = q.get("dv") if isinstance(q, dict) and isinstance(q.get("dv"), str) else ""
+        if dvp == "7-FEL":
+            f |= {"fel", "dv"}
+        elif dvp:
+            f.add("dv")
+        if str(mi.get("videoDynamicRangeType") or "").upper().startswith("DV"):
+            f.add("dv")
+        for c in [mi.get("audioCodec")] + (par_nom.get(nom) or []):
+            s = _son_format(c)
+            if s:
+                f.add(s)
+        if f:
+            out[tm] = f
+    return out
+
+
+def _liste_arr(genre):
+    f = CTX.get("titres")
+    try:
+        L = f(genre) if f else []
+    except Exception:
+        L = []
+    return L if isinstance(L, list) else []
+
+
 def _nombre(x):
     return x if isinstance(x, (int, float)) and not isinstance(x, bool) and x == x and abs(x) < 1e12 else 0
 
@@ -129,6 +198,11 @@ def _depuis_index(L):
     filt = _json(FILTRES, {})
     filt = filt.get("films") if isinstance(filt.get("films"), dict) else {}
     arr, out = None, []
+    try:
+        fm = formats()
+    except Exception as e:                             # vague4 : sans formats, la Médiathèque reste lisible
+        print("médiathèque : formats illisibles (%s)" % type(e).__name__, flush=True)
+        fm = {}
     for x in L:
         if not isinstance(x, dict):
             continue
@@ -147,7 +221,9 @@ def _depuis_index(L):
         f = _filtres(dict(fd, francais=False))
         f += ["fr"] if "fre" in lg or fd.get("francais") is True else []
         f += ["4k"] if im >= 4 else []
-        f += ["dv"] if x.get("dv") is True else []
+        fx = fm.get(tm, set()) if genre == "movie" else set()
+        f += ["dv"] if x.get("dv") is True or "dv" in fx else []
+        f += [k for k in ("fel", "atmos", "dtsx") if k in fx]
         f += ["court"] if genre == "movie" and 0 < du < 120 else []
         f += ["enf"] if x.get("enfants") is True else []
         out.append({"c": c, "t": genre, "id": tm, "ti": ti, "a": int(_nombre(x.get("annee"))) or None, "p": p, "an": x.get("sorte") == "anime",
@@ -192,7 +268,7 @@ def construire():
 
 
 def liste(enfants=False, pid="parent"):
-    cle = (_mtime(os.path.join(FONCTIONS, "fiches", "index.json")), _mtime(FILTRES))
+    cle = (_mtime(os.path.join(FONCTIONS, "fiches", "index.json")), _mtime(FILTRES), _mtime(QFICHES), _mtime(PISTES))
     with _V:
         if _C["v"] is None or _C["cle"] != cle or time.time() - _C["t"] > TTL:
             _C["v"], _C["cle"], _C["t"] = construire(), cle, time.time()

@@ -219,7 +219,10 @@ body.enfants nav.vues a[data-v="bilan"],body.enfants nav.vues a[data-v="gardes"]
 .prov{display:inline-block;min-width:1.4em;text-align:center;border-radius:6px;font-weight:800;font-size:.75rem;padding:1px 5px;margin-right:4px;background:var(--card2);border:1px solid var(--line)}
 .prov.A{color:var(--info);border-color:var(--info)}.prov.H{color:var(--ok);border-color:var(--ok)}
 #b-reglages{flex-wrap:wrap;overflow:visible}
-.sante{color:var(--dim);font-size:14px;margin:18px 0 6px}.sante a{color:inherit}
+.f-orig{font-size:14px;color:var(--dim);margin:0 0 4px}body.enfants .f-orig{display:none}   /* audits-20261227 : titre d'origine sous le titre */
+@media(max-width:899px){#f-corps .fiche-in .f-orig{order:1}#f-corps .fiche-in .f-orig+.meta{order:2}}   /* audits-20261227 (reprise) : sur téléphone, affiche.js range la fiche avec « order » ; le titre d'origine suit le titre (order 1, après lui dans le document) et, sans tagline, la ligne année · durée garde sa place */
+.f-edlang{margin:2px 0 0}body.enfants .f-edlang{display:none}   /* vague 3 lot 4 : édition et langue du fichier, en mots */
+.sante{color:var(--dim);font-size:14px;margin:18px 0 6px}.sante a{color:inherit;min-height:44px;display:inline-flex;align-items:center;gap:4px}
 @media (max-width:560px){.ligne-b{flex-wrap:wrap}.ligne-b .a{width:100%;justify-content:flex-start}}
 .bloc h4{margin:0 0 4px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--dim)}
 .casting{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
@@ -483,7 +486,7 @@ nav.vues #tv-pastille{position:relative!important;right:auto!important;bottom:au
 <style id="d-pre">body{visibility:hidden}</style><script>setTimeout(function(){var s=document.getElementById("d-pre");if(s)s.remove()},2500)</script><!-- pwa-suite-20261224 (lot 3, n° 9) : rien n'est peint avant le style de design.js (plus de saut au premier affichage) ; 2,5 s au plus -->
 </head>
 <body>
-<!--ICONES--><svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 19v3" /> <path d="M19 10v2a7 7 0 0 1-14 0v-2" /> <rect x="9" y="2" width="6" height="13" rx="3" /></symbol><symbol id="i-tv" viewBox="0 0 24 24"><path d="m17 2-5 5-5-5" /> <rect width="20" height="15" x="2" y="7" rx="2" /></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></symbol><symbol id="i-pause" viewBox="0 0 24 24"><rect x="14" y="3" width="5" height="18" rx="1" /> <rect x="5" y="3" width="5" height="18" rx="1" /></symbol><symbol id="i-square" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" /></symbol><symbol id="i-skip-forward" viewBox="0 0 24 24"><path d="M21 4v16" /> <path d="M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z" /></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18" /> <path d="m6 6 12 12" /></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol><symbol id="i-download" viewBox="0 0 24 24"><path d="M12 15V3" /> <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /> <path d="m7 10 5 5 5-5" /></symbol><symbol id="i-circle-arrow-up" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /> <path d="m16 12-4-4-4 4" /> <path d="M12 16V8" /></symbol><symbol id="i-bell" viewBox="0 0 24 24"><path d="M10.268 21a2 2 0 0 0 3.464 0" /> <path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" /></symbol><symbol id="i-hard-drive" viewBox="0 0 24 24"><path d="M10 16h.01" /> <path d="M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /> <path d="M21.946 12.013H2.054" /> <path d="M6 16h.01" /></symbol><symbol id="i-hourglass" viewBox="0 0 24 24"><path d="M5 22h14" /> <path d="M5 2h14" /> <path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22" /> <path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2" /></symbol><symbol id="i-star" viewBox="0 0 24 24"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z" /></symbol><symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7" /> <path d="M19 12H5" /></symbol><symbol id="i-external-link" viewBox="0 0 24 24"><path d="M15 3h6v6" /> <path d="M10 14 21 3" /> <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></symbol><symbol id="i-chevron-up" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6" /></symbol><symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></symbol><symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6" /></symbol><symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></symbol><symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14" /></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14" /> <path d="M12 5v14" /></symbol><symbol id="i-volume-1" viewBox="0 0 24 24"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" /> <path d="M16 9a5 5 0 0 1 0 6" /></symbol><symbol id="i-volume-2" viewBox="0 0 24 24"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" /> <path d="M16 9a5 5 0 0 1 0 6" /> <path d="M19.364 18.364a9 9 0 0 0 0-12.728" /></symbol><symbol id="i-smartphone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2" ry="2" /> <path d="M12 18h.01" /></symbol><symbol id="i-monitor-play" viewBox="0 0 24 24"><path d="M15.033 9.44a.647.647 0 0 1 0 1.12l-4.065 2.352a.645.645 0 0 1-.968-.56V7.648a.645.645 0 0 1 .967-.56z" /> <path d="M12 17v4" /> <path d="M8 21h8" /> <rect x="2" y="3" width="20" height="14" rx="2" /></symbol><symbol id="i-trash-2" viewBox="0 0 24 24"><path d="M10 11v6" /> <path d="M14 11v6" /> <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /> <path d="M3 6h18" /> <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></symbol><symbol id="i-loader-circle" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.219-8.56" /></symbol><symbol id="i-house" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" /> <path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></symbol><symbol id="i-calendar-days" viewBox="0 0 24 24"><path d="M8 2v3" /> <path d="M16 2v3" /> <rect x="3" y="3" width="18" height="18" rx="2" /> <path d="M3 9h18" /> <path d="M8 13h.01" /> <path d="M12 13h.01" /> <path d="M16 13h.01" /> <path d="M8 17h.01" /> <path d="M12 17h.01" /> <path d="M16 17h.01" /></symbol><symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z" /></symbol><symbol id="i-chart-no-axes-column" viewBox="0 0 24 24"><path d="M5 21v-6" /> <path d="M12 21V3" /> <path d="M19 21V9" /></symbol><symbol id="i-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34" /> <circle cx="11" cy="11" r="8" /></symbol><symbol id="i-circle-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /> <path d="m16 9-5.5 5.5L8 12" /></symbol><symbol id="i-clapperboard" viewBox="0 0 24 24"><path d="m12.296 3.464 3.02 3.956" /> <path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3z" /> <path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /> <path d="m6.18 5.276 3.1 3.899" /></symbol><symbol id="i-file-down" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /> <path d="M14 2v5a1 1 0 0 0 1 1h5" /> <path d="M12 18v-6" /> <path d="m9 15 3 3 3-3" /></symbol><symbol id="i-film" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" /> <path d="M7 3v18" /> <path d="M3 7.5h4" /> <path d="M3 12h18" /> <path d="M3 16.5h4" /> <path d="M17 3v18" /> <path d="M17 7.5h4" /> <path d="M17 16.5h4" /></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></symbol><symbol id="i-rotate-ccw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /> <path d="M3 3v5h5" /></symbol><symbol id="i-rotate-cw" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /> <path d="M21 3v5h-5" /></symbol><symbol id="i-captions" viewBox="0 0 24 24"><rect width="18" height="14" x="3" y="5" rx="2" ry="2" /> <path d="M7 15h4m4 0h2M7 11h2m4 0h4" /></symbol><symbol id="i-hard-drive-download" viewBox="0 0 24 24"><path d="M10 18h.01" /> <path d="M12 2v8" /> <path d="m15 7-3 3-3-3" /> <path d="M6 18h.01" /> <rect x="2" y="14" width="20" height="8" rx="2" /></symbol><symbol id="i-keyboard" viewBox="0 0 24 24"><path d="M10 8h.01" /> <path d="M12 12h.01" /> <path d="M14 8h.01" /> <path d="M16 12h.01" /> <path d="M18 8h.01" /> <path d="M6 8h.01" /> <path d="M7 16h10" /> <path d="M8 12h.01" /> <rect width="20" height="16" x="2" y="4" rx="2" /></symbol><symbol id="i-folder-down" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /> <path d="M12 10v6" /> <path d="m15 13-3 3-3-3" /></symbol><symbol id="i-circle-play" viewBox="0 0 24 24"><path d="M9 9.003a1 1 0 0 1 1.517-.859l4.997 2.997a1 1 0 0 1 0 1.718l-4.997 2.997A1 1 0 0 1 9 14.996z" /> <circle cx="12" cy="12" r="10" /></symbol><symbol id="i-circle-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /> <path d="m15 9-6 6" /> <path d="m9 9 6 6" /></symbol><symbol id="i-triangle-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" /> <circle cx="12" cy="12" r="3" /></symbol><symbol id="i-circle-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /> <path d="M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5" /> <path d="M12 17h.01" /></symbol><symbol id="i-ellipsis" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1" /> <circle cx="19" cy="12" r="1" /> <circle cx="5" cy="12" r="1" /></symbol><symbol id="i-share" viewBox="0 0 24 24"><path d="M12 2v13" /> <path d="m16 6-4-4-4 4" /> <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" /></symbol><symbol id="i-wifi-off" viewBox="0 0 24 24"><path d="M12 20h.01" /> <path d="M8.5 16.429a5 5 0 0 1 7 0" /> <path d="M5 12.859a10 10 0 0 1 5.17-2.69" /> <path d="M19 12.859a10 10 0 0 0-2.007-1.523" /> <path d="M2 8.82a15 15 0 0 1 4.177-2.643" /> <path d="M22 8.82a15 15 0 0 0-11.288-3.764" /> <path d="m2 2 20 20" /></symbol><symbol id="i-layout-grid" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1" /> <rect width="7" height="7" x="14" y="3" rx="1" /> <rect width="7" height="7" x="14" y="14" rx="1" /> <rect width="7" height="7" x="3" y="14" rx="1" /></symbol></svg><!--/ICONES--><script>window.ic=(n,c)=>`<svg class="ic${c?" "+c:""}" aria-hidden="true" focusable="false"><use href="#i-${n}"/></svg>`</script>
+<!--ICONES--><svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 19v3" /> <path d="M19 10v2a7 7 0 0 1-14 0v-2" /> <rect x="9" y="2" width="6" height="13" rx="3" /></symbol><symbol id="i-tv" viewBox="0 0 24 24"><path d="m17 2-5 5-5-5" /> <rect width="20" height="15" x="2" y="7" rx="2" /></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></symbol><symbol id="i-pause" viewBox="0 0 24 24"><rect x="14" y="3" width="5" height="18" rx="1" /> <rect x="5" y="3" width="5" height="18" rx="1" /></symbol><symbol id="i-square" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" /></symbol><symbol id="i-skip-forward" viewBox="0 0 24 24"><path d="M21 4v16" /> <path d="M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z" /></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18" /> <path d="m6 6 12 12" /></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol><symbol id="i-download" viewBox="0 0 24 24"><path d="M12 15V3" /> <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /> <path d="m7 10 5 5 5-5" /></symbol><symbol id="i-circle-arrow-up" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /> <path d="m16 12-4-4-4 4" /> <path d="M12 16V8" /></symbol><symbol id="i-bell" viewBox="0 0 24 24"><path d="M10.268 21a2 2 0 0 0 3.464 0" /> <path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" /></symbol><symbol id="i-hard-drive" viewBox="0 0 24 24"><path d="M10 16h.01" /> <path d="M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /> <path d="M21.946 12.013H2.054" /> <path d="M6 16h.01" /></symbol><symbol id="i-hourglass" viewBox="0 0 24 24"><path d="M5 22h14" /> <path d="M5 2h14" /> <path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22" /> <path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2" /></symbol><symbol id="i-star" viewBox="0 0 24 24"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z" /></symbol><symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7" /> <path d="M19 12H5" /></symbol><symbol id="i-external-link" viewBox="0 0 24 24"><path d="M15 3h6v6" /> <path d="M10 14 21 3" /> <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></symbol><symbol id="i-chevron-up" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6" /></symbol><symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></symbol><symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6" /></symbol><symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></symbol><symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14" /></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14" /> <path d="M12 5v14" /></symbol><symbol id="i-volume-1" viewBox="0 0 24 24"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" /> <path d="M16 9a5 5 0 0 1 0 6" /></symbol><symbol id="i-volume-2" viewBox="0 0 24 24"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" /> <path d="M16 9a5 5 0 0 1 0 6" /> <path d="M19.364 18.364a9 9 0 0 0 0-12.728" /></symbol><symbol id="i-smartphone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2" ry="2" /> <path d="M12 18h.01" /></symbol><symbol id="i-monitor-play" viewBox="0 0 24 24"><path d="M15.033 9.44a.647.647 0 0 1 0 1.12l-4.065 2.352a.645.645 0 0 1-.968-.56V7.648a.645.645 0 0 1 .967-.56z" /> <path d="M12 17v4" /> <path d="M8 21h8" /> <rect x="2" y="3" width="20" height="14" rx="2" /></symbol><symbol id="i-trash-2" viewBox="0 0 24 24"><path d="M10 11v6" /> <path d="M14 11v6" /> <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /> <path d="M3 6h18" /> <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></symbol><symbol id="i-loader-circle" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.219-8.56" /></symbol><symbol id="i-house" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" /> <path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></symbol><symbol id="i-calendar-days" viewBox="0 0 24 24"><path d="M8 2v3" /> <path d="M16 2v3" /> <rect x="3" y="3" width="18" height="18" rx="2" /> <path d="M3 9h18" /> <path d="M8 13h.01" /> <path d="M12 13h.01" /> <path d="M16 13h.01" /> <path d="M8 17h.01" /> <path d="M12 17h.01" /> <path d="M16 17h.01" /></symbol><symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z" /></symbol><symbol id="i-chart-no-axes-column" viewBox="0 0 24 24"><path d="M5 21v-6" /> <path d="M12 21V3" /> <path d="M19 21V9" /></symbol><symbol id="i-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34" /> <circle cx="11" cy="11" r="8" /></symbol><symbol id="i-circle-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /> <path d="m16 9-5.5 5.5L8 12" /></symbol><symbol id="i-clapperboard" viewBox="0 0 24 24"><path d="m12.296 3.464 3.02 3.956" /> <path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3z" /> <path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /> <path d="m6.18 5.276 3.1 3.899" /></symbol><symbol id="i-file-down" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /> <path d="M14 2v5a1 1 0 0 0 1 1h5" /> <path d="M12 18v-6" /> <path d="m9 15 3 3 3-3" /></symbol><symbol id="i-film" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" /> <path d="M7 3v18" /> <path d="M3 7.5h4" /> <path d="M3 12h18" /> <path d="M3 16.5h4" /> <path d="M17 3v18" /> <path d="M17 7.5h4" /> <path d="M17 16.5h4" /></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></symbol><symbol id="i-rotate-ccw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /> <path d="M3 3v5h5" /></symbol><symbol id="i-rotate-cw" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /> <path d="M21 3v5h-5" /></symbol><symbol id="i-captions" viewBox="0 0 24 24"><rect width="18" height="14" x="3" y="5" rx="2" ry="2" /> <path d="M7 15h4m4 0h2M7 11h2m4 0h4" /></symbol><symbol id="i-hard-drive-download" viewBox="0 0 24 24"><path d="M10 18h.01" /> <path d="M12 2v8" /> <path d="m15 7-3 3-3-3" /> <path d="M6 18h.01" /> <rect x="2" y="14" width="20" height="8" rx="2" /></symbol><symbol id="i-keyboard" viewBox="0 0 24 24"><path d="M10 8h.01" /> <path d="M12 12h.01" /> <path d="M14 8h.01" /> <path d="M16 12h.01" /> <path d="M18 8h.01" /> <path d="M6 8h.01" /> <path d="M7 16h10" /> <path d="M8 12h.01" /> <rect width="20" height="16" x="2" y="4" rx="2" /></symbol><symbol id="i-folder-down" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /> <path d="M12 10v6" /> <path d="m15 13-3 3-3-3" /></symbol><symbol id="i-circle-play" viewBox="0 0 24 24"><path d="M9 9.003a1 1 0 0 1 1.517-.859l4.997 2.997a1 1 0 0 1 0 1.718l-4.997 2.997A1 1 0 0 1 9 14.996z" /> <circle cx="12" cy="12" r="10" /></symbol><symbol id="i-circle-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /> <path d="m15 9-6 6" /> <path d="m9 9 6 6" /></symbol><symbol id="i-triangle-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" /> <circle cx="12" cy="12" r="3" /></symbol><symbol id="i-circle-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /> <path d="M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5" /> <path d="M12 17h.01" /></symbol><symbol id="i-ellipsis" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1" /> <circle cx="19" cy="12" r="1" /> <circle cx="5" cy="12" r="1" /></symbol><symbol id="i-share" viewBox="0 0 24 24"><path d="M12 2v13" /> <path d="m16 6-4-4-4 4" /> <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" /></symbol><symbol id="i-wifi-off" viewBox="0 0 24 24"><path d="M12 20h.01" /> <path d="M8.5 16.429a5 5 0 0 1 7 0" /> <path d="M5 12.859a10 10 0 0 1 5.17-2.69" /> <path d="M19 12.859a10 10 0 0 0-2.007-1.523" /> <path d="M2 8.82a15 15 0 0 1 4.177-2.643" /> <path d="M22 8.82a15 15 0 0 0-11.288-3.764" /> <path d="m2 2 20 20" /></symbol><symbol id="i-layout-grid" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1" /> <rect width="7" height="7" x="14" y="3" rx="1" /> <rect width="7" height="7" x="14" y="14" rx="1" /> <rect width="7" height="7" x="3" y="14" rx="1" /></symbol><symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol></svg><!--/ICONES--><script>window.ic=(n,c)=>`<svg class="ic${c?" "+c:""}" aria-hidden="true" focusable="false"><use href="#i-${n}"/></svg>`</script>
 <header>
   <div class="haut">
     <h1><span class="mes">Médiathèque</span><span class="mc">Médiathèque</span><small id="maj">chargement…</small></h1>
@@ -547,7 +550,7 @@ nav.vues #tv-pastille{position:relative!important;right:auto!important;bottom:au
   <div class="vue" id="vue-bilan" hidden>
     <section><h2>Ton visionnage</h2><p class="sous" id="b-maj">Relevé de la télé chaque nuit (lecture seule, sans ralentir la box).</p><div id="b-stats"><p class="vide">Chargement…</p></div></section>
     <section><h2>Séries en cours<span class="n" id="c-encours-s"></span></h2><div id="b-encours"></div></section>
-    <section><h2>Séries en pause<span class="n" id="c-pause"></span></h2><p class="sous">Commencées, mais sans lecture depuis longtemps. Rien n'est jamais fait tout seul.</p><div id="b-pause"></div></section>
+    <section><h2>Séries en pause<span class="n" id="c-pause"></span></h2><p class="sous">Commencées, mais sans lecture depuis longtemps. Rien n'est jamais fait tout seul. « Je la reprends » : la série n'est plus rappelée ici pendant 14 jours ; rien ne se lance sur la télé. Pour la regarder, « Ouvrir la fiche ».</p><div id="b-pause"></div></section>
     <section><h2>Vu, à supprimer ?<span class="n" id="c-menage"></span></h2>
       <p class="sous">Titres terminés depuis un moment. Rien n'est supprimé sans ton appui ; un titre supprimé reste 14 jours dans la corbeille de la médiathèque.</p>
       <div class="filtres" id="b-reglages" style="margin-top:0"></div>
@@ -604,7 +607,7 @@ function garder(o){const k=cle(o)+"|"+(o._m||o.section||o._sec||o.genre_evt||o.s
 function enListe(o){return (LISTE.items||[]).some(x=>x.type===o.type&&+x.tmdb===+o.tmdb&&x.dans_liste)}
 const sq=n=>Array.from({length:n},()=>'<div class="squelette"></div>').join("");
 
-function badgeStatut(code,badge,date_fr){
+function badgeStatut(code,badge,date_fr,relance){   // relance : la fiche vérifie et se recharge ; sur les tuiles, « verif » vient du cache et ne montre rien
   switch(code){
     case "dispo":return `<span class="bd dispo">Trouvable</span>`;
     case "bib":case "disponible":case "partiel":return `<span class="bd bib">Dans ta médiathèque</span>`;
@@ -612,6 +615,7 @@ function badgeStatut(code,badge,date_fr){
     case "cinema":return `<span class="bd cinema">Au cinéma</span>`;
     case "encours":return `<span class="bd encours">${esc(badge||"Demandé")}</span>`;
     case "indispo":return `<span class="bd indispo">Pas encore dispo</span>`;
+    case "verif":return relance?`<span class="bd verif">On vérifie</span>`:"";
     default:return "";
   }
 }
@@ -627,7 +631,7 @@ function carteEnCours(d){
     return `<div class="etape ${cl}">${esc(lib)}</div>`}).join("");
   const dl=d.code==="telechargement"||d.code==="import";
   const barre=dl?`<div class="barre"><i style="width:${+d.progres||0}%"></i></div>`:"";
-  const detail=d.code==="telechargement"?[d.vitesse>0?d.vitesse.toFixed(1)+" Mo/s":null,d.reste_s!=null?"reste "+dur(d.reste_s):null].filter(Boolean).join(" · "):"";
+  const detail=d.code==="telechargement"?[d.vitesse>0?d.vitesse.toFixed(1).replace(".",",")+" Mo/s":null,d.reste_s!=null?"reste "+dur(d.reste_s):null].filter(Boolean).join(" · "):"";
   let act=`<button class="ba" data-a="ba" data-k="${k}" aria-label="Bande-annonce de ${esc(d.titre)}">${ic("play")} Bande-annonce</button>`;
   if(!d.amelioration){
     act+=`<button data-a="relancer" data-k="${k}">Relancer la recherche</button>`;
@@ -659,11 +663,12 @@ function tuile(o,mode){
     sous.push(esc(o.sous||""));
   }else{
     statut=badgeStatut(o.code,o.badge,o.date_fr);
+    if(mode==="liste"&&["bib","disponible","partiel"].includes(o.code))sous.push("Chez toi");   // idees-20261226 : le repère « Dans ta médiathèque » est masqué sur les affiches (design.js) : sans ce mot, « chez toi » et « à demander » se ressemblaient
     if(o.source==="tv-kodi")statut+=`<span class="bd suivi">Télé</span>`;
     if(o.auto)statut+=`<span class="bd suivi" title="Demandé automatiquement à la sortie numérique">Auto</span>`;
     if(o.bonne_court)sous.push(esc(o.bonne_court));
     if((o.code==="bientot"||o.code==="cinema")&&o.date_fr)sous.push((o.code==="cinema"?"vidéo ":"")+esc(o.date_fr));
-    if(o.note)sous.push(ic("star","l")+" "+(+o.note).toFixed(1));
+    if(o.note)sous.push(ic("star","l")+" "+(+o.note).toFixed(1).replace(".",","));   /* vague3-audit : virgule décimale */
     if(o.affinite&&profil!=="enfants")sous.push(o.affinite+" % pour toi");
   }
   let princ="";
@@ -749,14 +754,28 @@ function rendreCal(){
 }
 
 /* ---------- chargements ---------- */
-const CACHEABLE=/^\/w\/(vue|vitrine|ma-liste|calendrier|bilan|menage|sagas|reprendre)\?/;let HORS=false,HORS_T=0;
+const CACHEABLE=/^\/w\/(mediatheque|sorties|collections|vue|vitrine|ma-liste|calendrier|bilan|menage|sagas|reprendre|fiche)\?/;   /* vague 3, lot 5 : + fiche (horsligne.js) */let HORS=false,HORS_T=0;
 /* revue fluidité 24/12 (2, 18) : copie locale par profil de l'appareil ; affichée tout de suite au démarrage, puis rafraîchie */
 const cleCopie=u=>"c:"+(localStorage.getItem("qui")||"parent")+":"+u;
 function copie(u){try{const c=JSON.parse(stock.get(cleCopie(u))||"null");return c&&c.d?c:null}catch(x){return null}}
 function majHors(h,t){
   if(h&&!t&&HORS&&HORS_T)return;   /* une requête sans copie n'efface pas le bandeau daté */
-  HORS=h;HORS_T=h?(t||0):0;const b=$("#hors");if(!b)return;b.hidden=!h;
+  const nt=h?(t||0):0,b=$("#hors");
+  if(b&&h===HORS&&nt===HORS_T&&b.hidden===!h)return;   /* 28/12 : rien ne change, aucune écriture (avant : « hidden » reposé à chaque requête, une écriture au repos toutes les 5 s) */
+  HORS=h;HORS_T=nt;if(!b)return;b.hidden=!h;
   if(h)$("#hors-txt").innerHTML=t?"<b>Pas de connexion à la maison</b><small>Affichage du "+esc(new Date(t).toLocaleString("fr-FR",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}))+" · nouvel essai automatique</small>":"<b>Pas de connexion à la maison</b><small>Nouvel essai automatique.</small>";
+}
+/* lot A 26/12 (G1) : quota du stockage local (Safari, environ 5 Mo par origine). Si la copie ne passe pas, on retire d'abord les copies « c: » des AUTRES profils,
+   puis les plus anciennes, jusqu'à ce qu'elle passe ; les réglages (thème, filtres, profil…) ne sont jamais retirés et restent écrivables. */
+function garderCopie(k,v){
+  try{localStorage.setItem(k,v);return}catch(e){}
+  try{
+    const moi="c:"+(localStorage.getItem("qui")||"parent")+":",cs=[],date=x=>{const m=/^\{"t":(\d+)/.exec((localStorage.getItem(x)||"").slice(0,24));return m?+m[1]:0};
+    for(let i=0;i<localStorage.length;i++){const x=localStorage.key(i);if(x&&x.startsWith("c:")&&x!==k)cs.push([x,x.startsWith(moi)?1:0,date(x)])}
+    cs.sort((a,b)=>(a[1]-b[1])||(a[2]-b[2]));
+    try{localStorage.removeItem(k)}catch(e){}
+    for(const [x] of cs){localStorage.removeItem(x);try{localStorage.setItem(k,v);return}catch(e){}}
+  }catch(e){}
 }
 async function j(u,opt){
   const get=!opt,ctl=get&&window.AbortController?new AbortController():null,to=ctl?setTimeout(()=>ctl.abort(),15000):0;
@@ -764,13 +783,13 @@ async function j(u,opt){
     const r=await fetch(u,Object.assign({cache:"no-store",credentials:"same-origin"},ctl?{signal:ctl.signal}:{},opt||{}));clearTimeout(to);
     if(r.status===401){location.reload();throw new Error("auth")}
     if(!r.ok&&r.status>=500)throw new Error("http "+r.status);
-    const d=await r.json();if(get&&CACHEABLE.test(u)){stock.set(cleCopie(u),JSON.stringify({t:Date.now(),d}))}
+    const d=await r.json();if(get&&CACHEABLE.test(u)){if(window.horsGarder)window.horsGarder(u,d);else if(!u.startsWith("/w/fiche?"))garderCopie(cleCopie(u),JSON.stringify({t:Date.now(),d}))}   /* lot 5 : grosses copies dans le cache de la page */
     if(get)majHors(false);return d;
   }catch(e){
     clearTimeout(to);
     if(get&&e.message!=="auth"){
-      const c=CACHEABLE.test(u)?copie(u):null;
-      if(c){majHors(true,c.t);return c.d}
+      const c=CACHEABLE.test(u)?((window.horsCopie&&await window.horsCopie(u))||copie(u)):null;
+      if(c){majHors(true,c.t);try{Object.defineProperty(c.d,"_horsT",{value:c.t})}catch(x){}return c.d}   /* lot 5 : date de la copie, lue par la fiche */
       majHors(true);
     }
     throw e;
@@ -785,25 +804,37 @@ function echecChargement(){
 }
 document.addEventListener("click",e=>{if(e.target.closest("[data-reessayer]")){chargerVue();chargerVitrine();chargerListe()}});
 let VUE_TXT="",VIT_TXT="";
+const sansMaj=d=>JSON.stringify(d,(k,v)=>k==="maj"?undefined:v);   /* 28/12 : « maj » (heure du calcul) change à chaque lecture : la comparaison l'ignore, sinon l'accueil est redessiné toutes les 5 s pendant un import */
+
 async function chargerVue(){
   clearTimeout(minuteur);let actif=false,suivi=false;
   const u="/w/vue?profil="+profil;
-  if(!VUE_TXT){const c=copie(u);if(c){VUE=c.d;VUE_TXT=JSON.stringify(c.d);try{rendreVue()}catch(e){}}}   /* (2) copie locale d'abord */
+  if(!VUE_TXT){const c=copie(u);if(c){VUE=c.d;VUE_TXT=sansMaj(c.d);try{rendreVue()}catch(e){}}}   /* (2) copie locale d'abord */
   try{
-    const d=await j(u),txt=JSON.stringify(d);
+    const d=await j(u),txt=sansMaj(d);
     VUE=d;actif=(VUE.demandes||[]).some(d=>d.code==="telechargement"||d.code==="import");suivi=(VUE.demandes||[]).length>0;
     if(document.body.classList.contains("sans-donnees")){document.body.classList.remove("sans-donnees");VUE_TXT=""}   /* V1 : les données sont revenues, les rayons reviennent */
     if(txt!==VUE_TXT){VUE_TXT=txt;rendreVue()}   /* (6) rien n'est reconstruit si la réponse n'a pas changé */
-    $("#maj").textContent="mis à jour à "+new Date().toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"});
-  }catch(e){$("#maj").textContent="hors ligne : nouvel essai bientôt";echecChargement()}
+    {const t="mis à jour à "+new Date().toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}),m=$("#maj");if(m.textContent!==t)m.textContent=t}
+  }catch(e){if($("#maj").textContent!=="hors ligne : nouvel essai bientôt")$("#maj").textContent="hors ligne : nouvel essai bientôt";echecChargement()}
   if(!document.hidden)minuteur=setTimeout(chargerVue,actif?5000:(suivi?30000:300000));   /* (6) aucun rappel page cachée */
 }
-document.addEventListener("visibilitychange",()=>{if(!document.hidden){clearTimeout(minuteur);chargerVue()}else clearTimeout(minuteur)});
+/* lot A 26/12 : retour au premier plan = UN événement « retour-app », seulement après plus de 20 s d'absence et au plus une fois par 30 s
+   (avant : 12 à 14 lectures à chaque retour, même bref). Les écoutes de lecture des scripts suivent « retour-app » ; un retour bref relance
+   seulement le rappel des demandes en cours. */
+let DEPART_T=0,RETOUR_T=0;
+document.addEventListener("visibilitychange",()=>{
+  if(document.hidden){DEPART_T=Date.now();clearTimeout(minuteur);return}
+  const t=Date.now();
+  if(t-DEPART_T>20000&&t-RETOUR_T>30000){RETOUR_T=t;document.dispatchEvent(new Event("retour-app"))}
+  else{clearTimeout(minuteur);minuteur=setTimeout(chargerVue,5000)}
+});
+document.addEventListener("retour-app",()=>{clearTimeout(minuteur);chargerVue()});
 async function chargerVitrine(){
   clearTimeout(minVit);
   const u="/w/vitrine?profil="+profil;
-  if(!VIT_TXT){const c=copie(u);if(c){VIT=c.d;VIT_TXT=JSON.stringify(c.d);try{rendreVitrine()}catch(e){}}}
-  try{const d=await j(u),txt=JSON.stringify(d);VIT=d;if(txt!==VIT_TXT){VIT_TXT=txt;rendreVitrine()}}catch(e){if(!VIT.maj){["pourtoi","dispo"].forEach(i=>remplir(i,"",0,"Suggestions indisponibles pour l'instant."))}}
+  if(!VIT_TXT){const c=copie(u);if(c){VIT=c.d;VIT_TXT=sansMaj(c.d);try{rendreVitrine()}catch(e){}}}
+  try{const d=await j(u),txt=sansMaj(d);VIT=d;if(txt!==VIT_TXT){VIT_TXT=txt;rendreVitrine()}}catch(e){if(!VIT.maj){["pourtoi","dispo"].forEach(i=>remplir(i,"",0,"Suggestions indisponibles pour l'instant."))}}
   minVit=setTimeout(chargerVitrine,600000);
 }
 async function chargerReprendre(){try{REP=await j("/w/reprendre?profil="+profil);rendreReprendre()}catch(e){}}
@@ -823,7 +854,7 @@ function rendreBilan(){
     const P=s.parts||{};
     const jg=(nom,v)=>`<div class="jauge"><span>${esc(nom)}</span><i><b style="width:${+v||0}%"></b></i><em>${+v||0} %</em></div>`;
     $("#b-maj").textContent="Calculé le "+new Date(s.maj*1000).toLocaleString("fr-FR",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})+". Les heures sont celles vraiment regardées ; un titre marqué « vu » compte, sans ajouter de temps.";
-    const pt=(n,q,m)=>`<div class="kpi"><b>${+n||0}</b><span>${q}${+n>1?"s vus":" vu"}${+m?`, dont ${+m} marqué${+m>1?"s":""} à la main`:""}</span></div>`;   /* regardé à la télé / marqué vu : dit à part */
+    const pt=(n,q,m)=>`<div class="kpi"><b>${+n||0}</b><span>${q}${+n>1?"s vus":" vu"} en tout${+m?`, dont ${+m} marqué${+m>1?"s":""} à la main`:""}</span></div>`;   /* regardé à la télé / marqué vu : dit à part ; vague 3 lot 14 : la période dite (« en tout ») */
     $("#b-stats").innerHTML=`<div class="kpis">${+s.heures_12s?`<div class="kpi"><b>${String(s.heures_12s).replace(".",",")} h</b><span>devant la télé en 12 semaines</span></div>`:""}${pt(s.films_vus,"film",s.films_marques)}${pt(s.episodes_vus,"épisode",s.episodes_marques)}${+s.heures_total?`<div class="kpi"><b>${s.heures_total} h</b><span>devant la télé au total</span></div>`:""}</div>
       ${s.semaines.every(w=>!+w.heures)?`<p class="detail">Aucun temps mesuré sur les 12 dernières semaines.</p>`:`<div class="bloc"><h4>Heures par semaine</h4><div class="barres" role="img" aria-label="Heures vues par semaine sur 12 semaines">${s.semaines.map((w,i)=>`<div class="${i===s.semaines.length-1?"auj":""}" style="height:${Math.round(100*w.heures/mx)}%" title="Semaine du ${esc(w.libelle)} : ${w.heures} h, ${w.films} film(s), ${w.episodes} épisode(s)"></div>`).join("")}</div>
         <div class="barres-l" aria-hidden="true">${s.semaines.map((w,i)=>`<span>${i%3===2||i===s.semaines.length-1?esc(w.debut.slice(8,10)+"/"+w.debut.slice(5,7)):""}</span>`).join("")}</div>
@@ -835,7 +866,7 @@ function rendreBilan(){
   }
   const pa=BIL.pause||[],ar=BIL.arretees||[];$("#c-pause").textContent=pa.length?" "+pa.length:"";
   $("#b-pause").innerHTML=(pa.length?pa.map(x=>{const k=x.type+":"+x.tmdb;return `<div class="ligne-b">${urlOk(x.poster)?`<img src="${esc(x.poster)}" alt="" loading="lazy" decoding="async">`:""}<div class="c"><div class="t">${esc(x.titre)}</div><div class="s">${x.vus}/${x.total} épisodes${x.dernier?" · dernier vu "+esc(x.dernier):""} · pas de lecture depuis ${x.jours} jours</div></div>
-      <div class="a"><button data-b="pause_reprendre" data-t="${k}">Reprendre</button><button data-b="pause_plus_tard" data-t="${k}">Plus tard</button><button class="danger" data-b="pause_arreter" data-t="${k}" data-nom="${esc(x.titre)}">Arrêter le suivi</button></div></div>`}).join(""):`<p class="vide">Aucune série délaissée depuis plus de ${(MEN&&MEN.reglages&&MEN.reglages.jours_abandon)||60} jours.</p>`)
+      <div class="a"><button type="button" data-b-fiche="${k}" data-nom="${esc(x.titre)}"${urlOk(x.poster)?` data-poster="${esc(x.poster)}"`:""}>Ouvrir la fiche</button><button data-b="pause_reprendre" data-t="${k}">Je la reprends</button><button data-b="pause_plus_tard" data-t="${k}">Plus tard</button><button class="danger" data-b="pause_arreter" data-t="${k}" data-nom="${esc(x.titre)}">Arrêter le suivi</button></div></div>`}).join(""):`<p class="vide">Aucune série délaissée depuis plus de ${(MEN&&MEN.reglages&&MEN.reglages.jours_abandon)||60} jours.</p>`)
     +(ar.length?`<div class="detail" style="margin-top:8px">Suivi arrêté :</div>`+ar.map(x=>`<div class="ligne-b"><div class="c"><div class="t">${esc(x.titre)}</div><div class="s">arrêté le ${esc(x.depuis)}</div></div><div class="a"><button data-b="pause_resuivre" data-t="tv:${x.tmdb}">Reprendre le suivi</button></div></div>`).join(""):"");
   const sa=BIL.sante||{};
   $("#b-sante").innerHTML=`Santé de la médiathèque : ${esc(typeof sa.texte==="string"&&sa.texte?sa.texte:"pas encore relevée")} · <a href="${lienService(3010)}" rel="noopener">voir le détail ${ic("external-link")}</a>`;
@@ -863,6 +894,7 @@ document.addEventListener("change",async e=>{
   const c=e.target.closest("[data-sel]");if(c){c.checked?SEL.add(c.dataset.sel):SEL.delete(c.dataset.sel);rendreMenage();return}
   const s=e.target.closest("select[data-r]");if(s){const d=await actionB({action:"menage_reglage",[s.dataset.r]:s.value});msg(d.message||"Fait.");chargerBilan()}
 });
+document.addEventListener("click",e=>{const f=e.target.closest("[data-b-fiche]");if(!f)return;const [t,i]=f.dataset.bFiche.split(":");if(/^(tv|movie)$/.test(t)&&+i)ouvrirFiche({type:t,tmdb:+i,titre:f.dataset.nom||"",poster:urlOk(f.dataset.poster),_m:"bilan"})});   // L4-ecrans 27/12 : Séries en pause › « Ouvrir la fiche » (v2 : avec l'affiche, image d'abord)
 document.addEventListener("click",async e=>{
   const b=e.target.closest("[data-b],[data-r=trident]");if(!b)return;
   if(b.dataset.r==="trident"){const on=b.getAttribute("aria-pressed")!=="true";
@@ -871,7 +903,7 @@ document.addEventListener("click",async e=>{
   const a=b.dataset.b;
   if(a==="menage_selection"){
     const it=(MEN.items||[]).filter(x=>SEL.has(x.type+":"+x.tmdb));if(!it.length)return;
-    const go=it.reduce((s,x)=>s+x.go,0).toFixed(1);
+    const go=it.reduce((s,x)=>s+x.go,0).toFixed(1).replace(".",",");
     if(!await confirmerPage("Supprimer ces "+it.length+" titre(s) ("+go+" Go) ?\n\n"+it.map(x=>"• "+x.titre+(x.trident?" (disque de la maison, fichier réel)":"")).join("\n")+"\n\nIls restent 14 jours dans la corbeille de la médiathèque."))return;
     b.disabled=true;let ok=0;
     for(const x of it){const d=await actionB({action:"menage_supprimer",type:x.type,tmdb:x.tmdb,confirme:true});if(d.ok){ok++;SEL.delete(x.type+":"+x.tmdb)}else msg(d.message||"Refusé.")}
@@ -962,9 +994,10 @@ const FPRE=new Map();
 document.addEventListener("pointerdown",e=>{const b=e.target.closest('[data-a="fiche"][data-k]');if(!b)return;const o=CARTES.get(b.dataset.k);if(!o||!o.tmdb||!o.type)return;
   const uf=`/w/fiche?type=${o.type}&tmdb=${o.tmdb}&profil=${profil}`;if(FPRE.has(uf))return;const p=j(uf);p.catch(()=>{});FPRE.set(uf,p);setTimeout(()=>FPRE.delete(uf),20000)},{passive:true});
 /* revue design 24/12 (bloquant 5) : fiche en échec = message centré, icône, « Réessayer » et « Retour » (avant : texte sous le bouton retour) */
-function ficheEchec(o,texte){
-  const c=$("#f-corps");c.innerHTML=`<div class="f-echec" role="alert"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><p>${esc(texte)}</p><div class="f-echec-bts"><button type="button" class="prim" data-f-re>Réessayer</button><button type="button" data-f-ret>Retour</button></div></div>`;
-  c.querySelector("[data-f-re]").onclick=()=>ficheTMDb(o);
+/* L1-fiche-film (27/12) : titre refusé par le filtre Enfants (refuse:true) : seulement « Retour » ; « Réessayer » ne menait à rien */
+function ficheEchec(o,texte,refuse){
+  const c=$("#f-corps");c.innerHTML=`<div class="f-echec" role="alert"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><p>${esc(texte)}</p><div class="f-echec-bts">${refuse?"":`<button type="button" class="prim" data-f-re>Réessayer</button>`}<button type="button" data-f-ret>Retour</button></div></div>`;
+  const re=c.querySelector("[data-f-re]");if(re)re.onclick=()=>ficheTMDb(o);
   c.querySelector("[data-f-ret]").onclick=()=>{const x=$("#fiche>.fermer"),d=$("#fiche");if(x)x.click();else if(d.open)d.close()};
 }
 async function ficheTMDb(o){
@@ -978,7 +1011,7 @@ async function ficheTMDb(o){
   let f;
   try{const uf=`/w/fiche?type=${o.type}&tmdb=${o.tmdb}&profil=${profil}`;const pre=FPRE.get(uf);FPRE.delete(uf);f=await (pre||j(uf))}catch(e){if(n===window.ficheN)ficheEchec(o,"La fiche n'a pas pu être chargée : le serveur ne répond pas pour l'instant.");return false}
   if(n!==window.ficheN||!dlg.open)return false;
-  if(f.erreur){ficheEchec(o,f.erreur);return false}
+  if(f.erreur){ficheEchec(o,f.erreur,f.refuse===true);return false}
   const k=garder(Object.assign({},o,f,{_m:"fiche"}));
   const mien=(VUE.demandes||[]).find(d=>d.type===f.type&&+d.tmdb===+f.tmdb);
   let act="";
@@ -994,7 +1027,7 @@ async function ficheTMDb(o){
   if(o._sec==="pourtoi"&&VIT.source_pour_toi==="gouts")act+=`<button data-a="ignorer" data-k="${k}">Ne plus proposer</button>`;
   const plates=(f.plateformes||[]).length?`<div class="plates"><span style="background:none;padding:0">En streaming en France :</span>${f.plateformes.map(p=>`<span>${urlOk(p.logo)?`<img src="${esc(p.logo)}" alt="">`:""}${esc(p.nom)}</span>`).join("")}</div>`:"";
   const genres=(f.genres||[]).slice(0,3).map(g=>g.charAt(0).toUpperCase()+g.slice(1)).join(", ");
-  const meta=[typeTxt(f.type),f.annee,f.duree?(f.type==="tv"?hm(f.duree)+" / épisode":hm(f.duree)):null,f.saisons?f.saisons+" saison"+(f.saisons>1?"s":""):null,f.chaine,f.certif?(/^\d+$/.test(f.certif)?f.certif+" ans":f.certif):null].filter(Boolean).map(esc).join(" · ")+(f.note?(" · "+ic("star","l")+" "+(+f.note).toFixed(1)):"");
+  const meta=[typeTxt(f.type),f.annee,f.duree?(f.type==="tv"?hm(f.duree)+" / épisode":hm(f.duree)):null,f.saisons?f.saisons+" saison"+(f.saisons>1?"s":""):null,f.chaine,f.certif?(/^\d+$/.test(f.certif)?f.certif+" ans":f.certif):null].filter(Boolean).map(esc).join(" · ")+(f.note?(" · "+ic("star","l")+" "+(+f.note).toFixed(1).replace(".",",")):"");
   const q=f.qualite||[];
   const qual=`<div class="bloc"${f.qualite_source==="mediatheque"?` data-hc-titre="${esc(f.titre||o.titre||"")}" data-hc-annee="${esc(f.annee||o.annee||"")}" data-hc-type="${esc(f.type||o.type||"")}" data-hc-tmdb="${esc(f.tmdb||o.tmdb||"")}"`:""}><h4>Qualité et langue</h4>
      ${q.length?`<div class="badges">${badgesTech(q)}</div><div class="detail">${f.qualite_source==="mediatheque"?"Version dans ta médiathèque":"Version trouvable tout de suite (vérifiée)"}${f.langue_dispo?" · "+esc(f.langue_dispo):""}</div>`:f.langue_dispo?`<div class="detail">Disponible : ${esc(f.langue_dispo)}</div>`:""}
@@ -1003,14 +1036,17 @@ async function ficheTMDb(o){
      ${bo&&bo.texte?`<span class="bonne ${bo.etat==="dispo"?"dispo":""}">${esc(bo.texte)}</span>`:""}${f.type==="movie"&&(so.jalons||[]).length?`<div class="detail" style="margin-top:6px">Dates annoncées ; le Blu-ray et le 4K UHD ne sont pas distingués.</div>`:""}</div>`:"";
   const eq=(f.realisation||[]).map(n=>({nom:n,role:"Réalisation"})),dist=f.casting||[];   // lot Ce soir : chaque nom ouvre la recherche (ce_soir.js) ; le nom reste seul dans le premier nœud (résumé « Équipe » de design.js)
   const cast=eq.length||dist.length?`<div class="bloc"><h4>${eq.length?"De "+esc(f.realisation.join(", "))+(dist.length?" · avec":""):"Avec"}</h4><div class="casting">${eq.concat(dist).map(c=>`<span><button type="button" class="pers" data-pers="${esc(c.nom)}" title="Chercher ses titres">${esc(c.nom)}</button>${c.role?`<small>${esc(c.role)}</small>`:""}</span>`).join("")}</div></div>`:"";
+  /* audits-20261227 : titre d'origine (titre_orig de /w/fiche) sous le titre, s'il diffère une fois normalisé ; affichage seul, masqué pour le profil Enfants */
   const fond=urlOk(f.fanart)?`background-image:url('${esc(f.fanart)}')`:"";
   $("#f-corps").innerHTML=`<div class="fiche-haut" id="f-haut" style="${fond}">${seule?"":`<button type="button" class="lire" data-a="ba-ici" data-k="${k}">${ic("play")} Bande-annonce</button>`}</div>
-    <div class="fiche-in">${urlOk(f.poster)?`<img src="${esc(f.poster)}" alt="">`:""}<div><h3 id="f-titre">${esc(f.titre)}</h3>
+    <div class="fiche-in">${urlOk(f.poster)?`<img src="${esc(f.poster)}" alt="">`:""}<div><h3 id="f-titre">${esc(f.titre)}</h3>${(O=>profil!=="enfants"&&O&&(norm(O)||O)!==(norm(f.titre)||String(f.titre||""))?`<div class="f-orig">${esc(O)}</div>`:"")(String(f.titre_orig||"").trim())}
       ${f.tagline?`<div class="tagline">${esc(f.tagline)}</div>`:""}
       <div class="meta">${meta}</div><div class="meta">${esc(genres)}${f.saga?" · "+esc(f.saga):""}</div>
-      <div class="badges">${badgeStatut(f.code,f.badge,f.date_fr)}${pDem}</div></div></div>
+      ${(R=>profil!=="enfants"&&(R.edition||R.langue)?`<p class="meta f-edlang${R.langue_niveau==="hors"?" hors":""}" id="f-edlang">${[R.edition,R.langue].filter(Boolean).map(esc).join(" · ")}</p>`:"")(f.reperes||{})}
+      <div class="badges">${badgeStatut(f.code,f.badge,f.date_fr,f.code==="verif"&&!(o._essais>=5))}${pDem}</div></div></div>
     <div class="fiche-txt">${f.resume?`<p class="f-resume">${esc(f.resume)}</p>`:""}${f.detail?`<p><strong>${esc(f.detail)}</strong></p>`:""}${jal}${qual}${cast}${plates}${o.raison?`<p class="detail">Pourquoi : ${esc(o.raison)}</p>`:""}</div>
     <div class="fiche-act">${act}<button type="button" data-a="partager" data-k="${k}" aria-label="Partager la fiche" title="Partager">${ic("share")}<span class="txt-p">Partager</span></button></div>`;
+  if(window.ficheHors)window.ficheHors(f._horsT||0);   // vague 3, lot 5 : fiche vue hors connexion (date, boutons d'écriture coupés)
   if(f.code==="verif"&&!(o._essais>=5)){o._essais=(o._essais||0)+1;setTimeout(()=>{if(dlg.open&&$("#f-titre")&&$("#f-titre").textContent===f.titre)ficheTMDb(o)},6000)}
   if(window.apresFiche)window.apresFiche(Object.assign({},o,f));   // portails-20261219 : choix Regarder / Télécharger, épisodes (options.js)
   return true;
@@ -1097,6 +1133,9 @@ document.addEventListener("click",async e=>{
 
 /* ---------- fiche des demandes arrivées (gestion) ---------- */
 async function ouvrirFiche(o){
+  /* remise-en-etat-20261226 : « Gérer ce titre » (Protéger du ménage, Meilleure qualité, Supprimer) n'apparaissait plus que depuis Plus › Demandes
+     (rangée « Arrivés récemment » de l'accueil remplacée le 25/12) : une fiche ouverte d'ailleurs reprend la demande arrivée du même titre */
+  if(o&&o.id==null&&o.tmdb&&profil!=="enfants"){const d=(VUE.demandes||[]).find(x=>x.section==="recents"&&(x.code==="disponible"||x.code==="partiel")&&x.type===o.type&&+x.tmdb===+o.tmdb);if(d)o=Object.assign({},o,d)}
   if(o.id!=null&&(o.code==="disponible"||o.code==="partiel")&&o.section==="recents"){
     if(!(await ficheTMDb(o)))return;   // pwa-bugs-20261222 : une autre fiche a été ouverte entre-temps : pas de bloc « Gérer » chez elle
     const txt=document.querySelector("#f-corps .fiche-txt");if(!txt)return;
@@ -1168,13 +1207,13 @@ document.querySelectorAll(".profils button").forEach(b=>b.addEventListener("clic
   if($("#q").value.trim().length>=3)$("#q").dispatchEvent(new Event("input"));
 }));
 
-document.addEventListener("visibilitychange",()=>{if(!document.hidden){chargerVue();chargerReprendre()}});
+document.addEventListener("retour-app",()=>chargerReprendre());   /* audit 26/12 : chargerVue est déjà rappelée par l'autre écoute (deux lectures à chaque retour) */
 if("serviceWorker" in navigator){
   /* revue fluidité 24/12 : versions calculées par le serveur (empreinte des fichiers) ; au retour au premier plan, on demande au service worker
      s'il y a une nouvelle version ; si oui (et seulement si aucune feuille n'est ouverte), on propose de recharger — jamais d'office */
   const aSw=navigator.serviceWorker.controller;
   navigator.serviceWorker.register("/sw.js").then(reg=>{
-    document.addEventListener("visibilitychange",()=>{if(!document.hidden)reg.update().catch(()=>{})});
+    document.addEventListener("retour-app",()=>{if(reg&&reg.update)reg.update().catch(()=>{})});
   }).catch(()=>{});
   navigator.serviceWorker.addEventListener("controllerchange",()=>{
     if(!aSw)return;   /* première installation : rien à proposer */
@@ -1199,15 +1238,17 @@ $("#f-annee").value=FILT.annee;
 document.querySelectorAll(".puce[data-fc]").forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.fc===FCAL.mode)));
 chargerVue();chargerVitrine();chargerReprendre();chargerListe();chargerSagas();
 </script>
-<script src="/options.js?v=18"></script><script src="/mobile.js?v=13"></script><script src="/garder.js?v=6"></script><!-- rapatriement-20261219 : carte « Garder sur le disque » (garder_disque.py) --><!-- portails-20261219 : Regarder / Télécharger, épisodes, tailles, provenance A/H (options.py) -->
-<script src="/tv.js?v=11"></script><script src="/remote.js?v=5"></script><!-- registre-20261219 : Lire sur la TV, télécommande, aide et Quoi de neuf (tv.py) -->
-<script src="/tvlg.js?v=1"></script><!-- pwa-tvlg-20261222 : allumer / éteindre la TV LG (tvlg.py ; exécution par la station) -->
+<script>/* L3-navigation (28/12) : profil des lectures de Ma liste lancées ci-dessus, et changement de profil depuis (lu par accueil.js) */window.L3_LISTE={p:profil,bouge:false};new MutationObserver(()=>{if(profil!==L3_LISTE.p)L3_LISTE.bouge=true}).observe(document.body,{attributes:true,attributeFilter:["class"]})</script>
+<script src="/horsligne.js?v=1"></script><script src="/options.js?v=22"></script><script src="/mobile.js?v=16"></script><script src="/garder.js?v=8"></script><!-- rapatriement-20261219 : carte « Garder sur le disque » (garder_disque.py) --><!-- portails-20261219 : Regarder / Télécharger, épisodes, tailles, provenance A/H (options.py) -->
+<script src="/tv.js?v=11"></script><script src="/bouchons.js?v=1"></script><script src="/minuteur.js?v=1"></script><!-- vague 3, lot 8 : second paquet (bouchons.js) ; un seul minuteur des barres de progression (minuteur.js) --><!-- registre-20261219 : Lire sur la TV, télécommande, aide et Quoi de neuf (tv.py) -->
+<!-- (lot 8 : tvlg.js dans le second paquet) pwa-tvlg-20261222 : allumer / éteindre la TV LG (tvlg.py ; exécution par la station) -->
+<!-- (lot 8 : salon.js dans le second paquet) idees-vague2-b (26/12) : mode « Salon », télécommande en grand (/#salon) -->
 <!-- assistant-20261219 : Demande à l'assistant (assistant.py), micro, actions TV confirmées -->
-<script src="/notes.js?v=9"></script><!-- notes-20261222 : notes, statut gardé / supprimé, page Gardés (notes.py) -->
-<script src="/vus.js?v=8"></script><!-- pwa-vus-20261222 : état vu / non vu, Mes notes, « Annuler » (vus.py ; écritures sur la box par scripts/vus-appliquer.py) -->
-<script src="/collec.js?v=6"></script><!-- collections-20261219 : onglet Collections ; Bilan : rétrospective et santé des fichiers (collec.py, retro.py) -->
+<script src="/notes.js?v=11"></script><!-- notes-20261222 : notes, statut gardé / supprimé, page Gardés (notes.py) -->
+<script src="/vus.js?v=10"></script><!-- pwa-vus-20261222 : état vu / non vu, Mes notes, « Annuler » (vus.py ; écritures sur la box par scripts/vus-appliquer.py) -->
+<!-- (lot 8 : collec.js dans le second paquet) collections-20261219 : onglet Collections ; Bilan : rétrospective et santé des fichiers (collec.py, retro.py) -->
 <script src="/versions.js?v=3"></script><!-- pwa-versions-20261222 : « Choisir la version » (versions.py) -->
-<script src="/memesaga.js?v=2"></script><script src="/affiche.js?v=5"></script><!-- pwa-suite-20261224 : À la une vivante (bande-annonce locale muette), logos (recap.py) --><!-- pwa-suite-20261224 : récap « Ton année » (recap.py) --><script src="/design.js?v=29"></script><script src="/regarder.js?v=7"></script><script src="/serie.js?v=2"></script><script src="/versions_ici.js?v=2"></script><!-- pwa-suite-20261224 (lot A) : fiche d'une série, qualité par saison (serie.py) --><!-- pwa-suite-20261224 : « À ton retour » (retour.py) --><script src="/vitrine.js?v=5"></script><script src="/navigation.js?v=4"></script><script src="/demandes.js?v=1"></script><script src="/accueil.js?v=2"></script><script src="/notifs.js?v=3"></script><script src="/gestes.js?v=1"></script><script src="/dejavu.js?v=1"></script><script src="/ce_soir.js?v=2"></script><script src="/ensemble.js?v=1"></script><script src="/sorties.js?v=2"></script><!-- pwa-suite-20261224 (lot 2) : Sorties (sorties.js, sorties_cal.py) --><!-- pwa-suite-20261224 (lot 1) : barre du bas à cinq entrées, Médiathèque, Demandes (navigation.js, mediatheque.py) --><script src="/intel.js?v=3"></script><!-- pwa-suite-20261224 (lot 2) : intelligence de la station (intelligence.py) --><!-- pwa-suite-20261224 : accueil vitrine (ordre, tuiles, rayons) --><!-- pwa-suite-20261224 : « Documentaires ARTE » (arte.py) --><!-- pwa-suite-20261224 : « Versions et qualité » (regarder.py) --><!-- pwa-design-20261223b : v=15, puis 16 (lot F ; options 16, mobile 10, tv 9, vus 6) --><!-- design-20261222 : couche de design (jetons, navigation, accueil, fiche…) ; à charger en dernier -->
-<script data-plus-tard src="/retro.js?v=4"></script><script data-plus-tard src="/recap.js?v=1"></script><script data-plus-tard src="/assistant.js?v=7"></script><script data-plus-tard src="/arte.js?v=1"></script><script data-plus-tard src="/retour.js?v=2"></script><script data-plus-tard src="/facon.js?v=1"></script><script data-plus-tard src="/guide.js?v=1"></script><script data-plus-tard src="/voyage.js?v=1"></script><script data-plus-tard src="/gardees.js?v=1"></script><script data-plus-tard src="/lexique_textes.js?v=1"></script><script data-plus-tard src="/lexique.js?v=2"></script><script data-plus-tard src="/push.js?v=1"></script><script data-plus-tard src="/sante.js?v=2"></script><script data-plus-tard src="/mes_disques.js?v=1"></script><!-- pwa-suite-20261224 (lot 4) : chargés après l'ouverture (paquet-suite.js) : Bilan, récap, assistant, ARTE, « À ton retour » -->
+<script src="/memesaga.js?v=2"></script><script src="/affiche.js?v=6"></script><!-- pwa-suite-20261224 : À la une vivante (bande-annonce locale muette), logos (recap.py) --><!-- pwa-suite-20261224 : récap « Ton année » (recap.py) --><script src="/design.js?v=37"></script><script src="/lisible.js?v=1"></script><script src="/regarder.js?v=7"></script><script src="/serie.js?v=4"></script><script src="/prochains.js?v=1"></script><script src="/precedemment.js?v=1"></script><script src="/versions_ici.js?v=2"></script><script src="/fiche_claire.js?v=1"></script><!-- pwa-suite-20261224 (lot A) : fiche d'une série, qualité par saison (serie.py) --><!-- pwa-suite-20261224 : « À ton retour » (retour.py) --><script src="/vitrine.js?v=5"></script><script src="/navigation.js?v=7"></script><script src="/demandes.js?v=2"></script><script src="/accueil.js?v=5"></script><script src="/ce_soir.js?v=3"></script><script src="/heures_enfants.js?v=1"></script><!-- pwa-suite-20261224 (lot 2) : Sorties (sorties.js, sorties_cal.py) --><!-- pwa-suite-20261224 (lot 1) : barre du bas à cinq entrées, Médiathèque, Demandes (navigation.js, mediatheque.py) --><!-- pwa-suite-20261224 (lot 2) : intelligence de la station (intelligence.py) --><!-- pwa-suite-20261224 : accueil vitrine (ordre, tuiles, rayons) --><!-- pwa-suite-20261224 : « Documentaires ARTE » (arte.py) --><!-- pwa-suite-20261224 : « Versions et qualité » (regarder.py) --><!-- pwa-design-20261223b : v=15, puis 16 (lot F ; options 16, mobile 10, tv 9, vus 6) --><!-- design-20261222 : couche de design (jetons, navigation, accueil, fiche…) ; à charger en dernier -->
+<script data-plus-tard src="/suite_avant.js?v=1"></script><script data-plus-tard src="/remote.js?v=6"></script><script data-plus-tard src="/tvlg.js?v=1"></script><script data-plus-tard src="/salon.js?v=1"></script><script data-plus-tard src="/collec.js?v=7"></script><script data-plus-tard src="/notifs.js?v=4"></script><script data-plus-tard src="/gestes.js?v=1"></script><script data-plus-tard src="/dejavu.js?v=1"></script><script data-plus-tard src="/ensemble.js?v=3"></script><script data-plus-tard src="/sorties.js?v=4"></script><script data-plus-tard src="/intel.js?v=4"></script><script data-plus-tard src="/heures_enfants_reglage.js?v=1"></script><script data-plus-tard src="/ou_en_es.js?v=1"></script><script data-plus-tard src="/tv_aide.js?v=1"></script><script data-plus-tard src="/design_suite.js?v=1"></script><script data-plus-tard src="/regarder_feuille.js?v=1"></script><script data-plus-tard src="/affiche_suite.js?v=1"></script><!-- 28/12 : aide, raccourcis clavier, « Versions et qualité » et « À choisir » (détail), carte home cinéma des Réglages au second paquet (bouchons.js) ; tv_aide avant design_suite avant lexique --><!-- intégration vague 3 (27/12) : feuille « Heures des enfants » et « Où en es-tu ? » au second paquet --><!-- vague 3, lot 8 (26/12) : ne servent pas à l'ouverture (bouchons.js) --><script data-plus-tard src="/retro.js?v=7"></script><script data-plus-tard src="/recap.js?v=1"></script><script data-plus-tard src="/assistant.js?v=8"></script><script data-plus-tard src="/arte.js?v=2"></script><script data-plus-tard src="/retour.js?v=2"></script><script data-plus-tard src="/facon.js?v=2"></script><script data-plus-tard src="/guide.js?v=1"></script><script data-plus-tard src="/voyage.js?v=1"></script><script data-plus-tard src="/gardees.js?v=1"></script><script data-plus-tard src="/lexique_textes.js?v=1"></script><script data-plus-tard src="/lexique.js?v=2"></script><script data-plus-tard src="/push.js?v=2"></script><script data-plus-tard src="/signaler.js?v=1"></script><script data-plus-tard src="/sante.js?v=3"></script><script data-plus-tard src="/progression.js?v=2"></script><script data-plus-tard src="/mes_disques.js?v=2"></script><script data-plus-tard src="/suite_apres.js?v=1"></script><!-- pwa-suite-20261224 (lot 4) : chargés après l'ouverture (paquet-suite.js) : Bilan, récap, assistant, ARTE, « À ton retour » -->
 </body>
 </html>

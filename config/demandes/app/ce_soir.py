@@ -3,6 +3,9 @@
   GET /w/ce-soir -> {ok, enfants, maj, defaut (groupe proposé d'abord)|null, creneaux[{id, libelle}],
                      groupes[{id, libelle, confiance, titres{creneau: [carte + {raison, ligne, episode}]}}]}
   GET /w/meme-realisateur?type=movie|tv&tmdb= -> {ok, titre, qui, items[carte]} ; items vide : pas de rayon.
+  GET /w/ce-soir/resume -> {ok, texte, reprendre{type, tmdb, titre, ligne, lien}|null, idees[3 × {type, tmdb, titre, raison, lien}], lien, maj}
+      (idees-vague2-b, 26/12) : quelques centaines d'octets pour l'app « Raccourcis » d'iOS (notification, widget d'une app tierce) ;
+      même calcul que l'accueil (Reprendre) et « Ce soir » (groupe proposé d'abord, 2 h) ; profil Enfants : mêmes règles, filtre commun en sortie.
 Sources, écrites par la station et lues de façon TOLÉRANTE (absentes, vides ou abîmées : réponse vide, jamais une erreur) :
 /data/fonctions/ce-soir.json et /data/fonctions/fiches/<film|serie>-<tmdb>.json.
 Seulement des titres chez soi au moment où la page lit (un titre supprimé depuis le calcul disparaît), jamais un titre écarté par un des
@@ -126,8 +129,40 @@ def meme_realisateur(genre, tmdb):
     return dict(vide, titre="Des mêmes réalisateurs" if t_(m.get("phrase")).startswith("Des") else "Du même réalisateur", qui=" et ".join(qui[:2]), items=items[:20])
 
 
+def _court(t, n):
+    t = re.sub(r"\s+", " ", t_(t)).strip()
+    return t if len(t) <= n else t[:n - 1].rstrip(" ,;:.") + "…"
+
+
+def resume(pid, enfants, cs_pid=None):
+    """Résumé de « Ce soir » pour l'app Raccourcis : la reprise la plus récente et trois idées. Lecture seule ; jamais d'erreur."""
+    ok_e = (lambda g, t, ti: not filtre_enfants.refuse(g, t, ti)) if enfants else (lambda g, t, ti: True)
+    lien = lambda x: "/#fiche/%s/%d" % (x["type"], x["tmdb"])
+    rep = None
+    for x in accueil.reprises(pid, enfants):
+        x = d_(x)
+        if x.get("type") in ("movie", "tv") and isinstance(x.get("tmdb"), int) and t_(x.get("titre")) and ok_e(x["type"], x["tmdb"], x["titre"]):
+            rep = {"type": x["type"], "tmdb": x["tmdb"], "titre": _court(x["titre"], 60), "ligne": _court(x.get("ligne"), 40), "lien": lien(x)}
+            break
+    c = ce_soir(cs_pid or pid, enfants)
+    g = next((y for y in c["groupes"] if y["id"] == c["defaut"]), c["groupes"][0] if c["groupes"] else None)
+    idees = []
+    if g:
+        ids = [y["id"] for y in c["creneaux"]]
+        for cr in (["deux_heures"] if "deux_heures" in ids else []) + ids:
+            for x in l_(g["titres"].get(cr)):
+                if len(idees) < 3 and (not rep or (x["type"], x["tmdb"]) != (rep["type"], rep["tmdb"])) and ok_e(x["type"], x["tmdb"], x["titre"]) \
+                        and all((x["type"], x["tmdb"]) != (y["type"], y["tmdb"]) for y in idees):
+                    idees.append({"type": x["type"], "tmdb": x["tmdb"], "titre": _court(x["titre"], 60), "raison": _court(x.get("raison"), 70), "lien": lien(x)})
+            if len(idees) >= 3:
+                break
+    bouts = (["Reprendre : %s%s." % (rep["titre"], " (%s)" % rep["ligne"] if rep["ligne"] else "")] if rep else []) \
+        + (["Ce soir : %s." % ", ".join(y["titre"] for y in idees)] if idees else [])
+    return {"ok": True, "texte": " ".join(bouts) or "Rien de prêt pour ce soir.", "reprendre": rep, "idees": idees, "lien": "/#ce-soir", "maj": c.get("maj") or 0}
+
+
 def route(h, meth, chemin):
-    if chemin not in ("/w/ce-soir", "/w/meme-realisateur") or meth != "GET":
+    if chemin not in ("/w/ce-soir", "/w/meme-realisateur", "/w/ce-soir/resume") or meth != "GET":
         return False
     if not h.exiger_web():
         return True
@@ -137,12 +172,18 @@ def route(h, meth, chemin):
             F = sys.modules.get("foyer")
             enf = filtre_enfants.actif(h)
             v = ce_soir("enfants" if enf else t_(F.qui() if F else "") or "parent", enf)
+        elif chemin == "/w/ce-soir/resume":                         # idees-vague2-b : même profil que /w/accueil (Reprendre) et /w/ce-soir
+            F = sys.modules.get("foyer")
+            enf, pid = filtre_enfants.actif(h), t_(F.qui() if F else "") or "parent"
+            v = resume("enfants" if enf and pid == "parent" else pid, enf, "enfants" if enf else pid)
         else:
             t = q.get("tmdb", "")
             ok = re.fullmatch(r"[1-9]\d{0,8}", t) and q.get("type") in ("movie", "tv")
             v = meme_realisateur(q["type"], int(t)) if ok else {"ok": True, "titre": "", "qui": "", "items": []}
     except Exception as e:                                       # jamais d'erreur à l'écran : l'entrée dit que ce n'est pas prêt, le rayon manque
         print("ce_soir : %s" % type(e).__name__, flush=True)
-        v = {"ok": True, "enfants": True, "maj": 0, "defaut": None, "creneaux": [], "groupes": []} if chemin == "/w/ce-soir" else {"ok": True, "titre": "", "qui": "", "items": []}
+        v = {"ok": True, "enfants": True, "maj": 0, "defaut": None, "creneaux": [], "groupes": []} if chemin == "/w/ce-soir" else \
+            {"ok": True, "texte": "Pas lisible pour l'instant.", "reprendre": None, "idees": [], "lien": "/#ce-soir", "maj": 0} if chemin == "/w/ce-soir/resume" else \
+            {"ok": True, "titre": "", "qui": "", "items": []}
     h.envoyer(200, v)
     return True

@@ -1,0 +1,7 @@
+{
+    "icon": "special://skin/extras/icons/eject.png",
+    "label": "Éjecter un disque",
+    "path": "RunPlugin(plugin://plugin.video.mes.disques/?action=ejecter)",
+    "target": "",
+    "guid": "guid-ejecter-disque"
+}

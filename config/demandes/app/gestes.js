@@ -1,5 +1,8 @@
 /* gestes.js (pwa-suite-20261224, lot Goûts) : feuille « Pas pour moi » (appui long sur une affiche, menu de la fiche), écran « Tes goûts » (#gouts).
-   Rien n'est supprimé de la médiathèque ; chaque geste s'annule. Pas pour le profil Enfants. */
+   Rien n'est supprimé de la médiathèque ; chaque geste s'annule. Pas pour le profil Enfants.
+   Vague 3, lot 16 : démarrage d'un profil adulte (moins de 5 notes) : une ligne de l'accueil « Note dix titres que tu connais » ouvre une
+   grille d'affiches (un toucher : J'aime, deux : J'adore, trois : retiré ; « Je n'aime pas » à part). Les notes passent par la route habituelle
+   (noterTitre de notes.js, /w/noter) ; « Passer » ou « C'est fait » ne la remontrent plus sur cet appareil pour ce profil. */
 (function(){
 const $=(s,r=document)=>r.querySelector(s);
 const E=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -19,6 +22,27 @@ const st=document.createElement("style");st.textContent=`
 .ge-n{margin:0 0 8px;font-size:14px;line-height:1.45;color:var(--t2)}
 .af-ap-non{min-height:44px;border:0;border-radius:12px;background:var(--s2);color:var(--t1);font:inherit;font-size:16px;font-weight:600;cursor:pointer}
 body.enfants #menu-plus [data-mv="gouts"]{display:none!important}
+#ge-dep{display:flex;align-items:center;gap:8px;margin:16px 0 0;padding:0 16px}
+#ge-dep .ge-dep-o{flex:1;min-width:0;display:flex;align-items:center;gap:12px;min-height:64px;padding:8px 16px;border:0;border-radius:var(--r,12px);background:var(--s1);color:var(--t1);font:inherit;font-weight:600;text-align:left;cursor:pointer}
+#ge-dep .ge-dep-o .ic{width:22px;height:22px;flex:none;color:var(--t2)}#ge-dep .ge-dep-o span{flex:1;min-width:0}
+#ge-dep .ge-dep-o small{display:block;margin-top:2px;font-size:14px;font-weight:400;color:var(--t2)}
+#ge-dep .ge-dep-p{flex:none;min-height:44px;min-width:44px;padding:0 12px;border:0;border-radius:999px;background:none;color:var(--t2);font:inherit;font-size:14px;cursor:pointer}
+body.enfants #ge-dep{display:none!important}
+#ge-dep-f .d-feuille-c{padding:0 16px 16px}
+.ge-dep-g{list-style:none;margin:8px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:14px 10px}
+.ge-dep-g li{min-width:0;display:flex;flex-direction:column;gap:4px}
+.ge-dep-a{position:relative;display:block;width:100%;aspect-ratio:2/3;padding:0;border:0;border-radius:8px;overflow:hidden;background:var(--s2);cursor:pointer}
+.ge-dep-a img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.ge-dep-a .sansimg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:6px;font-size:12px;color:var(--t2);text-align:center}
+.ge-dep-a b{position:absolute;left:6px;top:6px;max-width:calc(100% - 12px);padding:3px 8px;border-radius:999px;background:rgba(0,0,0,.72);color:#F2EEE6;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ge-dep-a b:empty{display:none}
+.ge-dep-a[data-niv="aime"],.ge-dep-a[data-niv="adore"]{outline:2px solid var(--t1);outline-offset:2px}
+.ge-dep-n{font-size:14px;font-weight:600;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ge-dep-x{min-height:44px;padding:0 6px;border:0;border-radius:10px;background:none;color:var(--t2);font:inherit;font-size:12px;text-align:left;cursor:pointer}
+.ge-dep-x[aria-pressed="true"]{color:var(--t1);font-weight:600}
+.ge-dep-fin{display:flex;align-items:center;gap:12px;position:sticky;bottom:0;margin:12px -16px -16px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:var(--s1)}
+.ge-dep-fin span{flex:1;min-width:0;font-size:14px;color:var(--t2)}
+.ge-dep-fin button{min-height:48px;padding:0 20px;border:0;border-radius:12px;background:var(--laiton);color:var(--sur-laiton,#15100A);font:inherit;font-size:16px;font-weight:600;cursor:pointer}
 `;document.head.appendChild(st);
 const lire=async ch=>{try{const r=await fetch(ch,{credentials:"same-origin"});const d=r.ok?await r.json():null;return d&&d.ok===true?d:null}catch(e){return null}};
 async function poster(ch,c){let d=null;try{const r=await fetch(ch,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","X-Requested-With":"demandes"},body:JSON.stringify(c)});d=await r.json()}catch(e){}
@@ -86,4 +110,50 @@ function entree(){const mp=$("#menu-plus");if(!mp||mp.querySelector('[data-mv="g
 setTimeout(entree,300);addEventListener("load",()=>setTimeout(entree,350));
 
 if(location.hash==="#gouts")window.montrerVue("gouts",true);
+
+/* ---------- vague 3, lot 16 : démarrage d'un profil adulte ---------- */
+const LIB={aime:"J'aime",adore:"J'adore",aime_pas:"Je n'aime pas"};
+const quiDep=()=>{try{return window.QUI||"parent"}catch(e){return "parent"}};
+const cleDep=()=>"gouts-depart:"+quiDep();
+const stDep={get(){try{return localStorage.getItem(cleDep())||""}catch(e){return "x"}},set(v){try{localStorage.setItem(cleDep(),v)}catch(e){}}};
+/* niveau suivant d'un toucher sur l'affiche : fonction pure (essai : scripts/tests/pwa-depart-20261226-tests.py) */
+function nivSuivant(n){return n==="aime"?"adore":n==="adore"?"":"aime"}
+let DEP=null,NOTES_DEP={};
+function ligneDep(){
+  if(enf()||!DEP||!DEP.montrer||stDep.get())return;
+  const vA=$("#vue-accueil");if(!vA||$("#ge-dep"))return;
+  const s=document.createElement("section");s.id="ge-dep";s.setAttribute("aria-label","Faire connaissance");
+  s.innerHTML=`<button type="button" class="ge-dep-o" data-ge-dep>${I("star")}<span>Note dix titres que tu connais<small>Deux minutes, pour que « Pour toi » te ressemble.</small></span>${I("chevron-right")}</button><button type="button" class="ge-dep-p" data-ge-dep-passer>Passer</button>`;
+  const ref=$("#ac-rayons");if(ref&&ref.parentNode===vA)vA.insertBefore(s,ref);else vA.prepend(s)}
+function retirerDep(v){stDep.set(v);const s=$("#ge-dep");if(s)s.remove()}
+async function chargerDep(){
+  if(enf()||stDep.get())return;
+  const d=await lire("/w/gouts/depart");if(!d||!Array.isArray(d.titres))return;
+  DEP={montrer:d.montrer===true,titres:L_(d.titres).filter(x=>(x.type==="movie"||x.type==="tv")&&+x.tmdb>0&&T(x.titre))};
+  ligneDep()}
+function feuilleDep(){
+  if(enf()||!DEP||typeof window.designFeuille!=="function")return;
+  const f=window.designFeuille("ge-dep-f","Ce que tu connais"),c=$(".d-feuille-c",f);
+  const nb=()=>Object.values(NOTES_DEP).filter(Boolean).length;
+  const pied=()=>{const n=nb();return n?`${n} noté${n>1?"s":""}${n<10?` sur 10`:""}. « Pour toi » en tiendra compte à sa prochaine mise à jour.`:"Un toucher : J'aime. Deux : J'adore. Passe ceux que tu ne connais pas."};
+  const carte=(x,i)=>{const n=NOTES_DEP[x.type+":"+x.tmdb]||"",u=T(x.poster);
+    return `<li><button type="button" class="ge-dep-a" data-dep="${i}" data-niv="${n}" aria-label="${E(x.titre+(x.annee?" ("+x.annee+")":"")+" : "+(LIB[n]||"pas noté")+". Toucher pour "+(LIB[nivSuivant(n==="aime_pas"?"":n)]||"retirer la note"))}">${/^(https:\/\/|\/w\/img\/)/.test(u)?`<img src="${E(u)}" alt="" loading="lazy" decoding="async">`:`<span class="sansimg">${E(x.titre)}</span>`}<b>${E(LIB[n]||"")}</b></button>
+      <span class="ge-dep-n">${F(x.titre)}</span><button type="button" class="ge-dep-x" data-dep-non="${i}" aria-pressed="${n==="aime_pas"}">Je n'aime pas</button></li>`};
+  const rendre=()=>{c.innerHTML=`<p class="ge-n">Des titres très connus de ta médiathèque. Note ceux que tu as vus ; les notes vont dans « Mes notes », comme d'habitude.</p>
+    <ul class="ge-dep-g">${DEP.titres.map(carte).join("")}</ul><div class="ge-dep-fin"><span id="ge-dep-pied" aria-live="polite">${E(pied())}</span><button type="button" data-dep-fin>C'est fait</button></div>`};
+  const maj=(i)=>{const x=DEP.titres[i],li=c.querySelector(`[data-dep="${i}"]`);if(!x||!li)return;const r=li.closest("li"),nv=document.createElement("ul");nv.innerHTML=carte(x,i);r.replaceWith(nv.firstElementChild);
+    const p=$("#ge-dep-pied",c);if(p)p.textContent=pied()};
+  c.onclick=async e=>{
+    if(e.target.closest("[data-dep-fin]")){f.close();retirerDep("fait");if(nb()&&typeof msg==="function")msg("Merci : « Pour toi » en tiendra compte à sa prochaine mise à jour.","ok");return}
+    const a=e.target.closest("[data-dep]"),b=e.target.closest("[data-dep-non]");if(!a&&!b)return;
+    const i=+(a||b).dataset[a?"dep":"depNon"],x=DEP.titres[i];if(!x||typeof window.noterTitre!=="function")return;
+    const k=x.type+":"+x.tmdb,cur=NOTES_DEP[k]||"",niv=a?nivSuivant(cur==="aime_pas"?"":cur):(cur==="aime_pas"?"":"aime_pas");
+    const d=await window.noterTitre({type:x.type,tmdb:+x.tmdb,titre:x.titre,annee:x.annee||null},niv||"aucune",a||b);
+    if(d&&d.ok!==false){NOTES_DEP[k]=niv;maj(i)}};
+  rendre();if(!f.open)f.showModal()}
+document.addEventListener("click",e=>{
+  if(e.target.closest("[data-ge-dep-passer]")){retirerDep("passe");if(typeof msg==="function")msg("D'accord. Tu pourras noter des titres depuis leur fiche.","ok");return}
+  if(e.target.closest("[data-ge-dep]"))feuilleDep()});
+window.goutsDepart=feuilleDep;
+if(document.readyState==="complete")setTimeout(chargerDep,1200);else addEventListener("load",()=>setTimeout(chargerDep,1200));
 })();

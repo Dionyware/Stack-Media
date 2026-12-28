@@ -14,6 +14,12 @@ externe sont cherchés ; Bazarr écrit <nom>.fr.srt à côté).
 Rythme : PAR_PASSAGE recherches par passage, PAUSE s d'écart, deux passages par jour (minuterie media-bazarr-films-vo) : quelques dizaines
 par jour, sous les limites des fournisseurs. Un film sans résultat est relancé après RELANCE_J jours, ESSAIS_MAX fois au plus.
 Bilan : une ligne « Sous-titres français ajoutés : N » par passage qui en a trouvé (classe B, au bilan).
+audits-20261227 : un film resté sans résultat après ESSAIS_MAX recherches n'est plus seulement écarté : il est inscrit dans
+<DOSSIER>/introuvables.json (titre, chemin vu de Radarr, essais), à reprendre par sous-titres-ia (génération locale d'un .ia.fr.srt à côté)
+ou à la main ; --etat l'affiche. Jamais d'orientation vers un remplacement du fichier vidéo. Chaque passage note aussi son rendement
+(trouvés / cherchés) et le nombre d'introuvables dans l'état.
+audits-20261227 (reprise après contre-vérification) : aucun autre script ne lit introuvables.json (ni sous-titres-ia, outil manuel non
+généralisé, ni le Bilan du matin) : la liste est montrée par --etat et sert à lancer sous-titres-ia à la main, rien de plus.
 usage : python3 -I bazarr-films-vo.py --etat | --simuler [--n N] | --appliquer [--n N] | --retour
         --retour : arrête la minuterie (les .srt déjà posés restent : ce sont des fichiers à côté, sans effet sur la vidéo)."""
 import json, os, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
@@ -28,12 +34,20 @@ except Exception:                                                # le journal ne
 DOSSIER = os.environ.get("BAZARR_VO_ETAT", "/var/lib/media-bazarr-vo")
 ETAT = DOSSIER + "/etat.json"
 JOURNAL = DOSSIER + "/vo.log"
+INTROUVABLES = DOSSIER + "/introuvables.json"     # audits-20261227 : titres sans sous-titre français après ESSAIS_MAX recherches
 BAZARR, RADARR = "http://127.0.0.1:6767", "http://127.0.0.1:7878/api/v3"
 DATA = "/srv/media-stack/config/demandes/data"
 PRIORITE = DATA + "/intelligence/anticiper/priorite.json"
 MA_LISTE = DATA + "/ma-liste.json"
 PAR_PASSAGE, PAUSE, ATTENTE = 15, 60, 90
 RELANCE_J, ESSAIS_MAX = 14, 3
+# lectures-debrid-20261228 : un .srt trouvé est synchronisé par Bazarr (use_subsync, ffsubsync), qui lit le film ENTIER. Sur un lien AllDebrid,
+# tout le fichier passe par le cache rclone (500 Go, toujours plein) et en chasse autant : le 28/12, 116 Go en 25 min pour 3 films,
+# le 27/12 190 Go pour 3 autres. Au plus LIENS_PAR_PASSAGE films liés à AllDebrid cherchés par passage ;
+# les suivants restent dans la file à leur rang (aucun essai compté) et passent aux passages suivants. 0 = aucune limite (comportement d'avant).
+LIENS_PAR_PASSAGE = int(os.environ.get("BAZARR_VO_LIENS_PAR_PASSAGE", "2"))
+RACINES_HOTE = (("/data/library/", "/srv/media/library/"), ("/data/trident/films/", "/srv/media/trident/Films/"))
+PREFIXES_DEBRID = ("/mnt/debrid/", "/srv/media/debrid/")
 LANGUES = {"english": "eng", "japanese": "jpn", "spanish": "spa", "german": "ger", "italian": "ita", "korean": "kor", "chinese": "chi",
            "mandarin": "chi", "cantonese": "chi", "portuguese": "por", "russian": "rus", "swedish": "swe", "danish": "dan", "norwegian": "nor",
            "dutch": "dut", "hindi": "hin", "turkish": "tur", "polish": "pol", "thai": "tha", "hebrew": "heb", "arabic": "ara", "finnish": "fin",
@@ -70,6 +84,44 @@ def sauver(e):
     tmp = ETAT + ".tmp"
     json.dump(e, open(tmp, "w"), ensure_ascii=False, indent=1)
     os.replace(tmp, ETAT)
+
+
+def introuvables(elements, essais_max=None, resolus=()):
+    """audits-20261227 : éléments de l'état (films ou épisodes) restés sans sous-titre français après essais_max recherches, sauf ceux
+    qui en ont un depuis (resolus : clés en texte). Pure (testée hors ligne). -> liste triée par date du dernier essai."""
+    m = ESSAIS_MAX if essais_max is None else essais_max
+    out = []
+    for k, v in (elements or {}).items():
+        v = v if isinstance(v, dict) else {}
+        try:
+            essais = int(v.get("essais") or 0)
+        except (TypeError, ValueError):
+            continue
+        if v.get("res") != "trouve" and essais >= m and str(k) not in resolus:
+            out.append(dict(v, cle=str(k)))
+    out.sort(key=lambda x: (x.get("date") or "", x["cle"]))
+    return out
+
+
+def ecrire_introuvables(chemin, quoi, liste, essais_max=None):
+    """audits-20261227 : liste « sous-titres introuvables » (écriture atomique), lue par --etat et à reprendre par sous-titres-ia ou à la main."""
+    os.makedirs(os.path.dirname(chemin), mode=0o700, exist_ok=True)
+    doc = {"date": time.strftime("%F %T"), "quoi": quoi, "essais_max": ESSAIS_MAX if essais_max is None else essais_max, "n": len(liste),
+           "a_faire": "aucun sous-titre français trouvé par Bazarr après ces recherches : générer un .ia.fr.srt à côté (scripts/sous-titres-ia, "
+                      "--simuler d'abord) ou poser un .srt à la main ; le fichier vidéo n'est jamais remplacé",
+           "elements": liste}
+    tmp = chemin + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(doc, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, chemin)
+
+
+def lire_introuvables(chemin):
+    try:
+        d = json.load(open(chemin, encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
 
 def fr_externe(m):
@@ -114,6 +166,38 @@ def rangs_priorite(priorite, ma_liste):
     return out
 
 
+def lien_debrid(chemin):
+    """lectures-debrid-20261228 : vrai si le fichier (chemin vu de Radarr) est un lien symbolique vers le montage AllDebrid. Lit le lien seulement
+    (os.readlink) : jamais d'accès au montage rclone. Chemin absent, inconnu ou fichier ordinaire : faux."""
+    if not chemin:
+        return False
+    for a, b in RACINES_HOTE:
+        if chemin.startswith(a):
+            chemin = b + chemin[len(a):]
+            break
+    try:
+        return os.readlink(chemin).startswith(PREFIXES_DEBRID)
+    except OSError:
+        return False
+
+
+def choisir(cand, n, liens_max=None, est_lien=lien_debrid):
+    """lectures-debrid-20261228 : les n premiers candidats dans l'ordre, dont au plus liens_max liés à AllDebrid (les suivants restent dans
+    la file, sans essai compté). Renvoie (lot, nombre de liens remis au passage suivant). Pure si est_lien l'est."""
+    liens_max = LIENS_PAR_PASSAGE if liens_max is None else liens_max
+    lot, liens, differes = [], 0, 0
+    for x in cand:
+        if len(lot) >= n:
+            break
+        x["lien"] = bool(est_lien(x.get("chemin")))
+        if x["lien"] and liens_max > 0 and liens >= liens_max:
+            differes += 1
+            continue
+        liens += x["lien"]
+        lot.append(x)
+    return lot, differes
+
+
 def candidats(films_radarr, films_bazarr, etat, rangs, maintenant=None):
     """Liste ordonnée des films à chercher et compteurs. Pure (testée hors ligne)."""
     maintenant = maintenant or time.time()
@@ -136,7 +220,7 @@ def candidats(films_radarr, films_bazarr, etat, rangs, maintenant=None):
             cpt["attente"] += 1; continue
         palier, rang = rangs.get(int(f.get("tmdbId") or 0), (2, 0))
         out.append({"id": f["id"], "tmdb": f.get("tmdbId"), "titre": "%s (%s)" % (f.get("title"), f.get("year")), "palier": palier, "rang": rang,
-                    "ajoute": f.get("added") or "", "essais": d.get("essais", 0)})
+                    "ajoute": f.get("added") or "", "essais": d.get("essais", 0), "chemin": (f.get("movieFile") or {}).get("path")})
     out.sort(key=lambda x: (x["palier"], x["rang"], x["essais"], [-ord(c) for c in x["ajoute"]]))
     return out, cpt
 
@@ -159,12 +243,16 @@ def passage(simuler, n, maintenant=None):
     log("films en VO : %d ; avec .srt français : %d ; sans : %d (à chercher maintenant %d : bientôt %d, Ma liste %d, reste %d ; en attente de "
         "relance %d ; abandonnés %d)%s" % (cpt["vo"], cpt["avec_srt"], cpt["sans_srt"], len(cand), paliers[0], paliers[1], paliers[2],
                                           cpt["attente"], cpt["abandon"], "  [simulation]" if simuler else ""))
+    lot, differes = choisir(cand, n)
+    if differes:
+        log("  %d film(s) liés à AllDebrid remis au passage suivant (au plus %d par passage : la synchronisation lit le film entier)"
+            % (differes, LIENS_PAR_PASSAGE))
     if simuler:
-        for x in cand[:n]:
-            log("  chercherait %s [%s]" % (x["titre"], ("bientôt", "Ma liste", "reste")[x["palier"]]))
+        for x in lot:
+            log("  chercherait %s [%s]%s" % (x["titre"], ("bientôt", "Ma liste", "reste")[x["palier"]], " [lien AllDebrid]" if x.get("lien") else ""))
         return cpt, cand
     trouves = []
-    for i, x in enumerate(cand[:n]):
+    for i, x in enumerate(lot):
         debut = time.time()
         q = urllib.parse.urlencode({"radarrid": x["id"], "language": "fr", "forced": "False", "hi": "False"})
         res = "ok"
@@ -186,7 +274,7 @@ def passage(simuler, n, maintenant=None):
             time.sleep(10)
         d = etat["films"].get(str(x["id"])) or {}
         etat["films"][str(x["id"])] = {"t": time.time(), "date": time.strftime("%F %T"), "res": "trouve" if ok else "rien",
-                                      "essais": d.get("essais", 0) + (0 if ok else 1), "titre": x["titre"]}
+                                      "essais": d.get("essais", 0) + (0 if ok else 1), "titre": x["titre"], "chemin": x.get("chemin")}
         sauver(etat)
         if ok:
             trouves.append(x["titre"])
@@ -194,12 +282,22 @@ def passage(simuler, n, maintenant=None):
                         ("film-%s" % x["tmdb"]) if x.get("tmdb") else "film-r%s" % x["id"], titre=x["titre"], langue="fre")
         log("  %s [%s] : %s%s" % (x["titre"], ("bientôt", "Ma liste", "reste")[x["palier"]], "TROUVÉ" if ok else "rien pour l'instant",
                                    "" if res == "ok" or ok else " [" + res + "]"))
-        if i < min(n, len(cand)) - 1:
+        if i < len(lot) - 1:
             time.sleep(max(0, PAUSE - (time.time() - debut)))
-    etat["passages"] = (etat.get("passages") or [])[-60:] + [{"date": time.strftime("%F %T"), "cherches": min(n, len(cand)),
-                                                              "trouves": len(trouves), "restants": max(0, len(cand) - n)}]
+    # audits-20261227 : titres sans résultat après ESSAIS_MAX recherches -> liste « introuvables » (sous-titres-ia ou à la main)
+    chemins = {str(f.get("id")): (f.get("movieFile") or {}).get("path") for f in films_r}
+    perdus = introuvables(etat["films"], resolus={str(m.get("radarrId")) for m in films_b if fr_externe(m)})
+    for x in perdus:
+        x["chemin"] = x.get("chemin") or chemins.get(x["cle"])
+    ecrire_introuvables(INTROUVABLES, "films", perdus)
+    cherches = len(lot)
+    etat["passages"] = (etat.get("passages") or [])[-60:] + [{"date": time.strftime("%F %T"), "cherches": cherches,
+                                                              "trouves": len(trouves), "restants": max(0, len(cand) - cherches),
+                                                              "rendement": round(len(trouves) / cherches, 2) if cherches else None,
+                                                              "introuvables": len(perdus)}]
     sauver(etat)
-    log("passage : %d cherchés, %d trouvés, %d restants" % (min(n, len(cand)), len(trouves), max(0, len(cand) - n)))
+    log("passage : %d cherchés, %d trouvés, %d restants ; introuvables après %d recherches : %d (%s)"
+        % (cherches, len(trouves), max(0, len(cand) - cherches), ESSAIS_MAX, len(perdus), INTROUVABLES))
     if trouves:
         lc.ntfy("Sous-titres français ajoutés : %d" % len(trouves), ", ".join(trouves[:8]) + (" …" if len(trouves) > 8 else ""), categorie="soustitres")
     return cpt, cand
@@ -210,7 +308,20 @@ def bilan():
     t = sum(1 for v in e["films"].values() if v.get("res") == "trouve")
     print("films cherchés : %d ; .srt français trouvés : %d ; derniers passages :" % (len(e["films"]), t))
     for p in (e.get("passages") or [])[-6:]:
-        print("  %s : %d cherchés, %d trouvés, %d restants" % (p["date"], p["cherches"], p["trouves"], p["restants"]))
+        print("  %s : %d cherchés, %d trouvés, %d restants" % (p["date"], p["cherches"], p["trouves"], p["restants"])
+              + (" (rendement %d %%)" % round(100 * p["rendement"]) if p.get("rendement") is not None else ""))
+    montrer_introuvables(INTROUVABLES)
+
+
+def montrer_introuvables(chemin):
+    """audits-20261227 : rappel au bilan (--etat) des titres sans sous-titre français après ESSAIS_MAX recherches."""
+    d = lire_introuvables(chemin)
+    el = d.get("elements") or []
+    print("sous-titres introuvables après %s recherches : %d (%s)" % (d.get("essais_max", ESSAIS_MAX), len(el), chemin))
+    for x in el[:10]:
+        print("  %s%s" % (x.get("titre") or x.get("serie") or x.get("cle"), (" " + x["code"]) if x.get("code") else ""))
+    if el:
+        print("  que faire : %s" % d.get("a_faire", ""))
 
 
 def retour():

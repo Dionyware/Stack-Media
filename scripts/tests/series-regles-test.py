@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """series-nouveautes-20261225 : A8 (trois phrases au lieu de « déjà au mieux »), A4 / A7 (règle pack ou épisodes). Hors ligne."""
 import datetime, os, sys, tempfile
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 os.environ.setdefault('QUALITE_DONNEES', tempfile.mkdtemp())
-sys.path.insert(0, '/srv/media-stack/scripts/qualite')
+sys.path.insert(0, PILE + '/scripts/qualite')
 import ameliorer as A
 ok = ko = 0
 def v(m, c, i=''):
@@ -38,7 +39,7 @@ v('saison en cours : épisode par épisode', A.regle_pack(dict(bb, finie=False),
 v('épisodes manquants : pack admis', A.regle_pack(dict(peu, manquants=2), 12.0) == (True, ''))
 # A1 / A2 : relevé par saison
 import importlib.util
-sp = importlib.util.spec_from_file_location('sr', '/srv/media-stack/scripts/qualite/series-releve.py'); SR = importlib.util.module_from_spec(sp); sp.loader.exec_module(SR)
+sp = importlib.util.spec_from_file_location('sr', PILE + '/scripts/qualite/series-releve.py'); SR = importlib.util.module_from_spec(sp); sp.loader.exec_module(SR)
 def fic(i, q, res, langues='English/French', st='French'):
     return {'id': i, 'size': 2e9, 'quality': {'quality': {'name': q, 'resolution': 0}}, 'mediaInfo': {'resolution': res, 'audioCodec': 'EAC3', 'audioChannels': 5.1, 'audioLanguages': langues, 'subtitles': st}}
 eps = [{'seasonNumber': 1, 'episodeNumber': i, 'episodeFileId': i, 'airDateUtc': '2010-01-01', 'monitored': True} for i in (1, 2, 3)] + \

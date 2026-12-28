@@ -264,6 +264,9 @@ notes.noter("parent", "movie", 98, niveau="aime", titre="Gladiator", source="PWA
 
 def synchro(hote):
     e = dict(os.environ, NOTES_SYNCHRO_HOTE=hote, KODI_RPC_PAUSE_S="0", NOTES_DB=D2 + "/notes.db")
+    # essais-donnees-20261227 : identifiants FACTICES pour le faux Kodi quand secrets/apps.env est absent (arbre de travail) ;
+    # lib_commun.env() lit d'abord secrets/, donc en production rien ne change.
+    e.setdefault("KODI_WEB_USER", "essai"); e.setdefault("KODI_WEB_PASSWORD", "essai-factice")
     return subprocess.run([sys.executable, "-I", S + "/notes-synchro.py", "--appliquer"], capture_output=True, text=True, env=e, timeout=120)
 
 

@@ -1,0 +1,14 @@
+# notifs-20261227 (point 4) : origine = scripts/media-pret-a-regarder.service du dépôt, copié dans /etc/systemd/system/ APRÈS la fusion.
+# Retour : python3 -I /srv/media-stack/scripts/pret-a-regarder.py --retour [--appliquer]
+[Unit]
+Description=Pret a regarder : une notification quand un nouvel episode d'une serie suivie est disponible (avec son sous-titre francais si VO)
+Documentation=file:///srv/media-stack/scripts/pret-a-regarder.py
+After=media-stack.service network-online.target
+OnFailure=media-notifier-echec@%n.service
+ConditionPathExists=/srv/media-stack/scripts/pret-a-regarder.py
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /srv/media-stack/scripts/pret-a-regarder.py --appliquer
+Nice=10
+TimeoutStartSec=10min

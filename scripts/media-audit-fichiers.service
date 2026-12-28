@@ -1,0 +1,49 @@
+[Unit]
+Description=Audit hebdomadaire EN LECTURE SEULE des fichiers de la bibliothèque (doublons, orphelins du pool, liens cassés, associations, tailles) (bibliotheque-reconciliation-20261226, reprise-20261227)
+Documentation=file:///srv/media-stack/scripts/bibliotheque/audit_fichiers.py
+After=media-stack.service local-fs.target
+OnFailure=media-notifier-echec@%n.service
+
+[Service]
+Type=oneshot
+# Code 1 = audit écrit mais incomplet (Radarr ou Sonarr injoignable) : pas un échec de l'unité, le rapport le dit lui-même. Code 3 = erreur inattendue (exception) : échec, OnFailure prévient.
+SuccessExitStatus=1
+ExecStart=/usr/bin/python3 -I /srv/media-stack/scripts/bibliotheque/audit_fichiers.py --sortie /var/lib/media-audit-fichiers
+TimeoutStartSec=45min
+Nice=19
+IOSchedulingClass=idle
+CPUWeight=10
+CPUQuota=50%
+MemoryMax=1G
+StateDirectory=media-audit-fichiers
+StateDirectoryMode=0755
+# Lecture seule partout sauf le dossier d'état ; root seulement pour lire secrets/{radarr,sonarr}.env (700 root) : aucune capacité gardée
+# sauf la lecture des dossiers de media (CAP_DAC_READ_SEARCH) ; jamais d'écriture sur le pool, le Trident ni la pile.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadOnlyPaths=/srv/media /srv/media-stack
+# InaccessiblePaths= : dossiers propres à la station d'origine, retirés de la copie publique (à adapter chez soi si besoin)
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# Radarr (7878) et Sonarr (8989) sur la boucle locale seulement : ni la box, ni ntfy, ni Internet
+IPAddressAllow=localhost
+IPAddressDeny=any
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @mount
+UMask=0022

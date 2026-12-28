@@ -87,6 +87,9 @@ export MAISON_ENV=$CONF/maison.env SECRETS_MAISON=$CONF/secrets-maison.env SECRE
 prepa_cache() { mkdir -p "$W/etat/$1/cache"; [[ -d $CACHE ]] && cp -al "$CACHE"/. "$W/etat/$1/cache/" 2>/dev/null || cp -a "$CACHE"/. "$W/etat/$1/cache/" 2>/dev/null || true; }
 GARDE=MAISON_ENV,SECRETS_MAISON,SECRETS_DIR,BOX_ENV,KIT_BOX_ETAT,KODI_FAUX,KODI_FAUX_HTTP,KODI_FAUX_SH,PATH   # variables du faux hôte gardées par sudo
 lancer() { local rc=0; "$INST" "$@" > "$W/sortie.txt" 2>&1 || rc=$?; return $rc; }
+# audits-20261227 : box neuve = serveur web de Kodi coupé = Kodi muet = état inconnu : le kit refuse d'arrêter Kodi sauf --forcer donné
+# au terminal ; script(1) donne un pseudo-terminal à l'entrée standard (comme un humain), hors unité systemd
+lancer_terminal() { local rc=0 a; a=$(printf '%q ' "$INST" "$@"); env -u INVOCATION_ID script -qec "$a" /dev/null > "$W/sortie.txt" 2>&1 < /dev/null || rc=$?; return $rc; }
 sans_secret() { ! grep -qE "$SECRETS_FAUX" "$W/sortie.txt" $(ls "$W"/etat/*/journal-*.log 2>/dev/null); }
 
 # ================================================================ A. box neuve
@@ -118,8 +121,16 @@ verif "box strictement inchangée" test "$(empreinte_box "$F")" = "$AVANT"
 verif "aucune sauvegarde ni marqueur posé sur la box" test ! -e "$F/storage/.kit-maison"
 verif "aucun secret dans la sortie ni le journal" sans_secret
 
-echo "### A2. sudo ./installer-box.sh --appliquer"
-rc=0; ( cd "$KITBOX" && sudo --preserve-env="$GARDE" ./installer-box.sh --appliquer --non-interactif ) > "$W/sortie.txt" 2>&1 || rc=$?
+echo "### A1b. --appliquer sur la box neuve SANS --forcer : Kodi muet (serveur web coupé) = refus, rien touché (audits-20261227)"
+ARRETS0=$(grep -c stop "$F/run/journal-kodi" || true)
+rc=0; lancer --appliquer --non-interactif || rc=$?
+verif "refus (rc=$rc), motif « ne répond pas en JSON-RPC »" bash -c "[ $rc != 0 ] && grep -q 'ne répond pas en JSON-RPC' '$W/sortie.txt'"
+verif "box strictement inchangée" test "$(empreinte_box "$F")" = "$AVANT"
+verif "Kodi jamais arrêté" test "$(grep -c stop "$F/run/journal-kodi" || true)" = "$ARRETS0"
+verif "aucun KODI-VERROU laissé" test ! -e "$F/KODI-VERROU"
+
+echo "### A2. sudo ./installer-box.sh --appliquer --forcer (au terminal : box neuve, rien n'est lu)"
+rc=0; ( cd "$KITBOX" && a=$(printf '%q ' sudo --preserve-env="$GARDE" ./installer-box.sh --appliquer --non-interactif --forcer) && env -u INVOCATION_ID script -qec "$a" /dev/null < /dev/null ) > "$W/sortie.txt" 2>&1 || rc=$?
 verif "code retour 0 (rc=$rc)" test "$rc" = 0 || tail -30 "$W/sortie.txt"
 UD=$F/storage/.kodi/userdata
 verif "sauvegarde d'origine sur la box et sur le serveur, sha256 identiques" bash -c "cmp -s '$F/storage/.kit-maison/origine.tar' '$W/etat/faux/origine/origine.tar'"
@@ -165,8 +176,8 @@ verif "code retour 0 (rc=$rc)" test "$rc" = 0
 verif "box revenue EXACTEMENT à l'état d'origine (empreinte de .kodi, .config, .cache/services)" test "$(empreinte_box "$F")" = "$AVANT"
 verif "aucun secret dans la sortie" sans_secret
 
-echo "### A6. --appliquer après --retour (réinstallation)"
-rc=0; lancer --appliquer --non-interactif || rc=$?
+echo "### A6. --appliquer après --retour (réinstallation ; serveur web d'origine coupé : --forcer au terminal)"
+rc=0; lancer_terminal --appliquer --non-interactif --forcer || rc=$?
 verif "code retour 0 (rc=$rc)" test "$rc" = 0
 verif "contrôle conforme" grep -q "tout est conforme" "$W/sortie.txt"
 "$F/bin/systemctl" stop kodi

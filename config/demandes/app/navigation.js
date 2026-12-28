@@ -55,6 +55,7 @@ html body #d-actions #tv-pastille.lit .pt{background:var(--ok)!important}
 html body #d-actions #tv-pastille:focus-visible{outline:2px solid var(--laiton)!important}
 /* Médiathèque */
 #vue-mediatheque .md-seg,#vue-mediatheque .md-fil{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0}
+#vue-mediatheque .md-fil .n{font-weight:400;margin-left:6px;color:var(--t2);font-variant-numeric:tabular-nums}#vue-mediatheque .md-fil .puce:disabled{opacity:.45}
 #vue-mediatheque .md-seg .n{font-weight:400;margin-left:4px;font-variant-numeric:tabular-nums}
 #vue-mediatheque .md-outils{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0 0}
 #vue-mediatheque .md-outils select{min-height:44px;border-radius:999px;background:var(--s2);color:var(--t1);border:0;font:inherit;font-size:14px;padding:0 14px}
@@ -72,7 +73,7 @@ html body #vue-mediatheque .md-outils{display:flex;flex-wrap:wrap;gap:8px}html b
 html[data-theme="clair"] .md-mono{background:hsl(var(--h,30) 25% 86%)}
 .md-vu{position:absolute;left:6px;top:6px;display:inline-flex;align-items:center;gap:4px;padding:3px 6px;border-radius:4px;font-size:12px;font-weight:600;line-height:1.25;color:#F2EEE6;background:rgba(0,0,0,.72)}.md-vu .ic{width:12px;height:12px}
 .md-t .tm{display:block;font-size:12px;color:var(--t2);margin-top:6px;line-height:1.35;font-variant-numeric:tabular-nums}
-.md-t .tm b{display:block;color:var(--t1);font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.md-t .tm b{color:var(--t1);font-weight:600;font-size:14px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:break-word}
 .md-t:active .md-aff{transform:scale(.96)}
 .md-t:focus-visible{outline:2px solid var(--laiton);outline-offset:2px}
 #md-plus{display:flex;margin:20px auto 0;min-height:44px}
@@ -106,7 +107,7 @@ if(acc){const pe=acc.querySelector("#p-encours");acc.innerHTML=`${I("house")}<sp
 if(cal)cal.innerHTML=`${I("calendar-days")}<span>Sorties</span>`;
 if(liste)liste.innerHTML=`${I("bookmark")}<span>Ma liste</span>`;
 [acc,med,cal,liste,bp].forEach(x=>{if(x)nav.appendChild(x)});
-if(bp){bp.setAttribute("aria-label","Plus : Demandes, Pour toi, Mes notes, Gardés, Bilan, Séance, Aide")}
+if(bp){bp.setAttribute("aria-label","Plus : Demandes, Pour toi, Mes notes, Gardés, Bilan, Santé, Réglages, Aide")}
 
 /* bouton TV : dans l'en-tête, avant la loupe */
 function rangerTV(){const tv=$("#tv-pastille"),act=$("#d-actions");if(!tv||!act||tv.parentNode===act)return;act.insertBefore(tv,act.firstChild)}
@@ -125,27 +126,30 @@ new MutationObserver(allumer).observe(document.body,{attributes:true,attributeFi
 /* ---------- vues ---------- */
 const main=$("main");
 const vM=document.createElement("div");vM.className="vue";vM.id="vue-mediatheque";vM.hidden=true;
-vM.innerHTML=`<section id="md-coll" hidden><div class="rayon-t"><h2>Collections</h2><a href="#collections" id="md-coll-tout">Tout voir ${I("chevron-right")}</a></div><ul id="md-coll-l"></ul></section>
-<section><h2 class="md-sr">Chez toi</h2>
+vM.innerHTML=`<section><h2 class="md-sr">Chez toi</h2>
 <div class="md-seg" role="group" aria-label="Genre">
 <button type="button" class="puce" data-mg="films" aria-pressed="true">Films<span class="n" id="md-n-films"></span></button>
 <button type="button" class="puce" data-mg="series" aria-pressed="false">Séries<span class="n" id="md-n-series"></span></button>
 <button type="button" class="puce" data-mg="animes" aria-pressed="false">Animés<span class="n" id="md-n-animes"></span></button></div>
 <div class="md-outils"><div class="md-fil" role="group" aria-label="Filtres" id="md-fil">
-<button type="button" class="puce" data-mf="jamais" aria-pressed="false">Jamais vu</button>
-<button type="button" class="puce" data-mf="fr" aria-pressed="false">En français</button>
-<button type="button" class="puce" data-mf="4k" aria-pressed="false">4K</button>
-<button type="button" class="puce" data-mf="dv" aria-pressed="false">Dolby Vision</button>
-<button type="button" class="puce" data-mf="court" aria-pressed="false">Moins de 2 h</button>
-<button type="button" class="puce" data-mf="enf" aria-pressed="false">Pour les enfants</button>
-<button type="button" class="puce" data-mf="sans_perte" aria-pressed="false">Son sans perte</button>
-<button type="button" class="puce" data-mf="imax" aria-pressed="false">IMAX</button>
-<button type="button" class="puce" data-mf="longue" aria-pressed="false">Version longue</button></div>
+<button type="button" class="puce" data-mf="jamais" aria-pressed="false">Jamais vu<span class="n"></span></button>
+<button type="button" class="puce" data-mf="fr" aria-pressed="false">En français<span class="n"></span></button>
+<button type="button" class="puce" data-mf="4k" aria-pressed="false">4K<span class="n"></span></button>
+<button type="button" class="puce" data-mf="fel" aria-pressed="false">Dolby Vision FEL<span class="n"></span></button>
+<button type="button" class="puce" data-mf="dv" aria-pressed="false">Dolby Vision<span class="n"></span></button>
+<button type="button" class="puce" data-mf="atmos" aria-pressed="false">Atmos<span class="n"></span></button>
+<button type="button" class="puce" data-mf="dtsx" aria-pressed="false">DTS:X<span class="n"></span></button>
+<button type="button" class="puce" data-mf="court" aria-pressed="false">Moins de 2 h<span class="n"></span></button>
+<button type="button" class="puce" data-mf="enf" aria-pressed="false">Pour les enfants<span class="n"></span></button>
+<button type="button" class="puce" data-mf="sans_perte" aria-pressed="false">Son sans perte<span class="n"></span></button>
+<button type="button" class="puce" data-mf="imax" aria-pressed="false">IMAX<span class="n"></span></button>
+<button type="button" class="puce" data-mf="longue" aria-pressed="false">Version longue<span class="n"></span></button></div>
 <select id="md-genre" aria-label="Genre"><option value="">Tous les genres</option></select>
 <select id="md-tri" aria-label="Trier"><option value="recent">Arrivés récemment</option><option value="titre">Par titre</option><option value="annee">Par année</option></select></div>
 <p class="md-compte" id="md-compte" aria-live="polite"></p>
 <ul id="md-grille"></ul><div id="md-fin" aria-hidden="true"></div>
-<button type="button" class="bt petit" id="md-plus" hidden>Afficher plus</button></section>`;
+<button type="button" class="bt petit" id="md-plus" hidden>Afficher plus</button></section>
+<section id="md-coll" hidden><div class="rayon-t"><h2>Collections</h2><a href="#collections" id="md-coll-tout">Tout voir ${I("chevron-right")}</a></div><ul id="md-coll-l"></ul></section>`;   /* lot A 26/12 (constat 13) : le rayon Collections passe sous la grille ; la première affiche monte */
 const vD=document.createElement("div");vD.className="vue";vD.id="vue-demandes";vD.hidden=true;
 vD.innerHTML=`<h2 class="md-sr">Demandes</h2>`;
 if(main){main.appendChild(vM);main.appendChild(vD)}
@@ -155,12 +159,16 @@ const vA=$("#vue-accueil");
 if(vA){const r=document.createElement("section");r.id="s-dm-rappel";r.setAttribute("aria-label","Demandes");
   r.innerHTML=`<button type="button" id="dm-rappel">${I("inbox")}<span><span id="dm-rappel-t">Tes demandes</span><small id="dm-rappel-s">Ce qui arrive bientôt chez toi</small></span>${I("chevron-right")}</button>`;
   vA.appendChild(r);r.querySelector("button").addEventListener("click",()=>aller("demandes"))}
+/* idees-20261226 : tant qu'une demande est à suivre (en route, pas encore trouvée, souci), le rappel monte sous « Reprendre » (rang lu par vitrine.js) ;
+   sinon il reste en bas, comme décidé le 25/12. Rien n'est réécrit si le texte ou la place ne changent pas. */
+const ecrire=(el,v)=>{if(el&&el.textContent!==v)el.textContent=v};
+function monter(h){const r=$("#s-dm-rappel"),v=h?"1":"";if(!r||(r.dataset.haut||"")===v)return;if(v)r.dataset.haut=v;else delete r.dataset.haut;if(typeof window.accueilRanger==="function")window.accueilRanger()}
 function rappel(){
   const p=$("#p-encours"),n=p&&!p.classList.contains("masque")?parseInt(p.textContent,10)||0:0;
   const t=$("#dm-rappel-t"),s=$("#dm-rappel-s");if(!t)return;
-  if(window.dmResume){const r=window.dmResume();t.textContent=r.t;s.textContent=r.s;return}   // demandes.js : « en route » ne compte que ce qui l'est
-  t.textContent=n?(n===1?"1 demande en route":n+" demandes en route"):"Tes demandes";
-  s.textContent=n?(n===1?"Touche pour voir où elle en est":"Touche pour voir où elles en sont"):"Rien en route pour l'instant";
+  if(window.dmResume){const r=window.dmResume();ecrire(t,r.t);ecrire(s,r.s);monter(r.haut===true);return}   // demandes.js : « en route » ne compte que ce qui l'est
+  ecrire(t,n?(n===1?"1 demande en route":n+" demandes en route"):"Tes demandes");
+  ecrire(s,n?(n===1?"Touche pour voir où elle en est":"Touche pour voir où elles en sont"):"Rien en route pour l'instant");monter(n>0);
 }
 {const p=$("#p-encours");if(p)new MutationObserver(rappel).observe(p,{childList:true,characterData:true,subtree:true,attributes:true,attributeFilter:["class"]});rappel()}
 window.dmRappel=rappel;
@@ -205,10 +213,19 @@ function propre(r){
     p:txt(x.p),an:x.an===true,f:(Array.isArray(x.f)?x.f.filter(y=>typeof y==="string"):[]).concat(x.v===false?["jamais"]:[]),aj:nb(x.aj),d:nb(x.d),v:x.v===true,en:nb(x.en),
     g:Array.isArray(x.g)?x.g.filter(y=>typeof y==="string"):[]}));
 }
-async function charger(force){
-  if(charge&&!force){rendre();if(!COLL)collections();return}
-  $("#md-compte").textContent="Chargement…";
-  let r=null;try{r=await j("/w/mediatheque")}catch(e){r=null}
+/* audit 26/12 : la liste affichée est relue au bout de 5 min (retour sur l'onglet ou au premier plan) : avant, une application restée ouverte gardait
+   la liste du premier jour. L'écran n'est redessiné que si la liste a changé, avec autant d'affiches qu'avant. */
+let LU_A=0,LU_T="";const vieux=()=>Date.now()-LU_A>300000;
+document.addEventListener("retour-app",()=>{if(charge&&vueCour==="mediatheque"&&vieux())charger(false,true)});   /* lot A 26/12 : retour au premier plan limité (page.html) */
+async function charger(force,muet){
+  const garde=charge&&!force;
+  if(garde){if(!muet){rendre();if(!COLL)collections()}if(!vieux())return;LU_A=Date.now()}
+  else $("#md-compte").textContent="Chargement…";
+  const pr=typeof profil==="string"?profil:"parent";
+  let r=null;try{r=await j("/w/mediatheque?profil="+encodeURIComponent(pr))}catch(e){r=null}
+  if(garde&&(!r||r.ok===false||!charge||pr!==profil))return;   /* la liste déjà affichée reste */
+  if(r&&r.ok!==false){LU_A=typeof HORS!=="undefined"&&HORS?0:Date.now();const t=JSON.stringify(r.titres);if(garde&&t===LU_T)return;LU_T=t}
+  if(garde){const n=N;D=propre(r);rendre();while(N<n&&N<L.length)suite();return}
   if(!r||r.ok===false){D=null;charge=false;$("#md-grille").innerHTML="";$("#md-plus").hidden=true;
     $("#md-compte").innerHTML=`<span class="md-vide" style="display:block">La médiathèque n'est pas lisible pour l'instant.<br><button type="button" class="bt petit" id="md-re">Réessayer</button></span>`;
     const b=$("#md-re");if(b)b.addEventListener("click",()=>charger(true));return}
@@ -245,6 +262,11 @@ function rendre(){
     if(GENRE_F&&!G.includes(GENRE_F))GENRE_F="";const h='<option value="">Tous les genres</option>'+G.map(y=>`<option value="${E(y)}">${E(y)}</option>`).join("");
     if(s.dataset.h!==h){s.innerHTML=h;s.dataset.h=h}s.value=GENRE_F;s.hidden=!G.length}
   $$("#vue-mediatheque [data-mf]").forEach(b=>b.setAttribute("aria-pressed",String(FIL.has(b.dataset.mf))));
+  /* vague4 (idée n° 1, réécrite) : filtres combinables ; chaque puce dit combien il resterait de titres en l'ajoutant aux filtres choisis */
+  {const base=LO.filter(x=>[...FIL].every(f=>x.f.includes(f))&&(!GENRE_F||x.g.includes(GENRE_F)));
+    $$("#vue-mediatheque [data-mf]").forEach(b=>{if(b.hidden)return;const f=b.dataset.mf,on=FIL.has(f),k=on?base.length:base.filter(x=>x.f.includes(f)).length,n=b.querySelector(".n");
+      const t=" "+k;if(n&&n.textContent!==t)n.textContent=t;b.disabled=!on&&!k;
+      const lib=b.firstChild.textContent.trim()+", "+k+" "+(k>1?"titres":"titre");if(b.getAttribute("aria-label")!==lib)b.setAttribute("aria-label",lib)})}
   L=filtres();N=0;$("#md-grille").innerHTML="";
   const nom={films:["film","films"],series:["série","séries"],animes:["animé","animés"]}[GENRE];
   if(!L.length){
@@ -289,6 +311,19 @@ async function collections(){
 {let enf=document.body.classList.contains("enfants");
  new MutationObserver(()=>{const x=document.body.classList.contains("enfants");if(x===enf)return;enf=x;charge=false;COLL=false;if(vueCour==="mediatheque")charger(true)})
    .observe(document.body,{attributes:true,attributeFilter:["class"]})}
+
+/* idees-vague2-b (26/12) : adresses directes des raccourcis (icône de l'application, app « Raccourcis » d'iOS) : #ce-soir ouvre « Ce soir »
+   par-dessus l'accueil, #reprendre amène à « Reprendre » ; l'adresse redevient #accueil (le retour ferme la feuille, rien de plus). */
+function raccourci(){
+  const h=(location.hash||"").slice(1);if(h!=="ce-soir"&&h!=="reprendre")return;
+  history.replaceState(null,"","#accueil");window.montrerVue("accueil");
+  let n=0;const B=document.body,pret=()=>h==="ce-soir"?typeof window.ceSoirOuvrir==="function":B.classList.contains("ac-ok");
+  (function go(){if(!pret()&&++n<40)return setTimeout(go,150);
+    if(h==="ce-soir"){if(window.ceSoirOuvrir)window.ceSoirOuvrir("");return}
+    const s=$("#s-reprendre");if(s&&B.classList.contains("ac-rep")){s.scrollIntoView({block:"start"});const c=s.querySelector("button,a");if(c)c.focus({preventScroll:true})}
+    else if(typeof msg==="function")msg("Rien à reprendre en ce moment.")})();
+}
+addEventListener("hashchange",raccourci);setTimeout(raccourci,0);
 
 /* ouverture directe (#mediatheque, #demandes, ou la dernière vue gardée) */
 {const h=(location.hash||"").slice(1);if(h==="mediatheque"||h==="demandes")window.montrerVue(h,true)}

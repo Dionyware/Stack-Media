@@ -9,7 +9,7 @@ usage : python3 -I versions-tests.py [-v]     code de retour 0 si tout est vert.
 import http.server, importlib.util, json, os, shutil, socket, sys, tempfile, threading, time, types
 
 ICI = os.path.dirname(os.path.abspath(__file__))
-PILE = "/srv/media-stack"
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 APP = PILE + "/config/demandes/app"
 VERBEUX = "-v" in sys.argv
 OK, KO = [0], []

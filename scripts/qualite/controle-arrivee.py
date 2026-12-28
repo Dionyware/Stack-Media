@@ -12,10 +12,11 @@ Rien n'est supprimé ni remplacé ici ; aucune requête d'indexeur ; lecture des
 Ne tourne jamais de 03:00 à 04:59 (passages de nuit de la file des remux et des versions à choisir).
 
 usage : python3 -I controle-arrivee.py --simuler | --appliquer [--heures N] [--max N]
+        python3 -I controle-arrivee.py --corriger-image [--appliquer-correction]   (verdicts « recadrée » rendus sans le numéro d'épisode)
         python3 -I controle-arrivee.py --retour      (remet file-remux.json d'avant le dernier passage appliqué)
 """
 import subprocess
-import datetime, fcntl, json, os, sys, time
+import datetime, fcntl, json, os, shutil, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import qualite_lib as Q
 import pistes_mesure as P
@@ -69,6 +70,29 @@ def hashes_mesures(chemin=None):
 def a_controler(promesse):
     """Seules les promesses que la mesure peut trancher déclenchent une lecture (DV, son objet / sans perte, 4K)."""
     return any(promesse.get(k) for k in A_VERIFIER) or promesse.get('res') == 2160
+
+
+def journee_bilan(t):
+    """Journée d'un bilan du matin (de 07:30 à 07:30)."""
+    return (t - datetime.timedelta(hours=7, minutes=30)).strftime('%Y-%m-%d')
+
+
+def dire_series(etat, t, notifier):
+    """notifs-bruit-20261226 : UN message par série et par journée de bilan, jamais un par épisode. Les épisodes trouvés après ce message
+    attendent dans etat['series_a_dire'] et sont dits, eux seuls, dans le message de la journée suivante : rien n'est perdu ni répété."""
+    dites, attente = etat.setdefault('series_dites', {}), etat.setdefault('series_a_dire', {})
+    for sid in list(attente):
+        if dites.get(sid) == journee_bilan(t):
+            continue
+        titre, parts, tous = attente[sid]['titre'], [], set()
+        for ecart, codes in attente[sid]['ecarts'].items():
+            c = sorted(set(codes)); tous |= set(c)
+            parts.append('%s (%s)' % (ecart, ', '.join(c) if len(c) <= 4 else '%s à %s' % (c[0], c[-1])))
+        texte = '%s : %d épisode%s : %s ; rien supprimé' % (titre, len(tous), 's' if len(tous) > 1 else '', ' ; '.join(parts))
+        if notifier('Promesse non tenue : ' + titre, texte, 3, 'mag', categorie='probleme') is False:
+            continue                                           # envoi raté : redit au passage suivant
+        dites[sid] = journee_bilan(t)
+        del attente[sid]
 
 
 def ligne_ecarts(titre, ecarts, film, clos=None):
@@ -150,6 +174,8 @@ def fichier_actuel(arr, imp, cache):
     if imp['serie'] not in cache:
         cache[imp['serie']] = arr['sonarr']('GET', '/series/%d' % imp['serie'])
     s = cache[imp['serie']]
+    imp['absolu'], imp['titre_serie'] = ep.get('absoluteEpisodeNumber'), s.get('title')      # notifs-bruit-20261226 : le format d'origine dépend de l'épisode
+    imp['code'] = 'S%02dE%02d' % (ep.get('seasonNumber', 0), ep.get('episodeNumber', 0))
     vo = Q.code_langue((s.get('originalLanguage') or {}).get('name'))
     return ef['path'], ef['id'], '%s S%02dE%02d' % (s.get('title'), ep.get('seasonNumber', 0), ep.get('episodeNumber', 0)), vo, s.get('runtime'), False
 
@@ -189,13 +215,16 @@ def passage(simuler, heures=30, maxi=12, arr=None, mesurer=None, notifier=None, 
         vu = etat['vus'].get(cle) or {}
         if vu.get('verdict') in ('ok', 'ecart', 'sans-promesse', 'abandon'):
             continue
-        regle_image = imp['service'] == 'sonarr' and IO.origine(imp.get('serie')).get('format') in IO.RAPPORTS   # image-origine-20261225
+        orig = IO.origine_sure(imp.get('serie'), imp.get('absolu')) if imp['service'] == 'sonarr' else {}
+        regle_image = orig.get('format') in IO.RAPPORTS   # image-origine-20261225
         if not a_controler(prom) and not regle_image:
             bilan['sans_promesse'] += 1
             if not simuler:
                 etat['vus'][cle] = {'titre': titre, 'nom': imp['nom'], 'verdict': 'sans-promesse', 'date': Q.horodatage()}
             continue
-        paquet = imp['hash'] and etat['paquets'].get(imp['hash'])      # saison en paquet : une mesure pour le paquet (même nom, même promesse)
+        # un paquet peut couvrir deux formats d'origine (intégrale) : une mesure par format
+        cle_paquet = imp['hash'] and (imp['hash'] + (':' + orig['format'] if regle_image else ''))
+        paquet = cle_paquet and etat['paquets'].get(cle_paquet)      # saison en paquet : une mesure pour le paquet (même nom, même promesse)
         if paquet and imp['service'] == 'sonarr':
             verdict, ecarts, resume = paquet['verdict'], paquet['ecarts'], paquet['resume'] + ' (mesure du paquet)'
         else:
@@ -205,9 +234,9 @@ def passage(simuler, heures=30, maxi=12, arr=None, mesurer=None, notifier=None, 
             m = mesurer(chemin, duree)
             verdict, ecarts, resume = juger(imp['nom'], m, vo)
             if regle_image and verdict != 'a-mesurer':
-                verdict, ecarts, resume = juger_image(verdict, ecarts, resume, mesurer_image(chemin), IO.origine(imp.get('serie')))
+                verdict, ecarts, resume = juger_image(verdict, ecarts, resume, mesurer_image(chemin), orig)
             if imp['service'] == 'sonarr' and imp['hash'] and verdict != 'a-mesurer' and not simuler:
-                etat['paquets'][imp['hash']] = {'verdict': verdict, 'ecarts': ecarts, 'resume': resume, 'date': Q.horodatage()}
+                etat['paquets'][cle_paquet] = {'verdict': verdict, 'ecarts': ecarts, 'resume': resume, 'date': Q.horodatage()}
         bilan['controles'] += 1
         L('%s %s : %s ; %s%s' % (cle, titre, verdict, resume, (' ; ' + ' ; '.join(ecarts)) if ecarts else '') + (' [simulation]' if simuler else ''))
         print('%-8s %-45s %s%s' % (verdict, titre[:45], resume, (' | ' + ' ; '.join(ecarts)) if ecarts else ''))
@@ -236,16 +265,50 @@ def passage(simuler, heures=30, maxi=12, arr=None, mesurer=None, notifier=None, 
                 if not simuler:
                     db.execute("UPDATE remplacements SET statut='ALERTE', detail=COALESCE(detail,'') || ? WHERE id=?",
                                (' | corrigé %s (controle-arrivee) : clos « ok » à tort, %s' % (Q.horodatage(), '; '.join(ecarts)), clos)); db.commit()
-            if not simuler:
-                notifier('Promesse non tenue : ' + titre, texte, 3, 'mag', categorie='probleme', **(Q.options_film_id(imp['id']) if est_film else {}))
+            if not simuler and est_film:
+                notifier('Promesse non tenue : ' + titre, texte, 3, 'mag', categorie='probleme', **Q.options_film_id(imp['id']))
+            elif not simuler:                                  # notifs-bruit-20261226 : dit une fois pour la série, en fin de passage
+                a = etat.setdefault('series_a_dire', {}).setdefault(str(imp['serie']), {'titre': imp['titre_serie'], 'ecarts': {}})
+                for x in ecarts:
+                    a['ecarts'].setdefault(x, []).append(imp['code'])
         if not simuler:
             etat['vus'][cle] = entree
     if not simuler:
+        dire_series(etat, t, notifier)
         etat['dernier_passage'] = Q.horodatage()
         ecrire(ETAT, etat)
     L('passage %s : %s' % ('simulé' if simuler else 'appliqué', json.dumps(bilan, ensure_ascii=False)))
     print(json.dumps(bilan, ensure_ascii=False))
     return bilan
+
+
+def corriger_image(appliquer, arr=None):
+    """notifs-bruit-20261226 : du 25 au 26/12 le format d'origine était pris sans le numéro d'épisode (toujours la 1re plage de la série). Un
+    épisode d'origine 16:9 y est noté « recadrée » alors que son image a été MESURÉE en 16:9 : elle est conforme. Aucune nouvelle mesure.
+    Copie de l'état avant écriture : controle-arrivee.json.avant-notifs-bruit."""
+    sonarr = (arr or {}).get('sonarr') or Q.Arr('sonarr')
+    etat, faux = charger(ETAT, {'vus': {}}), 'image : ' + IO.RECADREE_43
+    absolus = {}
+    for s in IO.regles():
+        if len({p['format'] for p in s.get('plages') or []}) > 1 and s.get('sonarr_id'):
+            for e in sonarr('GET', '/episode?seriesId=%d' % s['sonarr_id']) or []:
+                if e.get('episodeFileId') and e.get('absoluteEpisodeNumber'):
+                    absolus.setdefault('sonarr:%d' % e['episodeFileId'], []).append(IO.origine(s['sonarr_id'], e['absoluteEpisodeNumber'])['format'])
+    n = 0
+    for cle, vu in (etat.get('vus') or {}).items():
+        if faux in (vu.get('ecarts') or []) and set(absolus.get(cle) or ['?']) == {'16:9'}:
+            vu['ecarts'] = [x for x in vu['ecarts'] if x != faux]
+            vu['verdict'] = 'ecart' if vu['ecarts'] else 'ok'
+            vu['resume'] = (vu.get('resume') or '').replace("image d'origine : recadrée", "image d'origine : conforme")
+            n += 1
+    reste = sum(1 for v in (etat.get('vus') or {}).values() if faux in (v.get('ecarts') or []))
+    print('%d verdict(s) « recadrée » corrigé(s), %d gardé(s)%s' % (n, reste, '' if appliquer else ' [simulation : rien écrit]'))
+    if appliquer and n:
+        sauve = ETAT + '.avant-notifs-bruit'
+        if not os.path.exists(sauve):
+            shutil.copy2(ETAT, sauve)
+        ecrire(ETAT, etat)
+    return n
 
 
 def retour():
@@ -266,6 +329,8 @@ def main():
         return int(a[a.index(n) + 1]) if n in a else d
     if '--retour' in a:
         retour(); return
+    if '--corriger-image' in a:
+        corriger_image('--appliquer-correction' in a); return
     if '--appliquer' in a:
         try:
             os.nice(15)

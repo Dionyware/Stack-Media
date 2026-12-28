@@ -101,7 +101,7 @@ ecrire("A_CHOISIR_RETOURS", {"films": [{"ticket": "20261225-040940-ach5ebc", "tm
 rt = R.retour(634649)
 verifier("retours.json « gardée à côté » : la phrase, pas de bouton « Revenir »", rt == {"possible": False, "deux": True,
          "message": "ton ancienne version est gardée à côté (Autre version : IMAX) : les deux sont là"})
-js = lire("regarder.js")
+js = lire("regarder.js") + lire("regarder_feuille.js")   # 28/12 : la feuille « Versions et qualité » est dans regarder_feuille.js (second paquet)
 verifier("feuille : phrase « les deux sont là » à la place du bouton ; image, son, durée de chaque version gardée", "v.retour&&v.retour.deux" in js
          and "const pied=[x.taille_txt,x.duree_txt,x.etat]" in js and "<dt>Image</dt>" in js and "<dt>Son</dt>" in js   # c0b988e (ECARTS B6) : la durée est dans le pied de la carte
          and "data-rg-gardee" in js)

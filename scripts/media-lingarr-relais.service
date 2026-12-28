@@ -1,0 +1,47 @@
+# lingarr-20261227 (accord jmorin du 27/12 « oui installe lingarr avec qwen4 ») : origine = scripts/media-lingarr-relais.service du dépôt
+# (branche amelioration/lingarr-20261227), copié dans /etc/systemd/system/ ; code copié dans /usr/local/lib/media-lingarr-relais/.
+# Retour : systemctl disable --now media-lingarr-relais ; rm /etc/systemd/system/media-lingarr-relais.service ; systemctl daemon-reload
+[Unit]
+Description=Relais Lingarr -> Ollama (traduction de sous-titres, qwen4:35b-a3b impose, priorite au travail de la station)
+Documentation=file:///srv/media-stack/scripts/media-lingarr-relais.py
+After=network.target ollama.service docker.service
+OnFailure=media-notifier-echec@%n.service
+
+[Service]
+Type=simple
+User=media
+Group=media
+UMask=0027
+Environment=LINGARR_RELAIS_ECOUTE=172.31.90.1:11435
+Environment=LINGARR_RELAIS_CLIENT=172.31.90.240
+Environment=LINGARR_RELAIS_MODELE=qwen4:35b-a3b
+Environment=LINGARR_RELAIS_KEEP_ALIVE=60s
+Environment=LINGARR_RELAIS_NUM_CTX=8192
+Environment=LINGARR_RELAIS_DELAI=600
+Environment=LINGARR_RELAIS_BESOIN_VRAM_MIO=12000
+Environment=LINGARR_RELAIS_MESURES=/var/lib/media-lingarr-relais
+StateDirectory=media-lingarr-relais
+StateDirectoryMode=0750
+# copie installee de scripts/media-lingarr-relais.py (/srv/media-stack est en 0700 : illisible pour l'utilisateur media)
+ExecStart=/usr/bin/python3 -I /usr/local/lib/media-lingarr-relais/media-lingarr-relais.py
+Restart=on-failure
+RestartSec=5
+Nice=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+# Ollama et ComfyUI (boucle locale), le conteneur Lingarr, l hote lui-meme pour /etat (vu en 10.0.0.10 : masquerade de la pile sur lo)
+IPAddressAllow=localhost 172.31.90.1/32 172.31.90.240/32 10.0.0.10/32
+IPAddressDeny=any
+CapabilityBoundingSet=
+SystemCallFilter=@system-service
+MemoryMax=256M
+TasksMax=32
+StandardOutput=null
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

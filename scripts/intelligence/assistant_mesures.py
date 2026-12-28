@@ -97,7 +97,9 @@ def calculer(demandes, relais, maintenant):
     limite = minuit(maintenant) - (JOURS - 1) * 86400
     out = []
     tot = {"demandes": [], "relais": []}
-    for k in sorted((k for k in jours if k >= limite), reverse=True):
+    # reprise-20261227 : borne haute aussi ; un jour du relais postérieur à « maintenant » (horloge du relais en avance, essai
+    # à horloge figée) n'apparaît plus comme un faux « aujourd'hui » en tête de la liste
+    for k in sorted((k for k in jours if limite <= k <= minuit(maintenant)), reverse=True):
         ds = jours[k]["demandes"]
         r = rj.get(k) or {}
         par = {s: sum(1 for d in ds if d["source"] == s) for s in CLES_SOURCES}

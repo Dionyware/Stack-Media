@@ -34,8 +34,17 @@ def examiner(chemin):
             "perime": (pid is not None and not vivant) or (pid is None and age > PERIME_S)}
 
 
-def ntfy(titre, message):
-    lc.ntfy(titre, message, tags=["lock"], categorie="probleme")   # lib_commun : jamais d'exception (audit 22/12, migration progressive)
+def verrou_reel(chemin):
+    """Vrai si le verrou est posé à la racine de la pile (KODI-VERROU, DEMANDES-VERROU). notifs-bruit-20261226 : les bancs d'essai lancent les
+    VRAIS scripts avec un verrou déplacé (RAPATRIER_KODI_VERROU=/run/…, /tmp/…) : la garde des essais de lib_commun, qui regarde le script,
+    ne les voit pas ; ici c'est l'emplacement du verrou qui tranche, sans liste de dossiers à tenir à jour."""
+    return os.path.dirname(os.path.realpath(chemin)) == os.path.realpath(PILE)
+
+
+def ntfy(titre, message, chemin):
+    essai = not verrou_reel(chemin)
+    lc.ntfy(titre, message, tags=["lock"], categorie="probleme",   # lib_commun : jamais d'exception (audit 22/12, migration progressive)
+            topic=lc.SUJET_ESSAI if essai else None, regrouper=not essai)
 
 
 def surveiller(chemin, avec_ntfy=True, journal=print):
@@ -51,16 +60,16 @@ def surveiller(chemin, avec_ntfy=True, journal=print):
         raison = "pid %s mort" % e["pid"] if e["pid"] else "posé il y a %d min sans pid" % (e["age_s"] // 60)
         journal("%s périmé (%s) retiré : %s" % (nom, raison, e["texte"]))
         if avec_ntfy:
-            ntfy("%s périmé retiré" % nom, "Verrou « %s » (%s) retiré automatiquement ; copie : %s.perime-*." % (e["texte"][:80], raison, chemin))
+            ntfy("%s périmé retiré" % nom, "Verrou « %s » (%s) retiré automatiquement ; copie : %s.perime-*." % (e["texte"][:80], raison, chemin), chemin)
         return True
     if e["age_s"] > LONG_S:
         os.makedirs(ETAT, exist_ok=True)
-        marque = "%s/%s-%s" % (ETAT, nom, e["porteur"])
+        marque = "%s/%s%s-%s" % (ETAT, "" if verrou_reel(chemin) else "essai-", nom, e["porteur"])   # un essai ne fait pas taire le vrai verrou
         if not os.path.exists(marque) or time.time() - os.path.getmtime(marque) > 6 * 3600:
             open(marque, "w").close()
             journal("%s tenu depuis %d min par %s" % (nom, e["age_s"] // 60, e["texte"]))
             if avec_ntfy:
-                ntfy("%s tenu depuis %d min" % (nom, e["age_s"] // 60), "Porteur : %s. Les tâches qui en dépendent sont reportées." % e["texte"][:100])
+                ntfy("%s tenu depuis %d min" % (nom, e["age_s"] // 60), "Porteur : %s. Les tâches qui en dépendent sont reportées." % e["texte"][:100], chemin)
     return False
 
 

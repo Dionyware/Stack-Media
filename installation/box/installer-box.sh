@@ -6,7 +6,12 @@
 #   ./installer-box.sh --appliquer    sauvegarde d'origine (une seule fois), pose, vérifie, auto-contrôle ; relançable sans risque
 #   ./installer-box.sh --retour       remet la box exactement dans l'état sauvegardé avant la première installation
 # Options : --non-interactif (réponses par défaut ou celles déjà enregistrées), --questionnaire (reposer les questions),
-#           --hors-ligne (add-ons tiers pris dans le cache seulement)
+#           --hors-ligne (add-ons tiers pris dans le cache seulement),
+#           --forcer (humain au terminal seulement) : Kodi tourne mais ne répond pas en JSON-RPC (box neuve : serveur web pas encore activé) ;
+#                    l'opérateur affirme que rien n'est lu sur la télé. Ne passe JAMAIS outre une lecture vue ni un KODI-VERROU tenu.
+# audits-20261227 (lot kodi-verrous, dernier reste du P2) : avant TOUT arrêt de Kodi, garde de scripts/garde-kodi.sh : lecture en cours
+#   (pause comprise) = refus ; Kodi en marche mais muet = état inconnu = refus (sauf --forcer) ; Kodi arrêté = libre. KODI-VERROU de la
+#   station (s'il y a une station : dossier de la pile présent) respecté puis PRIS jusqu'à la fin (rendu par la sortie, même sur erreur).
 # Fichiers lus : ../serveur/maison.env, ../serveur/secrets-maison.env, box.env (facultatif), secrets générés du serveur (SECRETS_DIR).
 # Journal : $KIT_BOX_ETAT/<adresse de la box>/journal-<date>.log (aucun secret n'y est écrit).
 # Essais : KODI_FAUX=<dossier> remplace la box par un faux hôte local (tests/lancer-tests.sh).
@@ -18,7 +23,7 @@ DEPOT=$(cd "$ICI/../.." && pwd)
 # scripts et add-ons de la box : plan/am6b/kit dans le dépôt d'origine, box/kit dans la copie publique (scripts/publier-github.sh)
 KIT=$DEPOT/plan/am6b/kit; [[ -d $KIT ]] || KIT=$DEPOT/box/kit
 MODE=${1:-}
-case "$MODE" in --simuler|--appliquer|--retour) shift ;; *) echo "usage : $0 --simuler | --appliquer | --retour [--non-interactif] [--questionnaire] [--hors-ligne]" >&2; exit 2 ;; esac
+case "$MODE" in --simuler|--appliquer|--retour) shift ;; *) echo "usage : $0 --simuler | --appliquer | --retour [--non-interactif] [--questionnaire] [--hors-ligne] [--forcer]" >&2; exit 2 ;; esac
 # root obligatoire (audit produit C36) : sans lui, « Permission denied » en anglais avant tout message en français
 if [[ $(id -u) != 0 ]]; then
   echo "Il faut lancer cette commande avec « sudo » devant (droits d'administrateur du serveur) :" >&2
@@ -26,9 +31,9 @@ if [[ $(id -u) != 0 ]]; then
   echo "Le mot de passe demandé est celui de VOTRE compte sur le serveur (celui de la connexion ssh), pas celui de la box." >&2
   exit 2
 fi
-NONINT=0; REQUESTION=0; HORSLIGNE=""
+NONINT=0; REQUESTION=0; HORSLIGNE=""; FORCER=0
 for o in "$@"; do
-  case "$o" in --non-interactif) NONINT=1 ;; --questionnaire) REQUESTION=1 ;; --hors-ligne) HORSLIGNE=--hors-ligne ;;
+  case "$o" in --non-interactif) NONINT=1 ;; --questionnaire) REQUESTION=1 ;; --hors-ligne) HORSLIGNE=--hors-ligne ;; --forcer) FORCER=1 ;;
     *) echo "option inconnue : $o" >&2; exit 2 ;; esac
 done
 
@@ -68,6 +73,14 @@ info() { echo "  $*"; }
 ok() { echo "  [OK] $*"; }
 die() { echo "  [ÉCHEC] $*" >&2; exit 1; }
 
+# audits-20261227 : gardes communes (gk_lire, gk_forcer_permis, gk_prendre_verrou, gk_rendre_verrou) ; faux hôte : verrou et interrupteur
+# d'absence dans le dossier du faux hôte, jamais ceux de la vraie station
+if [[ -n ${KODI_FAUX:-} ]]; then
+  export GARDE_KODI_VERROU=${GARDE_KODI_VERROU:-$KODI_FAUX/KODI-VERROU} BOX_ABSENCE_INTERRUPTEUR=${BOX_ABSENCE_INTERRUPTEUR:-$KODI_FAUX/BOX-ABSENTE}
+fi
+[[ -f $DEPOT/scripts/garde-kodi.sh ]] || die "scripts/garde-kodi.sh introuvable ($DEPOT/scripts) : le dépôt complet est nécessaire"
+. "$DEPOT/scripts/garde-kodi.sh"
+
 nettoyer() {
   local rc=$?
   if [[ $KODI_ARRETE == 1 ]]; then
@@ -79,6 +92,7 @@ nettoyer() {
     echo "*** Arrêt sur erreur pendant l'étape « $ETAPE » (code $rc). La box n'est pas abîmée : l'étape peut être relancée" >&2
     echo "*** (« $0 --appliquer »), ou tout remis comme avant : « $0 --retour ». Journal : $JOURNAL" >&2
   fi
+  gk_rendre_verrou   # audits-20261227 : KODI-VERROU rendu (seulement s'il est encore le nôtre), après la relance de Kodi
   [[ $SSH_MAITRE == 1 ]] && ssh "${SSHOPT[@]}" -O exit "$U@$H" >/dev/null 2>&1 || true
   rm -rf "$TMP"
   exit $rc
@@ -87,7 +101,8 @@ trap nettoyer EXIT
 
 # ------------------------------------------------------------------ accès à la box
 U=root
-MDP=$(lire BOX_MOT_DE_PASSE_ROOT "$SECRETS_MAISON"); [[ -n $MDP ]] || MDP=coreelec
+# audits-20261227 (F9) : mot de passe vide = celui d'usine essayé, mais DIT (compte root SSH de la box, sans rapport avec le réseau local)
+MDP=$(lire BOX_MOT_DE_PASSE_ROOT "$SECRETS_MAISON"); MDP_USINE=0; [[ -n $MDP ]] || { MDP=coreelec; MDP_USINE=1; }
 printf '%s' "$MDP" > "$TMP/pw"; unset MDP
 printf '#!/bin/sh\ncat %q\n' "$TMP/pw" > "$TMP/askpass"; chmod 700 "$TMP/askpass"
 AUTH=(env SSH_ASKPASS="$TMP/askpass" SSH_ASKPASS_REQUIRE=force DISPLAY=none)
@@ -109,20 +124,66 @@ ouvrir_ssh() {
     || { sed 's/^/  ssh : /' "$TMP/ssh.err" >&2; die "connexion SSH refusée : mot de passe root de la box (BOX_MOT_DE_PASSE_ROOT dans secrets-maison.env ; d'usine : coreelec)"; }
   SSH_MAITRE=1
 }
+avertir_mdp_usine() {
+  [[ $MDP_USINE == 1 ]] || return 0
+  echo "  ATTENTION : BOX_MOT_DE_PASSE_ROOT est vide dans $SECRETS_MAISON : connexion avec le mot de passe d'USINE de CoreELEC (« coreelec »)."
+  echo "              Le compte root SSH de la box a donc encore son mot de passe d'usine : le changer (sur la box : passwd), puis l'inscrire dans secrets-maison.env."
+}
 if [[ -n $FAUX ]]; then URL=http://127.0.0.1:${KODI_FAUX_HTTP:?}; else URL=http://$H:8080; fi
 kodi_actif() { rssh 'pidof kodi.bin >/dev/null 2>&1' </dev/null; }
 kodi_arreter() {
   [[ $KODI_ARRETE == 1 ]] && return 0
+  garder_kodi                              # audits-20261227 : chaque arrêt (sauvegarde, pose, scrapers, retour) revérifie la lecture
   rssh 'systemctl stop kodi; i=0; while pidof kodi.bin >/dev/null 2>&1; do i=$((i+1)); [ $i -gt 60 ] && exit 1; sleep 1; done' </dev/null \
     || die "Kodi ne s'arrête pas"
   KODI_ARRETE=1; info "Kodi arrêté proprement (il a écrit ses réglages)"
 }
 kodi_demarrer() { rssh "systemctl start kodi" </dev/null; KODI_ARRETE=0; info "Kodi démarré"; }
 rpc() { "${KB[@]}" rpc "$URL" "$TMP/conf.json.auth" "$@"; }
-lecture_en_cours() {   # 0 = une lecture est en cours (Kodi joignable en JSON-RPC avec les identifiants du kit)
-  [[ -f $TMP/conf.json.auth ]] || return 1
-  local r; r=$(rpc Player.GetActivePlayers 2>/dev/null) || return 1
-  [[ $r != "[]" ]]
+# audits-20261227 : l'ancienne lecture_en_cours() lisait « Kodi ne répond pas » (identifiants absents au --retour, serveur web coupé, délai)
+# comme « aucune lecture » et arrêtait Kodi. etat_box -> libre | lecture | inconnu | absente (lecture seule) ; garder_kodi refuse tout sauf libre.
+preparer_auth() {   # identifiants du serveur web de Kodi pour la garde, mêmes sources que « kit_box.py conf » (au --retour, conf n'est pas générée)
+  [[ -f $TMP/conf.json.auth ]] && return 0
+  local u p
+  u=$(lire KODI_USER "$SECRETS_DIR/demandes.env"); [[ -n $u ]] || u=$(lire KODI_WEB_USER "$SECRETS_DIR/apps.env")
+  p=$(lire KODI_PASSWORD "$SECRETS_DIR/demandes.env"); [[ -n $p ]] || p=$(lire KODI_WEB_PASSWORD "$SECRETS_DIR/apps.env")
+  [[ -n $u && -n $p ]] && printf '%s:%s' "$u" "$p" > "$TMP/conf.json.auth"
+  return 0
+}
+etat_box() {
+  [[ -e $GK_ABSENTE ]] && { echo absente; return 0; }
+  local k r
+  k=$(rssh 'if pidof kodi.bin >/dev/null 2>&1; then echo marche; else echo arret; fi' </dev/null 2>/dev/null) || k=""
+  case $k in
+    arret) echo libre; return 0 ;;          # Kodi arrêté : rien ne peut être lu
+    marche) ;;
+    *) echo inconnu; return 0 ;;            # la box n'a pas répondu par SSH
+  esac
+  preparer_auth
+  r=$(rpc Player.GetActivePlayers 2>/dev/null) || { echo inconnu; return 0; }
+  case $(printf '{"result":%s}' "$r" | gk_lire lecteurs) in vide) echo libre ;; non-vide) echo lecture ;; *) echo inconnu ;; esac
+}
+garder_kodi() {   # avant tout arrêt de Kodi (et avant la sauvegarde / le retour) ; refus = arrêt, rien n'est touché
+  local e
+  if [[ $FORCER == 1 ]] && ! gk_forcer_permis; then die "--forcer est réservé à un humain au terminal (pas d'unité systemd, pas de tube) : rien n'est fait"; fi
+  if [[ -z $GK_PRIS && -e $GK_VERROU ]]; then
+    die "KODI-VERROU déjà pris sur la station : $(head -c 120 "$GK_VERROU" 2>/dev/null) : rien n'est fait, réessayer quand il sera rendu"
+  fi
+  e=$(etat_box)
+  case $e in
+    libre) ;;
+    lecture) die "une lecture est en cours (pause comprise) : réessayer quand rien n'est lu (--forcer n'y change rien)" ;;
+    absente) die "box en pause d'absence (config/BOX-ABSENTE de la station) : rien n'est fait" ;;
+    *) [[ $FORCER == 1 ]] || die "Kodi tourne mais ne répond pas en JSON-RPC : impossible de savoir si une lecture est en cours, traité comme occupé.
+         Box neuve (serveur web de Kodi pas encore activé) : si RIEN n'est lu sur la télé, relancer au terminal avec --forcer."
+       info "ATTENTION : --forcer : Kodi ne répond pas, on continue sur la parole de l'opérateur (aucune lecture vue)" ;;
+  esac
+  if [[ -z $GK_PRIS && -d $(dirname "$GK_VERROU") ]]; then
+    gk_prendre_verrou installer-box "kit box $MODE $H" || die "KODI-VERROU pris entre-temps : $(head -c 120 "$GK_VERROU" 2>/dev/null)"
+    info "KODI-VERROU pris jusqu'à la fin ($GK_PRIS)"
+    [[ $(etat_box) == lecture ]] && die "lecture démarrée pendant la prise du verrou : rien n'est fait"
+  fi
+  return 0
 }
 
 # ------------------------------------------------------------------ 1. contrôles
@@ -133,6 +194,7 @@ python3 -I -c 'import sqlite3, zipfile, tarfile' || die "python3 du serveur sans
 [[ -d $KIT ]] || die "dossier du kit introuvable ($DEPOT/plan/am6b/kit ou $DEPOT/box/kit) : le dépôt complet est nécessaire"
 [[ -f $MAISON_ENV ]] || die "maison.env introuvable ($MAISON_ENV) : installer d'abord le serveur (installation/serveur)"
 ouvrir_ssh
+avertir_mdp_usine
 rssh "cat '$R/etc/os-release'" </dev/null > "$TMP/os-release" 2>/dev/null || die "lecture de /etc/os-release impossible"
 grep -q '^NAME="CoreELEC"' "$TMP/os-release" || die "la machine $H n'est pas une box CoreELEC ($(head -1 "$TMP/os-release"))"
 VERSION=$(sed -n 's/^VERSION="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$TMP/os-release")
@@ -167,7 +229,7 @@ if [[ $MODE == --retour ]]; then
   SUR=$(rssh "sha256sum '$KM/origine.tar'" </dev/null | cut -d' ' -f1)
   [[ -n $ATT && $ATT == "$SUR" ]] || die "empreinte de la sauvegarde d'origine différente de celle enregistrée : retour refusé (rien n'a été touché)"
   ok "sauvegarde d'origine intacte (sha256 ${SUR:0:16}…)"
-  lecture_en_cours && die "une lecture est en cours : réessayer quand rien n'est lu" || true
+  garder_kodi
   kodi_arreter
   rssh "set -e; cd '$ST'; rm -rf .kit-retour; mkdir .kit-retour; tar -xf '$KM/origine.tar' -C .kit-retour
     [ -d .kit-retour/.kodi ] || { echo 'archive sans .kodi'; exit 1; }
@@ -271,7 +333,7 @@ fi
 
 # ------------------------------------------------------------------ 6. sauvegarde d'origine (une seule fois)
 etape "6. Sauvegarde complète de l'état d'origine de la box"
-lecture_en_cours && die "une lecture est en cours : réessayer quand rien n'est lu" || true
+garder_kodi
 if [[ $INSTALLEE == oui ]]; then
   ok "sauvegarde d'origine déjà faite lors de la première installation ($KM/origine.tar) : conservée telle quelle"
   [[ -f $E/origine/origine.tar ]] || { rssh "cat '$KM/origine.tar'" </dev/null > "$E/origine/origine.tar"; sha256sum "$E/origine/origine.tar" | sed 's#  .*#  origine.tar#' > "$E/origine/origine.tar.sha256"; info "copie rapatriée sur le serveur"; }
@@ -375,4 +437,5 @@ else
   echo "Installation posée, mais l'auto-contrôle signale des points à revoir (ci-dessus). Voir LISEZMOI, « Si ça échoue »."
 fi
 echo "Retour à l'état d'origine à tout moment : $0 --retour     Journal : $JOURNAL"
+avertir_mdp_usine
 exit $CTRL

@@ -361,7 +361,8 @@ def ffprobe(p, *options, racine=None):
     racine = racine or ARRIVEE
     if ":" in racine:
         raise Attente("Le contrôle des fichiers ne peut pas démarrer.")
-    cmd = ["docker", "run", "--rm", "--network", "none", "--user", "%d:%d" % (UID, GID), "--cap-drop", "ALL",
+    # audits-20261227 (AUDIT-PERF §6) : --log-driver none : sortie ffprobe lue par le tube, plus recopiée par dockerd sur le NVMe
+    cmd = ["docker", "run", "--rm", "--network", "none", "--log-driver", "none", "--user", "%d:%d" % (UID, GID), "--cap-drop", "ALL",
            "--security-opt", "no-new-privileges", "--read-only", "--memory", "512m", "--cpus", "1", "-v", "%s:/sonde:ro" % racine,
            "--entrypoint", "ffprobe", "media-dovi:1", "-v", "error", "-of", "json"] + list(options) + ["/sonde/" + p[len(racine) + 1:]]
     try:

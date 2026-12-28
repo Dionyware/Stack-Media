@@ -80,7 +80,9 @@ def resume(an):
             "video": "%s %sx%s%s" % (v.get("codec_name"), v.get("width"), v.get("height"), " HDR" if an["hdr"] else ""),
             "dv_profil": an["dv"], "audio": (p["audio"] or {}).get("tags", {}).get("title") if p["audio"] else None,
             "audio_langue": ((p["audio"] or {}).get("tags") or {}).get("language"), "choix": p["explication"],
-            "sous_titres": bool(p["sous_titre"] or p["sous_titre_externe"])}
+            "sous_titres": bool(p["sous_titre"] or p["sous_titre_externe"]),
+            # home-cinema-st-20261226 : sous-titres français seulement en image (PGS / VobSub) : dit à la page au lieu d'être perdu en silence
+            "st_fr_image": bool(p.get("st_fr_image")), "message_sous_titres": p.get("message_sous_titres") or ""}
 
 
 def arreter(raison="arrêt"):

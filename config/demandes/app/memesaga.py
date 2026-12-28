@@ -1,11 +1,21 @@
 # -*- coding: utf-8 -*-
 """memesaga : « Dans la même saga » sur la fiche d'un film, possédé ou non (pwa-suite-20261224, lot Recherche ; stdlib seule, LECTURE SEULE).
-  GET /w/meme-saga?tmdb=   -> {ok, nom, films:[{type, tmdb, titre, annee, poster, etat, etat_txt, ici}]} ; films vide : pas de rayon.
+  GET /w/meme-saga?tmdb=   -> {ok, nom, films:[{type, tmdb, titre, annee, poster, etat, etat_txt, mot_cle, mot, rang, ici}], resume, histoire, prochain} ;
+                             films vide : pas de rayon.
+Saga complète (26/12/2026, demande de jmorin) : chaque film porte aussi son état en mots de tous les jours (« mot » : Vu, Chez toi, En route vers
+chez toi, Pas encore sorti, Pas chez toi ; saga_etat.MOTS), l'en-tête « 3 sur 7 chez toi · 2 vus », le prochain à voir dans chaque ordre, et l'ordre
+de l'histoire quand la station le connaît (grands univers : pris seulement si le film n'a pas d'autre saga). etat et etat_txt restent pour les anciens
+lecteurs.
 Ordre des sources : fiche de la station (fonctions/sagas) ; collection connue du gestionnaire de films ; fiche de la base de films, gardée 7 jours.
 Aucune demande ne part d'ici. grouper(items) garde côte à côte, dans l'ordre de sortie, les résultats de recherche d'une même saga."""
 import os, re, sys, time, urllib.parse
 
 import accueil
+
+try:
+    import saga_etat
+except Exception:
+    saga_etat = None
 
 CTX = {}
 CACHE = 7 * 86400
@@ -33,15 +43,16 @@ def _int(x):
 
 def _station(tmdb):
     L = [d_(x) for x in l_(accueil.lire("sagas/par-film.json").get(str(tmdb)))]
+    seul_univers = not any(t_(x.get("saga")).startswith("saga-") for x in L)      # saga complète : un grand univers seulement s'il n'y a que lui
     for x in L:
         sid = t_(x.get("saga"))
         s = accueil.lire("sagas/%s.json" % sid) if re.fullmatch(r"[a-z0-9-]{3,60}", sid) else {}
         v = d_(s.get("volets"))
         F = [d_(v.get(str(i))) for i in l_(s.get("ordre_sortie"))]
         F = [{"tmdb": _int(f.get("tmdb")), "titre": t_(f.get("titre")), "annee": f.get("annee"), "sortie": t_(f.get("sortie")), "poster": t_(f.get("affiche")), "enfants": f.get("enfants") is True,
-              "vu": d_(f.get("vu")), "la": f.get("possede") is True} for f in F if _int(f.get("tmdb")) and t_(f.get("titre"))]
-        if len(F) > 1 and not s.get("univers"):
-            S, m = {"nom": t_(s.get("nom")), "films": F}, re.fullmatch(r"saga-([1-9]\d{0,8})", sid)
+              "vu": d_(f.get("vu")), "la": f.get("possede") is True, "a_venir": f.get("a_venir")} for f in F if _int(f.get("tmdb")) and t_(f.get("titre"))]
+        if len(F) > 1 and (not s.get("univers") or seul_univers and s.get("univers") is True):
+            S, m = {"nom": t_(s.get("nom")), "films": F, "histoire": l_(s.get("ordre_histoire"))}, re.fullmatch(r"saga-([1-9]\d{0,8})", sid)
             if m and not all(f["la"] for f in F):                # un film absent garde parfois son titre anglais et n'a pas de date
                 b = {f["tmdb"]: f for f in l_(d_(_complement(int(m.group(1)), S["nom"])).get("films"))}
                 for f in F:
@@ -154,6 +165,11 @@ def saga(tmdb, pid, enfants):
     V = sys.modules.get("vues")
     V = V.de(pid) if V else None
     a_vu = (lambda f, i: i in V["films"]) if V else (lambda f, i: f.get("vu", {}).get(pid) is True or "film-%d" % i in vus)
+    try:                                                         # saga complète : films en route (lectures déjà gardées 20 s et 5 s)
+        R = saga_etat._radarr() if saga_etat else {}
+        route = saga_etat._en_route(R) if saga_etat else set()
+    except Exception:
+        R, route = {}, set()
     for f in sorted(S["films"], key=lambda f: (_sortie(f) or "%s-99" % (_annee(f) or 9999))):
         i, so, an = f["tmdb"], _sortie(f), _annee(f)
         if enfants and (f.get("enfants") is False or P.exclu("movie", i, f["titre"]) or f.get("enfants") is None and not P.ok_enfants("movie", i, f["titre"])):
@@ -162,7 +178,8 @@ def saga(tmdb, pid, enfants):
             loc = CTX["dispo"].local("movie", i)
         except Exception:
             loc = None
-        if a_vu(f, i):
+        vu, la = a_vu(f, i), bool(loc and loc.get("code") == "bib" or f.get("la") is True or R.get(i, (0, False))[1])
+        if vu:
             e, t = "vu", "Vu"
         elif loc and loc.get("code") == "bib":
             e, t = "bib", "Chez toi"
@@ -175,10 +192,18 @@ def saga(tmdb, pid, enfants):
             e, t = "avenir", "Sort en %d" % an if an else "Annoncé"
         else:
             e, t = "absent", "À demander"
-        out.append({"type": "movie", "tmdb": i, "titre": f["titre"], "annee": an, "poster": f["poster"] if f["poster"].startswith("https://") else "", "etat": e, "etat_txt": t, "ici": i == tmdb})
+        x = {"type": "movie", "tmdb": i, "titre": f["titre"], "annee": an, "poster": f["poster"] if f["poster"].startswith("https://") else "", "etat": e, "etat_txt": t, "ici": i == tmdb}
+        if saga_etat:
+            k = saga_etat.mot(vu, la, i in route, f.get("a_venir") is True or e == "avenir" and f.get("a_venir") is not False)
+            x.update(mot_cle=k, mot=saga_etat.MOTS[k], _la=la, _vu=vu)
+        out.append(x)
     if len(out) < 2 or not any(x["ici"] for x in out):
-        out = []
-    return {"ok": True, "nom": S["nom"] if out else "", "films": out}
+        return {"ok": True, "nom": "", "films": []}
+    if not saga_etat:
+        return {"ok": True, "nom": S["nom"], "films": out}
+    r = saga_etat.entete(out, S.get("histoire"), S["nom"])
+    r.pop("univers", None)
+    return dict(r, ok=True)
 
 
 def grouper(items):

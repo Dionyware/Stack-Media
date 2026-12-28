@@ -188,6 +188,18 @@ verifier("tendance : -10 Go/j, 67 j avant 300 Go, 97 j avant 0", t == (-10.0, 67
 t = dv.tendance([(0, 900e9), (j, 950e9), (2 * j, 1000e9)])
 verifier("tendance : l'espace libre monte", t[1] is None and t[0] > 0)
 verifier("tendance : disque absent ignoré", dv.tendance([(0, None), (j, 1000e9), (2 * j, 990e9), (3 * j, 980e9)]) == (-10.0, 68, 98))
+# 11 bis. déplacement entre disques (relevés réels du 23 au 26/12, en Go) : retiré de la pente (correctifs B 26/12)
+reels = [(1798054477, 1069, 4487), (1798091707, 1143, 4410), (1798178100, 3087, 2371), (1798264507, 3219, 2221)]
+serie = [{"quand": q, "trident": {"libre": tr * 1e9}, "pool": {"libre": po * 1e9}} for q, tr, po in reels]
+tp = dv.tendance(dv.sans_transferts(serie, "pool"))
+verifier("transfert : pool vers -81 Go/j et 23 j avant 300 Go (et non -1 070 Go/j)", tp is not None and -85 < tp[0] < -77 and tp[1] == 23 and tp[2] == 27)
+tt = dv.tendance(dv.sans_transferts(serie, "trident"))
+verifier("transfert : Trident vers +73 Go/j (et non +1 016)", tt is not None and 60 < tt[0] < 85)
+verifier("transfert : dernier point = espace réellement libre", dv.sans_transferts(serie, "pool")[-1][1] == 2221e9)
+sans = [{"quand": i * j, "trident": {"libre": 1000e9}, "pool": {"libre": (1000 - 10 * i) * 1e9}} for i in range(4)]
+verifier("transfert : série sans déplacement inchangée", dv.tendance(dv.sans_transferts(sans, "pool")) == (-10.0, 67, 97))
+seul = [{"quand": i * j, "trident": {"libre": 1000e9}, "pool": {"libre": v * 1e9}} for i, v in enumerate((3000, 2950, 2500, 2450))]
+verifier("transfert : grosse consommation sans gain en face gardée", dv.tendance(dv.sans_transferts(seul, "pool"))[0] < -150)
 
 # 12. unités gardées : lecture des fichiers d'ajustement
 os.makedirs(os.path.join(dv.UNITES_DIR, "media-x.service.d"))

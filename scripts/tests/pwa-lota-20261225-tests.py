@@ -42,7 +42,7 @@ RELEVE = {"genere": "2026-12-25T10:34:35", "series": {"7": {"id": 7, "tvdb": 700
     sa(0, [ep(1)]),
     sa(1, [ep(i) for i in range(1, 11)]),
     sa(2, [ep(i, image="1080p WEB") for i in range(1, 7)] + [ep(i, "dessous", image="720p WEB") for i in range(7, 11)], repere="Mélangée"),
-    sa(3, [ep(i) for i in range(1, 8)] + [ep(i, "absent_non_suivi") for i in range(8, 12)]),
+    sa(3, [ep(i) for i in range(1, 8)] + [ep(i, "absent") for i in range(8, 10)] + [ep(i, "absent_non_suivi") for i in range(10, 12)]),
     sa(4, [ep(i, "absent_non_suivi") for i in range(1, 11)]),
     sa(5, [ep(i) for i in range(1, 7)] + [ep(i, "a_venir") for i in range(7, 11)]),
     sa(6, [ep(i, image="480p TV", son="Autre 2", langues=()) for i in range(1, 9)], repere="En dessous du reste")]}}}
@@ -57,9 +57,13 @@ verifier("compteur juste : épisodes chez toi sur épisodes diffusés (hors à v
 verifier("saison complète et homogène : aucun repère, bande pleine", P[1]["repere"] is None and P[1]["bande"] == "H" * 10 and P[1]["l2"].startswith("1080p · Dolby Digital Plus 5.1"))
 verifier("Mélangée : phrase par épisodes, bande pleine puis atténuée", P[2]["repere"] == "Mélangée" and P[2]["bande"] == "H" * 6 + "B" * 4
          and P[2]["phrase"].startswith("Épisodes 1 à 6 en 1080p") and "1080p pour 6, 720p pour 4" in P[2]["l2"])
-verifier("Incomplète : « Manquent les épisodes 8 à 11 », bouton de recherche", P[3]["repere"] == "Incomplète" and P[3]["phrase"].startswith("Manquent les épisodes 8 à 11")
-         and P[3]["chercher"] == 4 and P[3]["bande"].endswith("MMMM"))
-verifier("Absente : « Demander la saison », pas de fiche technique", P[4]["repere"] == "Absente" and P[4]["demander"] and not P[4].get("ft") and P[4]["bande"] == "M" * 10)
+verifier("Incomplète : « Manquent les épisodes 8 et 9 », bouton de recherche pour ces deux-là seulement (L2 : les non suivis ne manquent pas)",
+         P[3]["repere"] == "Incomplète" and P[3]["phrase"].startswith("Manquent les épisodes 8 et 9.") and P[3]["chercher"] == 2
+         and P[3]["non_suivis"] == 2 and P[3]["bande"].endswith("MMNN"))
+_ns = S.saison(sa(9, [ep(i) for i in range(1, 50)] + [ep(i, "absent_non_suivi") for i in range(50, 294)]))
+verifier("L2 : épisodes non suivis seulement -> ni « Incomplète » ni recherche, comptés à part", _ns["repere"] is None and not _ns["chercher"]
+         and _ns["non_suivis"] == 244 and _ns["manquants"] == 0 and _ns["bande"] == "H" * 49 + "N" * 244)
+verifier("Absente : « Demander la saison », pas de fiche technique", P[4]["repere"] == "Absente" and P[4]["demander"] and not P[4].get("ft") and P[4]["bande"] == "N" * 10)
 verifier("En cours : épisodes à venir dits, pas comptés comme manquants", P[5]["repere"] == "En cours" and P[5]["manquants"] == 0 and P[5]["bande"].endswith("AAAA")
          and not P[5].get("chercher"))
 verifier("En dessous du reste (relevé ou calculé sur la série) ; SD stéréo dit en mots", P[6]["repere"] == "En dessous du reste" and P[6]["l2"].startswith("SD · stéréo") and P[6]["phrase"].endswith("la meilleure est en 1080p."))

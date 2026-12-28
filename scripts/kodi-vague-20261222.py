@@ -36,6 +36,14 @@ def repos(max_s=1800):
         if subprocess.run(['python3', '-I', PILE + '/scripts/kodi-ecran-repos.py']).returncode == 0 and libre(): return True
         time.sleep(20)
     return False
+def recharger_skin(max_s=120):
+    """ReloadSkin après un buildtemplate (écran réveillé, donc plus « au repos ») : seulement sans lecture ni fenêtre ouverte (fiabilite-20261228)."""
+    t = time.time()
+    while time.time() - t < max_s:
+        if subprocess.run(['python3', '-I', PILE + '/scripts/kodi-ecran-repos.py', '--fenetre']).returncode == 0:
+            ssh('kodi-send --action="ReloadSkin()" >/dev/null 2>&1'); action(); log('ReloadSkin unique demandé'); return True
+        time.sleep(5)
+    log('fenêtre ouverte, lecture ou Kodi muet : ReloadSkin NON fait (à relancer, écran au repos)'); return False
 def push(cible, data, mode=None):
     """écrit data (bytes) sur la box de façon atomique, relit pour comparer."""
     r = subprocess.run([RSSH, 'cat > %s.claude-new && mv -f %s.claude-new %s%s' % (cible, cible, cible, (' && chmod %s %s' % (mode, cible)) if mode else '')], input=data, capture_output=True)
@@ -115,7 +123,7 @@ def appliquer(lots):
         if skin or bt:
             if repos():
                 if bt: ssh('kodi-send --action="RunScript(script.skinvariables,action=buildtemplate,force=True)" >/dev/null 2>&1'); action(); time.sleep(25)
-                ssh('kodi-send --action="ReloadSkin()" >/dev/null 2>&1'); action(); log('ReloadSkin unique demandé'); time.sleep(25)
+                recharger_skin(); time.sleep(25)
             else: log('écran jamais au repos : ReloadSkin / buildtemplate NON faits (fichiers écrits)')
         captures('apres-' + TS[-4:], NAV) if os.environ.get('VAGUE_CAPTURES', '1') == '1' else None
         if libre(): rpc('GUI.ActivateWindow', {'window': 'home'}); action()
@@ -136,7 +144,7 @@ def retour(ts):
             if lot == '4': ssh('rm -rf %s/service.reperes.saut %s/plugin.video.stream.alldebrid' % (AD, AD))
             ssh('cd / && tar xf %s/%s' % (d, t)); action()
         ssh('kodi-send --action="UpdateLocalAddons" >/dev/null 2>&1; kodi-send --action="Action(reloadkeymaps)" >/dev/null 2>&1'); action()
-        if repos(): ssh('kodi-send --action="RunScript(script.skinvariables,action=buildtemplate,force=True)" >/dev/null 2>&1'); time.sleep(25); ssh('kodi-send --action="ReloadSkin()" >/dev/null 2>&1'); log('ReloadSkin demandé')
+        if repos(): ssh('kodi-send --action="RunScript(script.skinvariables,action=buildtemplate,force=True)" >/dev/null 2>&1'); time.sleep(25); recharger_skin()
     finally: os.remove(V)
 if __name__ == '__main__':
     m = sys.argv[1] if len(sys.argv) > 1 else ''

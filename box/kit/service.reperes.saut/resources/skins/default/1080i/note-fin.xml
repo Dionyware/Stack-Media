@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Repris de Moonlight (Skolven), version 4.1.1, fichier d'origine skin.moonlight/xml/script-moonlight-rate.xml, GPL-2.0-or-later, adapté pour Stack-Media.
+     Repris : voile, panneau, affiche à gauche, textes à droite, fondus. Changé : trois boutons (échelle maison) au lieu des étoiles ;
+     polices et images d'Arctic Fuse 3 3.8.8 (font_main, font_midi_bold, common/box.png, common/white.png). -->
+<window>
+    <defaultcontrol always="true">12</defaultcontrol>
+    <zorder>5</zorder>
+    <controls>
+        <control type="group">
+            <animation effect="fade" start="0" end="100" time="240" tween="sine">WindowOpen</animation>
+            <animation effect="fade" start="100" end="0" time="180" tween="sine">WindowClose</animation>
+            <control type="image">
+                <width>1920</width>
+                <height>1080</height>
+                <texture colordiffuse="B8000000">common/white.png</texture>
+            </control>
+            <control type="image">
+                <left>330</left>
+                <top>336</top>
+                <width>1260</width>
+                <height>408</height>
+                <texture border="40" colordiffuse="FF141414">common/box.png</texture>
+            </control>
+            <control type="image">
+                <left>374</left>
+                <top>380</top>
+                <width>213</width>
+                <height>320</height>
+                <aspectratio>scale</aspectratio>
+                <fadetime>200</fadetime>
+                <texture background="true">$INFO[Window.Property(Affiche)]</texture>
+                <visible>!String.IsEmpty(Window.Property(Affiche))</visible>
+            </control>
+            <control type="label">
+                <left>630</left>
+                <top>380</top>
+                <width>900</width>
+                <height>44</height>
+                <aligny>center</aligny>
+                <font>font_main</font>
+                <textcolor>CCFFFFFF</textcolor>
+                <label>Ton avis ?$INFO[Window.Property(Profil),  ·  ]</label>
+            </control>
+            <control type="label">
+                <left>630</left>
+                <top>434</top>
+                <width>900</width>
+                <height>60</height>
+                <aligny>center</aligny>
+                <font>font_midi_bold</font>
+                <textcolor>FFFFFFFF</textcolor>
+                <scroll>false</scroll>
+                <label>$INFO[Window.Property(Titre)]$INFO[Window.Property(Annee), (,)]</label>
+            </control>
+            <control type="button" id="11">
+                <left>630</left>
+                <top>530</top>
+                <width>290</width>
+                <height>96</height>
+                <onleft>11</onleft>
+                <onright>12</onright>
+                <align>center</align>
+                <aligny>center</aligny>
+                <font>font_main</font>
+                <textcolor>FFFFFFFF</textcolor>
+                <focusedcolor>FF000000</focusedcolor>
+                <texturefocus colordiffuse="F2FFFFFF" border="40">common/box.png</texturefocus>
+                <texturenofocus colordiffuse="FF2A2A2A" border="40">common/box.png</texturenofocus>
+                <label>Je n'aime pas</label>
+            </control>
+            <control type="button" id="12">
+                <left>940</left>
+                <top>530</top>
+                <width>290</width>
+                <height>96</height>
+                <onleft>11</onleft>
+                <onright>13</onright>
+                <align>center</align>
+                <aligny>center</aligny>
+                <font>font_main</font>
+                <textcolor>FFFFFFFF</textcolor>
+                <focusedcolor>FF000000</focusedcolor>
+                <texturefocus colordiffuse="F2FFFFFF" border="40">common/box.png</texturefocus>
+                <texturenofocus colordiffuse="FF2A2A2A" border="40">common/box.png</texturenofocus>
+                <label>J'aime</label>
+            </control>
+            <control type="button" id="13">
+                <left>1250</left>
+                <top>530</top>
+                <width>290</width>
+                <height>96</height>
+                <onleft>12</onleft>
+                <onright>13</onright>
+                <align>center</align>
+                <aligny>center</aligny>
+                <font>font_main</font>
+                <textcolor>FFFFFFFF</textcolor>
+                <focusedcolor>FF000000</focusedcolor>
+                <texturefocus colordiffuse="F2FFFFFF" border="40">common/box.png</texturefocus>
+                <texturenofocus colordiffuse="FF2A2A2A" border="40">common/box.png</texturenofocus>
+                <label>J'adore</label>
+            </control>
+            <control type="label">
+                <left>630</left>
+                <top>652</top>
+                <width>900</width>
+                <height>44</height>
+                <aligny>center</aligny>
+                <font>font_main</font>
+                <textcolor>99FFFFFF</textcolor>
+                <label>OK : noter  ·  Retour : passer</label>
+            </control>
+        </control>
+    </controls>
+</window>

@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 _D = os.environ.get('QUALITE_DONNEES') or '/srv/media-stack/config/qualite'
 REGLES = _D + '/animes-format-origine.json'
 RAPPORTS = {'4:3': 4 / 3, '16:9': 16 / 9}
+RECADREE_43 = 'origine 4:3, image 16:9 : recadrée ou étirée'
 TOL = 0.06                      # 6 % : arrondis d'encodage (1920x1072, 848x472, 720x404) sans changer de format
 
 SCRIPT = r'''
@@ -46,6 +47,17 @@ def origine(sonarr_id, absolu=None, r=None):
                 if absolu is None or p['de'] <= absolu <= p['a']:
                     return {'format': p['format'], 'certitude': p.get('certitude'), 'source': p.get('source')}
     return {'format': 'non établi', 'certitude': 'non établi', 'source': 'série absente de animes-format-origine.json'}
+
+
+def origine_sure(sonarr_id, absolu, r=None):
+    """notifs-bruit-20261226 : comme origine(), mais sans numéro absolu une série qui change de format en cours de route (Naruto Shippuden :
+    4:3 jusqu'au 53, 16:9 ensuite) est « non établi » : origine(id) rend la PREMIÈRE plage, donc « 4:3 » pour toute la série."""
+    r = r if r is not None else regles()
+    if absolu is None:
+        formats = {p['format'] for s in r if s.get('sonarr_id') == sonarr_id for p in s.get('plages') or []}
+        if len(formats) > 1:
+            return {'format': 'non établi', 'certitude': 'non établi', 'source': 'numéro absolu inconnu, série à plusieurs formats'}
+    return origine(sonarr_id, absolu, r)
 
 
 def _ratio(t):
@@ -107,7 +119,7 @@ def verdict(m, orig):
             return 'bandes', 'bandes noires incrustées en haut et en bas'
         return 'conforme', 'image %s au format d\'origine%s' % (f, ' (bandes latérales autour du 4:3, image entière)' if bandes_lat else '')
     if f == '4:3' and proche(actif, RAPPORTS['16:9']):
-        return 'recadree', 'origine 4:3, image 16:9 : recadrée ou étirée'
+        return 'recadree', RECADREE_43
     if f == '16:9' and proche(actif, RAPPORTS['4:3']):
         return 'recadree', 'origine 16:9, image 4:3 : côtés coupés (recadrage plein écran)'
     return 'non etabli', 'image %.2f:1 pour une origine %s' % (actif, f)

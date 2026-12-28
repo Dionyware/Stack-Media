@@ -8,8 +8,9 @@
 #   sudo ./installer.sh --verifier       auto-contrôle seul (rejouable à tout moment, ne change rien)
 #   sudo ./installer.sh --retour         désinstalle : minuteries, conteneurs, fichiers posés ; configuration et secrets
 #                                        ARCHIVÉS (pas effacés) dans /var/lib/media-kit/retour-<date>.tar.gz (600).
-#                                        La bibliothèque, Docker et les paquets ne sont pas touchés.
-#   sudo ./installer.sh --retour --purger   idem, puis efface l'archive de retour, les sauvegardes d'avant mise à jour, la copie de référence,
+#                                        La bibliothèque, Docker, les paquets et les sauvegardes locales (/var/lib/media-sauvegardes)
+#                                        ne sont pas touchés (audits-20261227).
+#   sudo ./installer.sh --retour --purger   idem, puis efface les sauvegardes locales, l'archive de retour, les sauvegardes d'avant mise à jour, la copie de référence,
 #                                           la copie du kit et l'utilisateur media (seuls les journaux restent dans /var/lib/media-kit/journal)
 #   sudo ./installer.sh --identifiants   affiche (à l'écran seulement, jamais dans le journal) les identifiants générés
 #
@@ -686,10 +687,16 @@ retour() {
   systemctl daemon-reload; systemctl reset-failed 'media-*' >/dev/null 2>&1 || true
   systemctl stop media.slice >/dev/null 2>&1 || true
   rm -rf --one-file-system "$PILE"
-  rm -rf /var/lib/media-sauvegardes /var/lib/media-controle /var/lib/media-bilan /var/lib/media-kit-controle /run/media-notifier
+  # audits-20261227 (F9) : les sauvegardes locales (/var/lib/media-sauvegardes : configuration chiffrée, copies de la box) restent au
+  # simple --retour (une désinstallation ne doit pas effacer la seule copie) ; seul --retour --purger les efface, et le dit
+  rm -rf /var/lib/media-controle /var/lib/media-bilan /var/lib/media-kit-controle /run/media-notifier
   docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '^media-(trailers|dovi):' | xargs -r docker rmi >/dev/null 2>&1 || true
-  ok "pile, unités, minuteries, sauvegardes locales retirées ; $MEDIA/library conservé ; Docker, paquets et images du registre conservés (docker image prune -a pour les images)"
+  ok "pile, unités, minuteries retirées ; $MEDIA/library conservé ; Docker, paquets et images du registre conservés (docker image prune -a pour les images)"
+  if [[ $OPTION != --purger && -d /var/lib/media-sauvegardes ]]; then
+    info "sauvegardes locales CONSERVÉES dans /var/lib/media-sauvegardes ($(du -sh /var/lib/media-sauvegardes 2>/dev/null | cut -f1)) : « $0 --retour --purger » les efface"
+  fi
   if [[ $OPTION == --purger ]]; then
+    rm -rf /var/lib/media-sauvegardes; ok "sauvegardes locales effacées (/var/lib/media-sauvegardes)"
     rm -f "$A"; rm -rf "$SOURCE" "$ETAT"/{parametres.json,poses.txt,source-fichiers.txt,source-version.txt,retour-*.tar.gz}
     mountpoint -q "$MEDIA/library" && umount "$MEDIA/library" 2>/dev/null || true
     if grep -qx utilisateur-media "$ETAT/installe-par-le-kit.txt" 2>/dev/null; then userdel media 2>/dev/null || true; groupdel media 2>/dev/null || true; ok "utilisateur media supprimé"; fi

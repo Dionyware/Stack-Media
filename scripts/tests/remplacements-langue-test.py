@@ -9,12 +9,13 @@ vérification, choix de la version (pré-vérification par les pistes réelles),
 titre (le lien du débrideur est rangé sans être suivi, l'ancien fichier revient, la file Kodi et la file de remplacements sont mises à jour).
 Lancement : python3 -I remplacements-langue-test.py (code 0 = tout vert)."""
 import datetime, importlib.util, json, os, shutil, sqlite3, subprocess, sys, tempfile
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 
 TMP = tempfile.mkdtemp(prefix='rl-test-')
 os.environ['RL_DONNEES'] = TMP + '/donnees'
 os.environ['VERSIONS_DONNEES'] = TMP + '/versions'
 sys.dont_write_bytecode = True
-sp = importlib.util.spec_from_file_location('rl', '/srv/media-stack/scripts/qualite/remplacements-langue.py')
+sp = importlib.util.spec_from_file_location('rl', PILE + '/scripts/qualite/remplacements-langue.py')
 R = importlib.util.module_from_spec(sp)
 sp.loader.exec_module(R)
 R.SIMULER = True

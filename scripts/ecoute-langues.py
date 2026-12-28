@@ -13,7 +13,11 @@ TRUEFRENCH sans piste « fre » ; VOSTFR avec seulement « fre ») ou la langue 
 Ordre : fichiers ajoutés depuis 8 jours, puis titres dont Bazarr réclame un ST FR complet sous le profil 2 (faux manquants
 probables), puis les autres du plus récent au plus ancien ; budget de temps par passage (--max-minutes, 150 par défaut), la suite
 au passage suivant. Un fichier déjà écouté (même taille) n'est pas réécouté, sauf s'il ne vient que de l'audit du 22/12 (un seul
-extrait : confiance basse).
+extrait : confiance basse), ou (audits-20261227) si une de ses pistes non ignorées est restée en confiance basse ou moyenne : au plus
+REECOUTES_MAX réécoutes, juste après les fichiers récents, sur d'autres passages (d'autres répliques du .srt ; sans .srt, positions
+réparties décalées de DECALAGE_REECOUTE s) ; le nombre de réécoutes est noté dans l'état (« reecoutes ») et une piste déjà mieux
+entendue garde son écoute précédente. Effet voulu, indirect : une piste passée en confiance haute alimente pistes_hautes, que lisent
+d'autres scripts (remplacements-langue.py, pistes-audio.py), non modifiés ici.
 
 Méthode (comme l'écoute renforcée du 23/12, scripts/qualite/langues-suite-20261223/ecoute.py) : toutes les pistes (sauf commentaires
 et audiodescription) ; extraits de 25 s pris dans des passages de DIALOGUE : horodatages des sous-titres .srt rangés à côté de la
@@ -57,6 +61,10 @@ FENETRE = 25
 N_EXTRAITS = 4
 METHODE = 2      # 2 (23/12 10:00) : repli sur des positions réparties quand les .srt ne tombent pas sur des dialogues (sous-titres décalés)
 GARDER_COPIES = 8
+REECOUTES_MAX = 2      # audits-20261227 (I5.6) : réécoutes au plus d'un fichier dont une piste reste en confiance basse
+DECALAGE_REECOUTE = 53 # s : à chaque réécoute, les positions RÉPARTIES (et de secours) sont prises 53 s plus loin ; sur les dialogues
+                       # .srt, d'autres répliques sont choisies (fenetres(tour=), reprise après contre-vérification du 27/12)
+CONFIANCE_RANG = {'haute': 3, 'moyenne': 2, 'basse': 1}
 AUDIT_23 = PILE + '/plan/AUDIT-LANGUES-20261223-ecoute.json'
 AUDIT_22 = PILE + '/plan/AUDIT-LANGUES-20261222-ecoute.tsv'
 RE_FR = re.compile(r'(?i)(?<![a-z])(true)?french(?![a-z])|(?<![a-z])vf[fqi2]?(?![a-z])')
@@ -162,7 +170,8 @@ def lister(api=arr):
 
 
 def candidats(fichiers, etat, prio_films=frozenset(), prio_series=frozenset(), maintenant=None, reel=fichier_reel):
-    """Fichiers à écouter, dans l'ordre : récents (8 j), faux manquants de Bazarr, puis du plus récent au plus ancien."""
+    """Fichiers à écouter, dans l'ordre : récents (8 j), réécoutes des pistes en confiance basse ou moyenne, faux manquants de
+    Bazarr, puis du plus récent au plus ancien."""
     maintenant = maintenant or time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime())
     limite = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(time.mktime(time.strptime(maintenant[:19], '%Y-%m-%dT%H:%M:%S')) - 8 * 86400))
     out = []
@@ -171,21 +180,47 @@ def candidats(fichiers, etat, prio_films=frozenset(), prio_series=frozenset(), m
         if not motif:
             continue
         e = LE.entree(etat, f['chemin'], f.get('taille'))
+        reecoute = 0
         if e and e.get('source') != 'audit-20261222' and (e.get('methode', 1) >= METHODE or e.get('source') != 'ecoute-auto'
                                                           or all(p.get('confiance') == 'haute' or p.get('ignoree') for p in e.get('pistes') or [])):
-            continue      # déjà écouté (même taille) ; réécouté seulement si l'écoute vient du 22/12 (un extrait) ou d'une méthode plus ancienne peu sûre
+            # déjà écouté (même taille) ; réécouté seulement si l'écoute vient du 22/12 (un extrait) ou d'une méthode plus ancienne peu sûre,
+            # ou (audits-20261227) si une piste non ignorée est restée en confiance basse ou moyenne et que les réécoutes ne sont pas épuisées
+            if not (pistes_incertaines(e) and int(e.get('reecoutes') or 0) < REECOUTES_MAX):
+                continue
+            reecoute = int(e.get('reecoutes') or 0) + 1
         if not reel(f['chemin']):
             continue
-        prio = 0 if f['ajout'] >= limite else (1 if (f['type'] == 'film' and f['id_arr'] in prio_films)
-                                                    or (f['type'] == 'episode' and f['id_arr'] in prio_series) else 2)
-        out.append(dict(f, motif=motif, prio=prio))
+        prio = 0 if f['ajout'] >= limite else 1 if reecoute else (2 if (f['type'] == 'film' and f['id_arr'] in prio_films)
+                                                                    or (f['type'] == 'episode' and f['id_arr'] in prio_series) else 3)
+        out.append(dict(f, motif=motif, prio=prio, **({'reecoute': reecoute} if reecoute else {})))
     out.sort(key=lambda f: (f['prio'], [-ord(c) for c in f['ajout']], f['chemin']))
     return out
 
 
+def pistes_incertaines(e):
+    """Pistes non ignorées de l'entrée restées en confiance basse (audits-20261227) ou moyenne (ecoute-moyenne-20261228 : seule la confiance
+    haute sert aux autres scripts ; à « 2/3 », xXx ou Les Tontons flingueurs restaient à jamais « langue inconnue »)."""
+    return [p for p in (e or {}).get('pistes') or [] if not p.get('ignoree') and p.get('confiance') in ('basse', 'moyenne')]
+
+
+def garder_meilleur(ancien, nouveau):
+    """audits-20261227 : après une réécoute, chaque piste garde l'écoute la plus sûre (une piste haute ne redescend pas)."""
+    if not ancien:
+        return nouveau
+    avant = {p.get('n'): p for p in ancien.get('pistes') or []}
+    pistes = []
+    for p in nouveau.get('pistes') or []:
+        a = avant.get(p.get('n'))
+        if a and not p.get('ignoree') and CONFIANCE_RANG.get(a.get('confiance'), 0) > CONFIANCE_RANG.get(p.get('confiance'), 0):
+            p = dict(a, garde_de=ancien.get('quand'))
+        pistes.append(p)
+    return dict(nouveau, pistes=pistes)
+
+
 # ------------------------------------------------------------------------------------------------ écoute
 def docker(cmd, entree, delai=300):
-    base = ['docker', 'run', '--rm', '-i', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--read-only', '--tmpfs', '/tmp:size=32m',
+    # audits-20261227 (AUDIT-PERF §6) : --log-driver none : sorties ffprobe/ffmpeg lues par le tube, plus recopiées par dockerd sur le NVMe
+    base = ['docker', 'run', '--rm', '-i', '--log-driver', 'none', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--read-only', '--tmpfs', '/tmp:size=32m',
             '--user', '%d:%d' % (UID, GID), '--memory', '512m', '--cpus', '1', '--cpu-shares', '64', '--blkio-weight', '10', '--network', 'none',
             '-v', TMP + ':/out']
     for m in MONTAGES:
@@ -226,9 +261,12 @@ def instants_srt(chemin):
     return sorted(t)
 
 
-def fenetres(instants, duree, n=N_EXTRAITS):
+def fenetres(instants, duree, n=N_EXTRAITS, tour=0):
     """n positions de FENETRE s, une par zone de [8 %, 92 %] de la durée, là où les répliques sont les plus denses ;
-    sans assez de repères : 8 positions réparties (le 2e élément le dit)."""
+    sans assez de repères : 8 positions réparties (le 2e élément le dit).
+    tour (audits-20261227, reprise après contre-vérification) : n-ième réécoute ; sur les dialogues, chaque zone prend alors le
+    passage le plus dense qui ne chevauche aucun passage des tours précédents (toujours des répliques, jamais un simple décalage) ;
+    le décalage de DECALAGE_REECOUTE s ne sert qu'aux positions réparties (voir traiter)."""
     a, b = duree * 0.08, duree * 0.92
     if len([t for t in instants if a <= t <= b]) < 4 * n:
         return [int(a + (b - a) * (i + 0.5) / 8) for i in range(8)], 'reparties'
@@ -236,13 +274,19 @@ def fenetres(instants, duree, n=N_EXTRAITS):
     z = (b - a) / n
     for i in range(n):
         za, zb = a + i * z, a + (i + 1) * z - FENETRE
-        best, bt, t0 = -1, za, za
-        while t0 <= zb:
-            c = sum(1 for t in instants if t0 <= t < t0 + FENETRE)
-            if c > best:
-                best, bt = c, t0
-            t0 += 5
-        out.append(int(bt))
+        pris = []
+        for _ in range(tour + 1):
+            best, bt, t0 = -1, None, za
+            while t0 <= zb:
+                if not any(abs(t0 - q) < FENETRE for q in pris):
+                    c = sum(1 for t in instants if t0 <= t < t0 + FENETRE)
+                    if c > best:
+                        best, bt = c, t0
+                t0 += 5
+            if bt is None:      # zone épuisée : on garde le meilleur passage déjà pris
+                break
+            pris.append(bt)
+        out.append(int(pris[-1] if pris else za))
     return out, 'dialogues'
 
 
@@ -312,8 +356,14 @@ def ecouter_piste(chemin, k, positions, origine, ecouter=extrait, secours=()):
 def traiter(f, ecouter=extrait, sonder=sonde, reperes=instants_srt):
     info = sonder(f['chemin'])
     duree = float((info.get('format') or {}).get('duration') or 0)
-    positions, origine = fenetres(reperes(f['chemin']), duree)
+    n_re = int(f.get('reecoute') or 0)
+    positions, origine = fenetres(reperes(f['chemin']), duree, tour=n_re)
     secours = fenetres([], duree)[0]
+    if n_re:      # audits-20261227 : réécoute : d'autres passages que la fois d'avant, sans sortir du film
+        haut = max(0, int(duree) - FENETRE - 1)
+        if origine == 'reparties':      # sur les dialogues, fenetres(tour=) a déjà choisi d'autres répliques (reprise du 27/12)
+            positions = [min(p + n_re * DECALAGE_REECOUTE, haut) for p in positions]
+        secours = [min(p + n_re * DECALAGE_REECOUTE, haut) for p in secours]
     pistes, k = [], -1
     for s in info.get('streams') or []:
         if s.get('codec_type') != 'audio':
@@ -331,7 +381,7 @@ def traiter(f, ecouter=extrait, sonder=sonde, reperes=instants_srt):
         pistes.append(p)
     return {'taille': f.get('taille'), 'type': f['type'], 'id_arr': f['id_arr'], 'titre': f['titre'], 'motif': f.get('motif'),
             'duree_min': round(duree / 60, 1), 'positions': origine, 'methode': METHODE, 'quand': time.strftime('%Y-%m-%d %H:%M:%S'), 'source': 'ecoute-auto',
-            'pistes': pistes}
+            'pistes': pistes, **({'reecoutes': n_re} if n_re else {})}
 
 
 # ------------------------------------------------------------------------------------------------ état
@@ -355,6 +405,33 @@ def ecrire_doc(doc):
         json.dump(doc, f, ensure_ascii=False, indent=0)
     os.chmod(tmp, 0o644)
     os.replace(tmp, LE.ETAT)
+
+
+# fiabilite-20261228 : le passage de 13:40 dure jusqu'à 2 h et lit des vidéos entières de très haut débit (débrideur, Trident) pendant qu'un film peut
+# être en cours. Même source que integrite-biblio.py : l'état du journal de visionnage, tenu chaque minute (aucune requête vers la box d'ici, le bac à
+# sable de l'unité l'interdit). Une vidéo en pause ne bloque pas ; un état vieux de plus de 3 h ne vaut plus rien.
+VISION = '/srv/media-stack/config/demandes/data/visionnage/etat.json'
+
+
+def film_en_cours():
+    try:
+        with open(VISION, encoding='utf-8') as f:
+            e = json.load(f).get('lecture') or {}
+        return bool(e.get('en_cours')) and not e.get('pause') and time.time() - (e.get('maj') or 0) <= 3 * 3600
+    except (OSError, ValueError, AttributeError, TypeError):
+        return False
+
+
+def attendre_fin_lecture(fin, dormir=time.sleep):
+    """Attend la fin du film en cours ; False si l'heure `fin` du passage arrive avant."""
+    if film_en_cours():
+        log('film en cours sur la box : écoute en pause')
+        while film_en_cours():
+            if time.time() > fin:
+                return False
+            dormir(20)
+        log('film terminé : reprise')
+    return True
 
 
 def horodatage():
@@ -502,8 +579,8 @@ def main(argv):
         liste = [f for f in liste if titre in f['titre'].lower() or titre in f['chemin'].lower()]
     if max_f:
         liste = liste[:max_f]
-    print('%d fichier(s) à écouter (récents : %d ; faux manquants Bazarr : %d ; autres : %d)'
-          % (len(liste), *(sum(1 for f in liste if f['prio'] == p) for p in (0, 1, 2))))
+    print('%d fichier(s) à écouter (récents : %d ; réécoutes de pistes peu sûres : %d ; faux manquants Bazarr : %d ; autres : %d)'
+          % (len(liste), *(sum(1 for f in liste if f['prio'] == p) for p in (0, 1, 2, 3))))
     if mode == '--simuler':
         for f in liste[:30]:
             print('  [%d] %s : %s (%s)' % (f['prio'], f['titre'], os.path.basename(f['chemin'])[:70], f['motif']))
@@ -522,7 +599,7 @@ def main(argv):
     copie_avant()
     debut, faits, pannes = time.time(), 0, 0
     for f in liste:
-        if time.time() - debut > max_min * 60:
+        if not attendre_fin_lecture(debut + max_min * 60) or time.time() - debut > max_min * 60:
             log('budget de %d min atteint : %d fichier(s) restent pour le prochain passage' % (max_min, len(liste) - faits))
             break
         try:
@@ -536,6 +613,8 @@ def main(argv):
                 ecrire_doc(doc)
                 return 1
             continue
+        if f.get('reecoute'):
+            r = garder_meilleur(doc['fichiers'].get(f['chemin']), r)
         doc['fichiers'][f['chemin']] = r
         ecrire_doc(doc)
         faits += 1

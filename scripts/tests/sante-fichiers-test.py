@@ -8,15 +8,17 @@ replis (VF seule = information ; VF absente d'un dessin animé ou d'un film fran
 piste sans étiquette entendue, sous-titres FR / EN, sous-titre décalé d'un fichier VF, niveaux et exceptions dans le rapport,
 recontrôle quand un sous-titre change. Lancement : python3 -I sante-fichiers-test.py (code 0 = tout vert)."""
 import importlib.util, json, os, shutil, sys, tempfile, time
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 
 sys.dont_write_bytecode = True
-sys.path.insert(0, "/srv/media-stack/scripts")
-sp = importlib.util.spec_from_file_location("integ", "/srv/media-stack/scripts/integrite-biblio.py")
+sys.path.insert(0, PILE + "/scripts")
+sp = importlib.util.spec_from_file_location("integ", PILE + "/scripts/integrite-biblio.py")
 I = importlib.util.module_from_spec(sp)
 sp.loader.exec_module(I)
 
 TMP = tempfile.mkdtemp(prefix="sante-fichiers-test-")
 I.EXCEPTIONS = TMP + "/exceptions.json"
+I.LAISSES = TMP + "/laisses.json"     # sante-fichiers-20261226 (03) : jamais la vraie liste « laisser comme ça »
 I.ETAT = TMP + "/etat.json"
 I.RAPPORT = TMP + "/rapport.json"
 I.JOURNAL = TMP + "/journal.log"
@@ -182,7 +184,7 @@ pb_v, inf_v = I.analyser(xa, probe(1400, audio=("jpn",)), "", 2 * 10 ** 9, h_vra
 verifier("vrai ST français à côté du généré : français, sans mention « généré »", not inf_v["st_fr_genere"] and not any(p.get("genere") for p in pb_v))
 
 # 8. animes-vo.py (épisodes d'animés en doublage anglais seul) : logique pure, sans Sonarr ni débrideur
-sp2 = importlib.util.spec_from_file_location("avo", "/srv/media-stack/scripts/sante-fichiers/animes-vo.py")
+sp2 = importlib.util.spec_from_file_location("avo", PILE + "/scripts/sante-fichiers/animes-vo.py")
 AV = importlib.util.module_from_spec(sp2)
 sp2.loader.exec_module(AV)
 ei = {"res": {
@@ -212,6 +214,94 @@ tk = [{"genre": "tv", "id": 91, "etat": "envoye", "saison": None, "faits": [17]}
 verifier("animés : ticket envoyé sur S17 bloque S17", AV.occupee(91, 17, [], tk) != "")
 verifier("animés : ticket envoyé sur S17 ne bloque pas S15", AV.occupee(91, 15, [], tk) == "")
 verifier("animés : ticket en recherche sur toute la série bloque S15", AV.occupee(91, 15, [], [dict(tk[0], etat="demande", faits=[])]) != "")
+
+# audits-20261227 (D4.3) : « Vidéo peut-être trop lourde pour la box » (AV1, H.264 High 10 / 4:2:2 / 4:4:4 sans décodeur matériel, au-delà
+# du 1080p), capacités lues dans le profil de la chaîne ; information seulement (commentaire remis au libellé actuel : audits-20261227, remarques)
+I.DECODAGE.clear()
+I.CHAINE = TMP + "/chaine.json"
+json.dump({"image": {"decodage_box": {"av1": False, "h264_high10": False}}}, open(I.CHAINE, "w"))
+hd = fichier("Codec.mkv")
+
+
+def pr_codec(codec, profil=None, pochette=False, taille=(3840, 2160)):
+    pr = probe(6000, ["eng"], ["fre"])
+    pr["streams"][0] = {"codec_type": "video", "codec_name": codec, **({"profile": profil} if profil else {}),
+                        **({"width": taille[0], "height": taille[1]} if taille else {})}
+    if pochette:
+        pr["streams"].append({"codec_type": "video", "codec_name": "av1", "disposition": {"attached_pic": 1}})
+    return pr
+
+
+pb = analyse(x_(), pr_codec("av1", "Main"), hd)
+dec = [p for p in pb if p["cat"] == "decodage-box"]
+verifier("AV1 en 4K : « vidéo peut-être trop lourde pour la box », en information", len(dec) == 1 and dec[0]["niveau"] == "info" and "AV1" in dec[0]["texte"])
+# reprise après contre-vérification (27/12) : « pas de décodeur MATÉRIEL » (Kodi décode par le processeur) ; rien en 1080p ni sans définition
+verifier("AV1 : le texte dit « décodeur matériel » et donne la définition", "décodeur matériel" in dec[0]["texte"] and "3840×2160" in dec[0]["texte"])
+verifier("AV1 en 1080p : rien (décodage logiciel en général suffisant)", cats(analyse(x_(), pr_codec("av1", "Main", taille=(1920, 1080)), hd)) == [])
+verifier("H.264 High 10 en 1080p (animé Hi10P) : rien", cats(analyse(x_(), pr_codec("h264", "High 10", taille=(1920, 1080)), hd)) == [])
+verifier("définition inconnue : rien n'est affirmé", cats(analyse(x_(), pr_codec("av1", "Main", taille=None), hd)) == [])
+verifier("H.264 High 4:2:2 en 4K : signalé", cats(analyse(x_(), pr_codec("h264", "High 4:2:2"), hd)) == ["decodage-box"])
+verifier("H.264 High 4:4:4 Predictive en 4K : signalé", cats(analyse(x_(), pr_codec("h264", "High 4:4:4 Predictive"), hd)) == ["decodage-box"])
+verifier("AV1 : aucune recherche ni remplacement proposé",
+         "rien n'est cherché ni remplacé" in dec[0]["proposition"] and all(m not in dec[0]["proposition"].lower() for m in ("choisir", "version", "fiche")))
+pb = analyse(x_(), pr_codec("h264", "High 10"), hd)
+verifier("H.264 High 10 en 4K : signalé", cats(pb) == ["decodage-box"] and "High 10" in pb[0]["texte"])
+verifier("H.264 High (8 bits) : rien", cats(analyse(x_(), pr_codec("h264", "High"), hd)) == [])
+verifier("HEVC Main 10 : rien", cats(analyse(x_(), pr_codec("hevc", "Main 10"), hd)) == [])
+verifier("pochette AV1 attachée à une vidéo H.264 : rien", cats(analyse(x_(), pr_codec("h264", "High", pochette=True), hd)) == [])
+verifier("fichier hors Radarr/Sonarr en AV1 : signalé aussi",
+         cats(analyse(dict(x_(), type="hors"), pr_codec("av1"), hd)) == ["decodage-box"])
+verifier("rapport : catégorie connue et libellée", I.CAT["decodage-box"][0] == "Vidéo peut-être trop lourde pour la box")
+verifier("capacité non déclarée (\"a_verifier\" ou absente) : rien n'est jugé",
+         I.decodage_box(pr_codec("av1")["streams"], {"av1": "a_verifier"}) == [] and I.decodage_box(pr_codec("av1")["streams"], {}) == [])
+I.DECODAGE.clear()
+I.CHAINE = TMP + "/absent.json"
+verifier("profil de la chaîne absent : rien n'est jugé", cats(analyse(x_(), pr_codec("av1"), hd)) == [])
+I.DECODAGE.clear()
+cap = I.capacites_box(PILE + "/config/home-cinema/chaine-decodage.json")
+verifier("profil livré : AV1 et H.264 10 bits déclarés non décodés", cap.get("av1") is False and cap.get("h264_high10") is False)
+
+# audits-20261227 (AUDIT-PERF §6) : conteneurs jetables sans journal dockerd. Reprise après contre-vérification : commandes CONSTRUITES
+# capturées par un faux subprocess.run (aucun conteneur lancé), et non plus cherchées dans le source
+_vrai_run, _cmds = I.subprocess.run, []
+
+
+def _faux_run(cmd, **k):
+    _cmds.append(cmd)
+    return type("R", (), {"returncode": 0, "stdout": "{}\n=====FIN\n=====CODE 0", "stderr": ""})()
+
+
+I.subprocess.run = _faux_run
+try:
+    I.sonder("/data/library/movies/x.mkv")
+    I.deviner_st("/data/library/movies/x.mkv", {"streams": [{"codec_type": "subtitle", "codec_name": "subrip", "index": 2}]})
+finally:
+    I.subprocess.run = _vrai_run
+for nom, c in zip(("sonder", "deviner_st"), _cmds + [None, None]):
+    verifier("%s : docker run avec --log-driver none" % nom,
+             bool(c) and "docker" in c and c[c.index("docker") + 1] == "run" and "--log-driver" in c and c[c.index("--log-driver") + 1] == "none")
+
+# audits-20261227 (AUDIT-PERF §6) : sonde des repères (scripts/reperes/reperes_lib.py, autre passe de nuit sur la bibliothèque) :
+# commande construite avec --log-driver none, sous un faux subprocess (aucun conteneur lancé)
+sys.path.insert(0, PILE + "/scripts/reperes")
+spr = importlib.util.spec_from_file_location("reperes_lib_essai", PILE + "/scripts/reperes/reperes_lib.py")
+RL = importlib.util.module_from_spec(spr)
+spr.loader.exec_module(RL)
+vus = []
+
+
+class _FauxSub:
+    TimeoutExpired = RL.subprocess.TimeoutExpired
+
+    @staticmethod
+    def run(cmd, **k):
+        vus.append(cmd)
+        return type("R", (), {"stdout": b"", "stderr": b'{"ok": 1}', "returncode": 0})()
+
+
+RL.subprocess = _FauxSub
+RL._docker(["info", "/data/library/x.mkv"], 5)
+verifier("repères : docker run avec --log-driver none", vus and vus[0][:3] == ["docker", "run", "--rm"] and vus[0][vus[0].index("--log-driver") + 1] == "none")
 
 shutil.rmtree(TMP, ignore_errors=True)
 print("%d échec(s)" % len(ECHECS))

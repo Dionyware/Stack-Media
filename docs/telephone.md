@@ -54,7 +54,7 @@ Mesures faites le 23/12/2026 dans l'installation d'origine :
 - Non vérifié côté application : le comportement réel de VLC et d'Infuse sur iOS (ouverture du lien depuis l'icône de l'écran d'accueil, reprise après coupure, lecture d'un remux 4K Dolby Vision profil 7 avec TrueHD). Les essais ont été faits en imitant leurs requêtes (`Range`, `HEAD`, connexions parallèles), pas sur un iPhone.
 - « Regarder ici » : l'avance rapide lointaine attend que la conversion soit arrivée jusque-là (3 à 33 s mesurées, davantage pour un remux 4K) ; le son est en stéréo ; les sous-titres en image (PGS) ne sont pas convertis ; un seul flux à la fois. Les vidéos entrelacées, le XviD, le DivX et certains HEVC de plateformes ne passent pas dans Safari : la page propose alors VLC.
 - VLC pour iOS ne charge pas un sous-titre `.srt` posé à côté du fichier : il faut choisir une piste intégrée dans le lecteur.
-- Hors de la maison, la page n'est joignable que par un accès distant déjà en place (dans l'installation d'origine, un réseau privé virtuel) ; rien n'est exposé sur Internet. Par ce chemin, la page s'ouvre sans identifiant (voir [pwa.md](pwa.md#accès-et-sécurité)) : n'y mettre que des appareils de confiance.
+- Hors de la maison, la page n'est joignable que par un accès distant déjà en place (dans l'installation d'origine, un réseau privé virtuel) ; rien n'est exposé sur Internet. Par défaut, un appareil qui arrive par ce chemin doit donner les identifiants de la page ; la variable `PORTE_TAILNET_CONFIANCE` de la porte, vide par défaut, dispense un par un les appareils de confiance. Voir [pwa.md](pwa.md#accès-et-sécurité).
 
 ## Tests
 

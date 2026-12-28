@@ -1,0 +1,14 @@
+# notifs-20261227 (point 3) : origine = scripts/media-st-traduire-bilan.service du dépôt, copié dans /etc/systemd/system/ APRÈS la fusion.
+# Retour : systemctl disable --now media-st-traduire-bilan.timer && rm /etc/systemd/system/media-st-traduire-bilan.{service,timer} && systemctl daemon-reload
+[Unit]
+Description=Bilan du matin des traductions de sous-titres de la nuit : controle de qualite, retrait des ratees par Bazarr, UNE notification
+Documentation=file:///srv/media-stack/scripts/st-traduire-nuit.py
+After=media-stack.service network-online.target
+OnFailure=media-notifier-echec@%n.service
+ConditionPathExists=/srv/media-stack/scripts/st-traduire-nuit.py
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /srv/media-stack/scripts/st-traduire-nuit.py --bilan --appliquer
+Nice=10
+TimeoutStartSec=15min

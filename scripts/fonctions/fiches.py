@@ -33,7 +33,9 @@ def phrase_chez_toi(D, q):
     fmt = next(((k, nom) for motif, k, nom in SON_FORMAT if motif in codec), None)
     if fmt:
         f = (ch.get("formats") or {}).get(fmt[0]) or {}
-        if f.get("barre_decode") is True and f.get("tv_relaie") is True:
+        # audits-20261227 : « transmis tel quel » seulement quand l'afficheur de la barre l'a montré (vu_afficheur = true, essai E4 de la
+        # fiche 08) ; avant, barre_decode + tv_relaie suffisaient alors que leurs preuves ne sont que l'EDID, le manuel et les journaux Kodi.
+        if f.get("barre_decode") is True and f.get("tv_relaie") is True and f.get("vu_afficheur") is True:
             morceaux.append("son %s transmis tel quel à ta barre" % fmt[1])
         elif f:
             morceaux.append("son %s qui devrait arriver tel quel à ta barre" % fmt[1])
@@ -67,12 +69,62 @@ def titres_episodes():
     return out
 
 
+EPISODES_FR = os.path.join(F.ETAT, "episodes-fr.json")
+
+
+def episodes_fr():
+    """{tmdb: {(s, e): champs}} du relevé de nuit episodes_fr.py (titres français, résumé, durée, image locale), lu sans réseau ;
+    {} s'il est absent ou illisible (la fiche reste alors exactement comme avant)."""
+    d = F.lire_json(EPISODES_FR, {}) or {}
+    out = {}
+    for t, x in ((d.get("series") or {}) if isinstance(d, dict) else {}).items():
+        if not str(t).isdigit() or not isinstance(x, dict):
+            continue
+        m = out.setdefault(int(t), {})
+        for k, v in (x.get("eps") or {}).items():
+            try:
+                s_, e_ = (int(n) for n in k.split("-"))
+            except ValueError:
+                continue
+            if isinstance(v, dict):
+                m[(s_, e_)] = v
+    return out
+
+
+def champs_episode(tmdb, s, e, v):
+    """Champs AJOUTÉS à un épisode de la fiche (vague 3, lot 7) : titre_fr, resume_fr, duree_min, image (adresse locale, seulement si le
+    fichier existe). Un champ inconnu est absent (jamais nul) pour garder la fiche légère."""
+    if not v:
+        return {}
+    out = {}
+    if isinstance(v.get("titre_fr"), str) and v["titre_fr"].strip():
+        out["titre_fr"] = v["titre_fr"].strip()
+    if isinstance(v.get("resume_fr"), str) and v["resume_fr"].strip():
+        out["resume_fr"] = v["resume_fr"].strip()
+    if isinstance(v.get("duree_min"), int) and not isinstance(v.get("duree_min"), bool) and 0 < v["duree_min"] < 600:
+        out["duree_min"] = v["duree_min"]
+    nom = "serie-%d-ep-%d-%d.webp" % (int(tmdb), int(s), int(e))
+    if v.get("image_de") and os.path.isfile(os.path.join(F.SORTIE, "images", nom)):
+        out["image"] = F.URL_IMAGES + nom
+    return out
+
+
+def precedemment_serie(tmdb):
+    """Bloc « Précédemment dans… » d'une série (précédemment.py, texte local, lu sans réseau) : {profils{profil: {jusqu_a, rappel, maj}}, synopsis{SxxEyy: texte}}
+    ou None. Fichier absent ou illisible : la fiche reste exactement comme avant."""
+    d = F.lire_json(os.path.join(F.SORTIE, "precedemment.json"), {}) or {}
+    s = ((d.get("series") or {}).get(str(tmdb))) if isinstance(d, dict) else None
+    if not isinstance(s, dict) or not (s.get("profils") or s.get("synopsis")):
+        return None
+    return {"profils": s.get("profils") or {}, "synopsis": s.get("synopsis") or {}}
+
+
 def _langues_mots(codes):
     noms = [LANGUES.get(c, c) for c in codes]
     return " et ".join([", ".join(noms[:-1]), noms[-1]]) if len(noms) > 1 else (noms[0] if noms else "")
 
 
-def saisons_serie(D, tmdb, bazarr, pids):
+def saisons_serie(D, tmdb, bazarr, pids, epfr=None):
     """Par saison (point 3 du 25/12 soir) : épisodes avec titre et état, vus par profil, langues et sous-titres, phrase quand la saison
     diffère du reste de la série. Source : series-releve.json (sous-titres posés à côté compris : st_fr), Bazarr (titres), vus.json."""
     s = D.series_tmdb.get(int(tmdb)) or {}
@@ -90,6 +142,8 @@ def saisons_serie(D, tmdb, bazarr, pids):
         for e in sa.get("episodes") or []:
             present = e.get("etat") in ("au_niveau", "dessous")
             eps.append({"e": e.get("e"), "titre": noms.get((n, e.get("e"))), "etat": e.get("etat"), "st_fr": bool(e.get("st_fr")) if present else None})
+            if epfr and e.get("e") is not None:
+                eps[-1].update(champs_episode(tmdb, n, e["e"], epfr.get((n, e["e"]))))
             if present:
                 pres.append(e)
         vus = {}
@@ -171,6 +225,7 @@ def calculer(D, sagas_res=None):
             saga_de.setdefault(i, s)
     out = {}
     bazarr = titres_episodes() if any(x["genre"] == "tv" for x in titres.values()) else {}
+    epfr = episodes_fr() if any(x["genre"] == "tv" for x in titres.values()) else {}
     pids = [p["id"] for p in D.profils]
     for cle, x in titres.items():
         reals = x["realisateurs"][:3]
@@ -211,9 +266,12 @@ def calculer(D, sagas_res=None):
                                          "titres": meme_real[:MAX_REAL]},
                     "memes_acteurs": acteurs, "saga": saga}
         if x["genre"] == "tv":
-            sa = saisons_serie(D, x["tmdb"], bazarr, pids)
+            sa = saisons_serie(D, x["tmdb"], bazarr, pids, epfr.get(x["tmdb"]) if x["tmdb"] > 0 else None)
             out[cle]["saisons"] = sa
             out[cle]["langues_phrases"] = phrases_langues(sa)
+            pre = precedemment_serie(x["tmdb"])           # precedemment-20261227 : champ AJOUTÉ, absent tant que rien n'est généré
+            if pre:
+                out[cle]["precedemment"] = pre
             if x["tmdb"] < 0:                     # clé de repli « serie-tvdb-<id> » : pas d'identifiant TMDb
                 out[cle].update(tmdb=None, tvdb=-x["tmdb"])
     personnes = {"realisateurs": {r: sorted(l, key=tri) for r, l in par_real.items() if len(l) >= 2},

@@ -25,7 +25,7 @@ def lire(n):
         return f.read()
 
 
-rj, vj = lire("regarder.js"), lire("versions.js")
+rj, vj = lire("regarder.js") + lire("regarder_feuille.js"), lire("versions.js")   # 28/12 : la feuille « Versions et qualité » est dans regarder_feuille.js (second paquet)
 i = rj.index("function carte(x,opt){")   # c0b988e : la carte reçoit ses options (relevé, pied)
 c = rj[i:rj.index("\n}\n", i)]
 ordre = [c.index("<dt>%s</dt>" % k) for k in ("Image", "Son", "Langues", "Sous-titres", "Montage")] + [c.index("const pied=[x.taille_txt")]      # ECARTS B6 : le poids est passé dans le pied

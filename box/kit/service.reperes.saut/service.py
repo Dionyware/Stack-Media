@@ -49,7 +49,10 @@
 - Fichier suivant lu à l'avance 2 min 30 avant la fin ; pistes audio et sous-titres choisis à la main reprises à l'épisode suivant.
 - Le bouton « Épisode suivant ▶ » des repères n'est plus affiché pour les épisodes (Up Next le remplace) ; « Film suivant ▶ » inchangé.
 - RunScript(service.reperes.saut,suivant) : saut manuel vers l'épisode suivant (touches et bouton ⏭ de l'OSD).
-- Correctif : épisode sans repère, le suivi s'arrêtait sur TypeError à la ligne « repère : aucun » (1.2.1, 22/12)."""
+- Correctif : épisode sans repère, le suivi s'arrêtait sur TypeError à la ligne « repère : aucun » (1.2.1, 22/12).
+
+1.4.0 (28/12/2026) : « Ton avis ? » juste après un film regardé jusqu'à la fin, voir resources/lib/note_fin.py (réglage « note_fin »).
+Ordre : « Film suivant ▶ » pendant le générique ; la question seulement après l'arrêt, si aucune autre lecture n'est partie."""
 import os
 import sys
 import threading
@@ -61,6 +64,7 @@ import xbmcaddon
 import xbmcgui
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "resources", "lib"))
+import note_fin as N       # noqa: E402
 import saut as L          # noqa: E402
 import suite as S         # noqa: E402
 
@@ -213,6 +217,7 @@ class PauseLongue:
             if xbmc.getCondVisibility("System.IdleTime(55)"):          # aucun appui pendant l'avertissement
                 fichier = os.path.basename(self.j.getPlayingFile().split("?")[0])
                 pos = self.j.getTime()
+                self.j.note.fin("auto")                                # personne devant la télé : pas de question
                 self.j.stop()                                          # Kodi enregistre le point de reprise et l'état vu à l'arrêt
                 log("pause prolongée : lecture arrêtée à %.0f s (%s)" % (pos, fichier))
                 time.sleep(2)
@@ -231,6 +236,7 @@ class Moteur(xbmc.Player):
         self.reveil = threading.Event()
         self.pause = PauseLongue(self)
         self.suite = Suite(self)
+        self.note = N.NoteFin(self, ADDON.getSetting)
         self.raz()
 
     def raz(self):
@@ -257,15 +263,21 @@ class Moteur(xbmc.Player):
         self.menu_demande = False
 
     # ------------------------------------------------------------ rappels de Kodi (aucun travail ici)
+    def onPlayBackStarted(self):
+        self.note.lecture()                                  # ferme aussitôt la question du film précédent
+
     def onAVStarted(self):
+        self.note.image()
         self.pause.annuler()
         self.gen += 1
         self.reveil.set()
         self.suite.reveil.set()
         threading.Thread(target=self.suivre, args=(self.gen,), daemon=True).start()
         threading.Thread(target=self.suite.suivre, args=(self.gen,), daemon=True).start()
+        threading.Thread(target=self.note.suivre, daemon=True).start()
 
-    def _fin(self):
+    def _fin(self, cause):
+        self.note.fin(cause)
         self.pause.annuler()
         self.gen += 1
         self.reveil.set()
@@ -273,13 +285,13 @@ class Moteur(xbmc.Player):
         self.fermer()
 
     def onPlayBackStopped(self):
-        self._fin()
+        self._fin("arret")
 
     def onPlayBackEnded(self):
-        self._fin()
+        self._fin("fin")
 
     def onPlayBackError(self):
-        self._fin()
+        self._fin("erreur")
 
     def _reveiller(self, *a):
         self.reveil.set()
@@ -510,6 +522,7 @@ class Moteur(xbmc.Player):
     def agir_suite(self, o):
         try:
             if o["action"] == "ouvrir":
+                self.note.suite_lancee = True                # la suite est choisie : pas de question sur ce film
                 L.ouvrir(o["item"], o.get("genre") or self.genre)
             elif o["action"] == "demander":
                 ok, msg = L.demander(o["corps"], self.enfants)
@@ -519,6 +532,7 @@ class Moteur(xbmc.Player):
                 noms = ["%s%s" % (f.get("titre") or "", " (%s)" % f["annee"] if f.get("annee") else "") for f in films]
                 i = xbmcgui.Dialog().select("Suggestions", noms)
                 if i >= 0:
+                    self.note.suite_lancee = True
                     f = films[i]
                     L.ouvrir({"movieid": f["kodi"]} if isinstance(f.get("kodi"), int) else {"smb": f["smb"]}, "film")
         except Exception as e:
@@ -688,10 +702,15 @@ class Moniteur(xbmc.Monitor):
 def main():
     m = Moteur()
     mon = Moniteur(m)
-    log("service démarré (1.3.0)")
+    log("service démarré (1.4.0)")
     while not mon.abortRequested():
         mon.waitForAbort(5)
+        try:
+            m.note.entretien()
+        except Exception as e:
+            log("note de fin : %s" % type(e).__name__, xbmc.LOGWARNING)
     m.gen += 1
+    m.note.lecture()
     m.reveil.set()
     m.fermer()
 

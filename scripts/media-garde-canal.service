@@ -1,0 +1,13 @@
+# Correctifs B 26/12/2026 (audit B § 2.1). Retour : systemctl disable --now media-garde-canal.timer, rm des deux unités, daemon-reload.
+[Unit]
+Description=Chien de garde du canal d'alerte (ntfy, conteneurs clés, pile) et témoin externe « homme mort »
+# Pas d'OnFailure : l'échec de ce garde ne doit pas repasser par ntfy, qu'il surveille ; il remonte au contrôle du matin.
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/srv/media-stack/scripts/media-garde-canal.sh --appliquer
+# audits-20261227 (reprise après contre-vérification) : 90 s ne couvrait plus le pire passage (ntfy 8 s + sonde « prêt » 5 s + témoin
+# 3 × 15 s et 3 s d'attente entre essais + alerte ntfy 40 s = 101 s, sans compter docker) ; 150 s reste bien sous la période de 5 min.
+TimeoutStartSec=150
+Nice=10

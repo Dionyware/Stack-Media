@@ -5,7 +5,7 @@ import importlib.util, json, os, re, sys, tempfile
 
 TMP = tempfile.mkdtemp(prefix='versions-reelles-test-')
 os.environ['VR_DONNEES'] = TMP
-PILE = '/srv/media-stack'
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 s = importlib.util.spec_from_file_location('vr', PILE + '/scripts/qualite/versions-reelles.py')
 VR = importlib.util.module_from_spec(s)
 s.loader.exec_module(VR)

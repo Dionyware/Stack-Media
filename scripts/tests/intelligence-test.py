@@ -6,7 +6,7 @@ aucune écriture hors du dossier temporaire ; les données de la fausse pile ne 
 Lancer : python3 -I scripts/tests/intelligence-test.py  (code 0 = tout vert)."""
 import datetime, hashlib, importlib.util, io, json, os, shutil, sqlite3, sys, tempfile, time, contextlib
 
-PILE = "/srv/media-stack"
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 TMP = tempfile.mkdtemp(prefix="intel-essai-")
 R = os.path.join(TMP, "pile")
 MAINTENANT = datetime.datetime(2026, 12, 25, 7, 14).timestamp()

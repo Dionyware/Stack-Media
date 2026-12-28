@@ -5,7 +5,7 @@
   2. scripts/vus-a-faire.sh (condition de media-vus.service) : file vide -> passage sauté ; action en attente ou base illisible -> passage.
 Aucune requête réelle (Sonarr, Prowlarr, box) ; fichiers dans un dossier temporaire."""
 import importlib.util, json, os, shutil, sqlite3, subprocess, sys, tempfile
-PILE = '/srv/media-stack'
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 sys.path.insert(0, PILE + '/scripts/qualite'); sys.path.insert(0, PILE + '/scripts')
 TMP = tempfile.mkdtemp(prefix='optimisation-test-')
 spec = importlib.util.spec_from_file_location('rl', PILE + '/scripts/qualite/remplacements-langue.py')

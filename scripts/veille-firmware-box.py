@@ -7,7 +7,9 @@ Prévient UNE fois (notification « Box : … », politique des notifications : 
   - (chaine-image-20261225, P-1) une version de cpm publiée après A15-HEVC du 27/12/2025 (github.com/cpm-code-2025/xbmc et
     github.com/cpm-code/xbmc ; cpm est la lignée dont avdvplus est le fork : plan/COREELEC-CPM-20261225.md). Information seulement :
     on reste en avdvplus R10 ; un dépôt cpm illisible ne fait pas échouer la veille.
-Rien n'est installé ni téléchargé, rien n'est envoyé à la box. Requêtes sortantes : 4 GET vers l'API publique GitHub (sans jeton, sans
+  - (passage-t5a, 27/12/2026) une version p3i publiée après T5a (github.com/pannal/CoreELEC, tags « T<n><lettre> ») : c'est la version visée
+    par plan/passage-t5a ; une T5b ou une T6 change le choix du jour J. Un dépôt p3i illisible ne fait pas échouer la veille.
+Rien n'est installé ni téléchargé, rien n'est envoyé à la box. Requêtes sortantes : 5 GET vers l'API publique GitHub (sans jeton, sans
 aucune information de la maison : seul l'en-tête User-Agent « media-bilan »), au plus UNE FOIS PAR JOUR (jour mémorisé dans l'état) ;
 les autres passages du jour réaffichent le dernier résultat sans réseau.
 
@@ -27,6 +29,8 @@ AVDV_INSTALLEE = 10
 RE_AVDV = re.compile(r"^avdvplus_R(\d{1,3})$")
 RE_CE22_FINALE = re.compile(r"^22\.\d+(\.\d+)?-Piers$")
 RE_TAG = re.compile(r"^[A-Za-z0-9._-]{1,40}$")
+P3I_DEPOT, P3I_CONNUE = "pannal/CoreELEC", (5, "a")          # T5a du 26/12/2026 : version étudiée dans plan/passage-t5a
+RE_P3I = re.compile(r"^T(\d{1,3})([a-z]?)$")
 CPM_DEPOTS = ("cpm-code-2025/xbmc", "cpm-code/xbmc")
 CPM_CONNUE = "2025-12-27"                 # A15-HEVC (pré-version, 21.3) : dernière version cpm connue au 24/12/2026 ; A14 stable du 02/03/2025
 RE_TAG_CPM = re.compile(r"^[A-Za-z0-9._-]{1,100}$")      # tags cpm longs (« CoreELEC-Amlogic-ng.arm-21.2-Omega_20250302082815.A14 »)
@@ -81,6 +85,20 @@ def analyser_cpm(par_depot):
                     "Voir plan/COREELEC-CPM-20261225.md. Lien : https://github.com/%s/releases/tag/%s"
                     % (r["nom"][:60], r["date"] or "date inconnue", ", pré-version" if r["pre"] else "", AVDV_INSTALLEE, r["depot"], r["tag"])))
     return out, lignes
+
+
+def analyser_p3i(rs):
+    """Liste de releases p3i ou None (illisible) -> (nouveautés [(clé, titre, corps)], lignes). Pur (testé hors ligne)."""
+    if rs is None:
+        return [], ["p3i : dépôt illisible aujourd'hui"]
+    v = sorted((((int(m.group(1)), m.group(2)), r) for r in rs for m in [RE_P3I.match(r["tag"])] if m), key=lambda x: x[0])
+    if not v:
+        return [], ["p3i : aucune version reconnue"]
+    lignes = ["p3i : dernière version %s du %s%s" % (v[-1][1]["tag"], v[-1][1]["date"] or "?", " (celle du plan de passage)" if v[-1][0] == P3I_CONNUE else "")]
+    return [("p3i_%s" % r["tag"], "Box : nouvelle version p3i %s" % r["tag"],
+             "p3i %s est publiée (%s%s). Le passage préparé vise T5a : rien n'est installé. Avant de choisir, lire les notes de version et revoir "
+             "plan/passage-t5a/DEROULE.md. Lien : https://github.com/%s/releases/tag/%s"
+             % (r["tag"], r["date"] or "date inconnue", ", pré-version" if r["pre"] else "", P3I_DEPOT, r["tag"])) for n, r in v if n > P3I_CONNUE], lignes
 
 
 def analyser(avdv, ce):
@@ -144,6 +162,12 @@ def passage(appliquer, maintenant=None, envoyer=notifier):
             cpm[depot] = None
     n2, l2 = analyser_cpm(cpm)
     nouv += n2; lignes += l2
+    try:
+        p3i = releases(P3I_DEPOT)
+    except (OSError, ValueError, urllib.error.URLError):
+        p3i = None
+    n3, l3 = analyser_p3i(p3i)
+    nouv += n3; lignes += l3
     annoncees = set(e.get("annoncees") or [])
     for cle, titre, corps in nouv:
         if cle in annoncees:

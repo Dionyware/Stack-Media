@@ -14,6 +14,8 @@ import xbmc
 import xbmcgui
 import xbmcplugin
 
+from vitrine import art_propre
+
 BASE = "plugin://plugin.video.mes.demandes/"
 LIMITE = 30
 SERIES_MAX = 25            # séries « en cours » examinées (les plus récemment regardées)
@@ -114,7 +116,7 @@ def element(genre, d, handle):
         tag.setUniqueIDs({k: str(v) for k, v in d["uniqueid"].items() if v}, "tmdb" if d["uniqueid"].get("tmdb") else "")
     if d.get("file"):
         tag.setPath(d["file"])
-    art = {k: v for k, v in (d.get("art") or {}).items() if v}
+    art = art_propre(d.get("art"))
     if genre == "episode":           # vignette paysage : image de l'épisode, sinon fanart/paysage de la série
         art.setdefault("landscape", art.get("thumb") or art.get("tvshow.landscape") or art.get("tvshow.fanart", ""))
         art.setdefault("fanart", art.get("tvshow.fanart", ""))
@@ -195,10 +197,10 @@ def element_serie(s, e, n, handle):
         tag.setGenres(s["genre"])
     if s.get("uniqueid"):
         tag.setUniqueIDs({k: str(v) for k, v in s["uniqueid"].items() if v}, "tmdb" if s["uniqueid"].get("tmdb") else "")
-    art = {k: v for k, v in (s.get("art") or {}).items() if v}
+    art = art_propre(s.get("art"))
     art.setdefault("landscape", art.get("fanart", ""))
     art["thumb"] = art.get("landscape") or art.get("fanart", "")
-    art["icon"] = art.get("poster") or art["thumb"] or "DefaultTVShows.png"   # sans icône, Kodi pose DefaultFolder.png, absent d'AF3 (erreur en boucle)
+    art["icon"] = art.get("poster") or art["thumb"] or "DefaultTVShows.png"
     li.setArt(art)
     li.setProperty("Reprendre.Libelle", libelle)
     li.setProperty("Nouveaux.Nombre", str(n))

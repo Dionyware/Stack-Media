@@ -22,6 +22,14 @@ def rpc(methode, params):
     return r.get("result", {}) or {}
 
 
+def art_propre(art):
+    """Images rendues par JSON-RPC, prêtes pour setArt : sans les vides ni les icônes par défaut EMBALLÉES (« image://DefaultFolder.png/ »).
+    box-erreurs-20261226 : Kodi (TextureCache, IsCachedImage) prend ce nom sans chemin pour une image déjà en cache et l'ouvre comme un
+    fichier : « DoWork - Direct texture file loading failed for DefaultFolder.png » à chaque rechargement de la rangée. L'icône nue
+    (« DefaultFolder.png ») que Kodi pose lui-même quand il n'y en a pas est, elle, trouvée dans les textures du skin."""
+    return {k: v for k, v in (art or {}).items() if v and not v.startswith("image://Default")}
+
+
 def ligne_qualite(m):
     """« 4K · Dolby Vision FEL · TrueHD Atmos 7.1 » : étiquettes d'abord (FEL, MEL, Atmos, DTS:X), infolabels natifs ensuite."""
     tags = set(m.get("tag") or [])
@@ -89,8 +97,9 @@ def _films():
     return sortie[:LIMITE]
 
 
-def element_film(handle, m, q=None):
-    """Un film de la bibliothèque en élément lisible (ligne qualité, provenance A/H) ; partagé par « exception » et « bib »."""
+def element_film(handle, m, q=None, decor=None):
+    """Un film de la bibliothèque en élément lisible (ligne qualité, provenance A/H) ; partagé par « exception », « bib » et les sagas
+    (decor : fonction appelée sur l'élément avant de l'ajouter)."""
     q = ligne_qualite(m) if q is None else q
     li = xbmcgui.ListItem(m.get("title", ""), q, offscreen=True)
     tag = li.getVideoInfoTag()
@@ -114,11 +123,13 @@ def element_film(handle, m, q=None):
     if m.get("uniqueid"):
         tag.setUniqueIDs({k: str(v) for k, v in m["uniqueid"].items() if v}, "tmdb" if m["uniqueid"].get("tmdb") else "")
     tag.setPath(m.get("file", ""))
-    li.setArt({k: v for k, v in (m.get("art") or {}).items() if v})
+    li.setArt(art_propre(m.get("art")))
     li.setProperty("Qualite.Ligne", q)
     tags = set(m.get("tag") or [])
     li.setProperty("Provenance", "A" if "src-a" in tags else "H" if "src-h" in tags else "")
     li.setProperty("IsPlayable", "true")
+    if decor:
+        decor(li)
     xbmcplugin.addDirectoryItem(handle, m.get("file", ""), li, False)
 
 
@@ -135,7 +146,7 @@ def element_serie(handle, s):
         tag.setRating(float(s["rating"]))
     if s.get("genre"):
         tag.setGenres(s["genre"])
-    art = {k: v for k, v in (s.get("art") or {}).items() if v}
+    art = art_propre(s.get("art"))
     art.setdefault("icon", art.get("poster", "DefaultTVShows.png"))
     li.setArt(art)
     tags = set(s.get("tag") or [])

@@ -56,7 +56,7 @@ verifier("E6 : gain nommé : proposé avec « Tu gagnes : … »", l3 and l3[0][
 rp = lire("regarder.py")
 verifier("E2 : sceau seulement sur preuve (relevé connu, récent, rien de mieux), jamais sur une allégée",
          'p0["meilleure"] = bool(recent and not p0.get("allegee")' in rp and 'ex.get("connue") and ex.get("releve")' in rp)
-verifier("F2/E8 : une allégée possédée le dit", "Version allégée : une meilleure est recherchée." in rp and "def.allegee" in lire("regarder.js"))
+verifier("F2/E8 : une allégée possédée le dit", "Version allégée : une meilleure est recherchée." in rp and "def.allegee" in lire("regarder.js") + lire("regarder_feuille.js"))
 # E3 : langue d'une seule source (pistes mesurées)
 SL = importlib.import_module("son_lib")
 SL._index = lambda: {5: {"regle": "vo-stfr", "attendue": {"langue": "fre", "codec": "MP3", "canaux": 2}, "pistes": [[0, "fre", "MP3", 2]]},

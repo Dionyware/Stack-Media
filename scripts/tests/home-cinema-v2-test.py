@@ -11,7 +11,7 @@
 Aucun réseau : sources imposées, fichiers temporaires."""
 import importlib.util, json, os, re, sys, tempfile
 
-PILE = '/srv/media-stack'
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 sys.path.insert(0, PILE + '/scripts/qualite'); sys.path.insert(0, PILE + '/scripts/qualite/preuve'); sys.path.insert(0, PILE + '/scripts')
 TMP = tempfile.mkdtemp(prefix='hcv2-')
 os.environ['QUALITE_REGLES_V2'] = TMP + '/regles-v2.json'          # aucun fichier de surcharge réel n'est lu

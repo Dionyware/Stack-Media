@@ -243,7 +243,7 @@ def suite(profil, poster=None):
         su = s.get("suivant") or {}
         if s.get("profil") != profil or not su.get("pret") or not su.get("episode") or not s.get("tmdb"):
             continue
-        m = re.match(r"S(\d+)E(\d+)", su["episode"])
+        m = re.match(r"S0*(\d+)(?:E| · É)0*(\d+)", str(su["episode"]))   # vague 3 lot 12 : les deux écritures
         out.append({"type": "tv", "tmdb": int(s["tmdb"]), "titre": s.get("titre") or "", "episode": su["episode"],
                     "s": int(m.group(1)) if m else None, "e": int(m.group(2)) if m else None,
                     "texte": "Épisode %s prêt%s" % (("%d" % int(m.group(2))) if m else su["episode"], (", saison %d" % int(m.group(1))) if m else ""),

@@ -242,7 +242,7 @@ def evenements(D):
             else:
                 eps = sorted(e["nouveaux"])
                 out.append((j, F.cle_serie(t), "episode", "« %s » : %s arrivé%s." % (
-                    s["titre"], " et ".join("S%02dE%02d" % x for x in eps), "s" if n > 1 else ""), e["quand"], s))
+                    s["titre"], " et ".join("S%d · É%d" % x for x in eps), "s" if n > 1 else ""), e["quand"], s))
         if e["montes"]:
             ss = {x[0] for x in e["montes"]}
             gs = [g for g in dict.fromkeys(e["gains"]) if not g.startswith("passé en")]

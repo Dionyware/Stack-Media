@@ -105,6 +105,7 @@ Sans passer par la bibliothèque, le service `stream` ([`config/stream/app/serve
 | `samba` | crazymax/samba | 445 | partage en lecture seule de la bibliothèque vers la box | modèle : [`config/samba/config.yml.exemple`](../config/samba/config.yml.exemple) (le vrai fichier contient un mot de passe) |
 | `homepage` | gethomepage | 3010 | tableau de bord | [`config/homepage/`](../config/homepage/) |
 | `ntfy` | ntfy | 2586 | notifications | aucune |
+| `lingarr` | lingarr | aucun (réseau interne) | traduction de sous-titres par un modèle local | relais : [`scripts/media-lingarr-relais.py`](../scripts/media-lingarr-relais.py), passage de nuit : [`scripts/st-traduire-nuit.py`](../scripts/st-traduire-nuit.py) |
 | `diun` | crazymax/diun | aucun | alerte quand une image a une nouvelle version | liste générée par [`scripts/diun-preparer.py`](../scripts/diun-preparer.py) |
 
 Les deux images locales se construisent depuis [`config/trailers/build/Dockerfile`](../config/trailers/build/Dockerfile) (Python, ffmpeg, yt-dlp) : `media-trailers:actuel` par [`scripts/trailers-maj.sh`](../scripts/trailers-maj.sh), et `media-dovi:1` est une étiquette posée sur la même image.
@@ -113,7 +114,7 @@ Les deux images locales se construisent depuis [`config/trailers/build/Dockerfil
 
 - Les ports ne sont publiés que sur l'adresse du serveur dans le réseau local (`LAN_IP`) et sur `127.0.0.1`, jamais sur `0.0.0.0`.
 - Les conteneurs partagent un pont dédié (`media-net`, `br-media`, sous-réseau fixe), avec des DNS publics explicites.
-- Prowlarr, Radarr et Sonarr exigent une connexion même depuis le réseau local. La page « Mes demandes » n'en demande pas depuis le réseau local, mais en demande une depuis ailleurs ; ses routes d'écriture ont un contrôle anti-CSRF.
+- Dans le `compose.yaml` publié, Prowlarr, Radarr et Sonarr exigent une connexion même depuis le réseau local (réglage `…__AUTH__REQUIRED`). La page « Mes demandes » n'en demande pas depuis le réseau local, mais en demande une depuis ailleurs ; ses routes d'écriture ont un contrôle anti-CSRF.
 - Les services maison (`demandes`, `porte`, `stream`, `trailers`) n'utilisent que la bibliothèque standard de Python : aucun paquet tiers à installer.
 - L'adresse réelle du client arrive à `demandes` dans un en-tête signé par `porte` (HMAC) ; un en-tête de ce nom venu de l'extérieur est retiré.
 

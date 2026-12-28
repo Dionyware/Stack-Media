@@ -72,14 +72,15 @@ body.enfants .ac-rail:not(.pay)>li{width:148px}
 .ac-c:active .ac-i{transform:scale(.97)}
 .ac-i img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 30%;display:block;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .ac-mono{position:absolute;inset:0;display:flex;align-items:flex-end;padding:10px;font-size:12px;font-weight:600;color:#F2EEE6;background:linear-gradient(160deg,hsl(var(--h,40) 28% 24%),hsl(var(--h,40) 30% 9%))}
-.pay .ac-i::after{content:"";position:absolute;left:0;right:0;bottom:0;height:56%;background:linear-gradient(to bottom,transparent,rgba(0,0,0,.82));pointer-events:none}
-.ac-it{position:absolute;z-index:1;left:10px;right:10px;bottom:10px;font-size:14px;font-weight:600;color:#F2EEE6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* audits-20261227 : voile plus haut et plus sombre sous le titre (contraste ≥ 4,5 même sur une image claire), ombre légère ; image inchangée */
+.pay .ac-i::after{content:"";position:absolute;left:0;right:0;bottom:0;height:64%;background:linear-gradient(to bottom,transparent,rgba(0,0,0,.62) 50%,rgba(0,0,0,.9));pointer-events:none}
+.ac-it{position:absolute;z-index:1;left:10px;right:10px;bottom:10px;font-size:14px;font-weight:600;color:#F2EEE6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 2px rgba(0,0,0,.6)}
 .ac-b{position:absolute;z-index:1;left:8px;right:8px;bottom:8px;height:3px;border-radius:2px;background:rgba(242,238,230,.32);overflow:hidden}.ac-b i{display:block;height:100%;background:#D4A54A}
 .ac-b~.ac-it{bottom:18px}
 .ac-j{position:absolute;z-index:1;left:6px;top:6px;padding:3px 6px;border-radius:4px;font-size:12px;font-weight:600;line-height:1.25;color:#F2EEE6;background:rgba(0,0,0,.72)}
 .ac-j.d{left:auto;right:6px}
 .ac-x{display:block;margin-top:6px;font-size:12px;line-height:1.35;color:var(--t2);font-variant-numeric:tabular-nums}
-.ac-x b{display:block;font-size:14px;font-weight:600;color:var(--t1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ac-x b{font-size:14px;font-weight:600;color:var(--t1);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:break-word}
 .ac-x span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .pay .ac-x span{-webkit-line-clamp:3}
 /* rayons remplacés (une seule source chacun) */
@@ -87,8 +88,10 @@ body.ac-ok #s-suite,body.ac-ok #s-recents{display:none!important}
 body.ac-ok:not(.ac-rep) #s-reprendre{display:none!important}
 html body #vue-accueil #s-reprendre.ac-s>.sous{display:none!important}
 /* profil Enfants : trois entrées, moins de choses, plus grandes */
-body.enfants.ac-ok #vue-accueil>:is(#s-encours,#s-maliste,.filtres,#s-pourtoi,#s-vient,#s-sagas,#s-dispo,#s-bientot,#s-top,#s-anoter,#s-arte,#rc-carte,#s-dm-rappel,#s-choisir,#retour-carte){display:none!important}
+body.enfants.ac-ok #vue-accueil>:is(#s-encours,.filtres,#s-pourtoi,#s-vient,#s-sagas,#s-dispo,#s-bientot,#s-top,#s-anoter,#s-arte,#rc-carte,#s-dm-rappel,#s-choisir,#retour-carte){display:none!important}
 html body.enfants[data-vue="accueil"] .enfants-bandeau{display:none!important}
+/* L3-navigation (27/12) : « Ma liste » chez les Enfants, seulement dessinée avec LEUR liste (marque data-p, voir plus bas) */
+body.enfants #vue-accueil>#s-maliste:not([data-p="enfants"]){display:none!important}
 #nav-profils{display:none}
 html body.enfants #nav5 :is(a[data-v="mediatheque"],a[data-v="ma-liste"]),html body.enfants #nav5 #onglet-plus{display:none!important}
 html body.enfants #nav5 #nav-profils{display:flex!important}
@@ -104,7 +107,8 @@ document.body.classList.add("ac-ok");
 const poser=(tag,id,cl)=>{let e=document.getElementById(id);if(!e){e=document.createElement(tag);e.id=id;if(cl)e.className=cl;vA.appendChild(e)}return e};
 const envie=poser("div","ac-envie");
 const sR=$("#s-reprendre"),sN=poser("section","s-nouveau","ac-s"),dR=poser("div","ac-rayons"),sC=poser("section","s-coll","ac-s");
-sN.hidden=sC.hidden=true;
+const sQ=poser("section","ac-changer");   /* L3-navigation (27/12) : à part, sous « Ma liste » et avant « Collections » (place donnée dans vitrine.js) */
+sN.hidden=sC.hidden=sQ.hidden=true;
 if(sR)sR.classList.add("ac-s");
 /* barre « Une envie ? » : sous la une ; elle part dans le panneau de recherche puis revient */
 function barre(){const b=$("#as-barre");if(b&&!document.body.classList.contains("d-cherche")&&b.parentNode!==envie)envie.appendChild(b)}
@@ -113,6 +117,7 @@ new MutationObserver(barre).observe(document.body,{attributes:true,attributeFilt
 
 /* rayon « Pour toi » d'avant : ce sont des titres PAS chez toi ; son nom le dit */
 {const h=$("#s-pourtoi h2");if(h&&h.firstChild&&h.firstChild.nodeType===3)h.firstChild.textContent="À découvrir";
+ {const a=h&&h.querySelector(".d-aide");if(a)a.setAttribute("aria-label","À propos de « À découvrir »")}   /* vague3-audit : le (i) disait encore « Pour toi » */
  if(h)h.insertAdjacentHTML("afterend",`<p class="ac-r" style="margin:-4px 0 8px">Pas encore chez toi : un toucher pour les demander.</p>`)}
 
 /* ---------- cartes ---------- */
@@ -140,7 +145,9 @@ function rendre(D){
   mettre(sN,NI.length?tete("Nouveau chez toi",T(N.phrase),bTout("sorties","Tout voir : nouveau chez toi"))+`<ul class="ac-rail">${NI.map(x=>affiche(x,{jour:true})).join("")}</ul>`:"");
   const P=L_(D.rayons).filter(r=>T(r.titre)&&L_(r.items).length);
   mettre(dR,P.map(r=>`<section class="ac-s${r.a_venir?" ac-venir":""}" data-r="${E(r.id)}">${tete(T(r.titre),T(r.raison),r.tout?bTout("md:"+r.tout+":"+T(r.genre),"Tout voir : "+T(r.titre)):"")}<ul class="ac-rail">${L_(r.items).map(x=>affiche(x)).join("")}</ul></section>`).join("")
-    +(D.enfants?`<section id="ac-changer"><button type="button" data-ac-qui>${I("user-round")}<span>Changer de profil<small>Sans code : un toucher suffit.</small></span>${I("chevron-right")}</button></section>`:""));
+  );
+  if(sQ.hidden!==!D.enfants)sQ.hidden=!D.enfants;
+  mettre(sQ,D.enfants?`<button type="button" data-ac-qui>${I("user-round")}<span>Changer de profil<small>Sans code : un toucher suffit.</small></span>${I("chevron-right")}</button>`:"");
   const C=L_(D.collections).filter(c=>T(c.id)&&T(c.titre));
   sC.hidden=!C.length;
   mettre(sC,C.length?tete("Collections","Tes sagas : celles que tu as commencées, puis celles qui auront une suite.",bTout("collections","Tout voir : collections"))
@@ -165,9 +172,37 @@ async function charger(force){
   try{await enCours}finally{enCours=null}
 }
 window.rendreReprendre=()=>{};window.chargerReprendre=()=>charger(true);   /* « Reprendre » n'a plus qu'une source : reprises.json */
-document.addEventListener("visibilitychange",()=>{if(!document.hidden)charger()});
+document.addEventListener("retour-app",()=>charger());   /* lot A 26/12 : retour au premier plan limité (page.html) */
 {let e0=enf();new MutationObserver(()=>{const n=enf();if(n===e0)return;e0=n;D0=null;charger(true)}).observe(document.body,{attributes:true,attributeFilter:["class"]})}
 charger(true);
+
+/* ---------- L3-navigation (27/12, v2 du 28/12) : rangée « Ma liste » sur l'accueil des Enfants ----------
+   La rangée (vitrine.js) n'est montrée aux Enfants que si elle est dessinée avec LEUR liste (/w/ma-liste?profil=enfants, filtre commun) : marque data-p.
+   Chaque réponse de /w/ma-liste est rattachée au profil de SA requête (j enveloppée). Les lectures lancées par page.html avant ce script ne le sont pas :
+   elles valent pour le profil du démarrage (window.L3_LISTE, posé par page.html) tant qu'aucun changement de profil n'a eu lieu, jamais ensuite.
+   Une réponse d'un autre profil n'est ni dessinée ni gardée : la dernière liste sûre du profil en cours la remplace (sinon une liste vide),
+   et une lecture est relancée si aucune n'est en route. Aucune lecture de plus au démarrage. La marque n'est écrite que si elle change. */
+{const pc=()=>typeof profil==="undefined"?"":profil,de=new WeakMap(),vol={};
+ const marquer=p=>{const s=document.getElementById("s-maliste");if(s&&(s.dataset.p||"")!==p){if(p)s.dataset.p=p;else delete s.dataset.p}};
+ const depart=()=>{const s=window.L3_LISTE;return s&&!s.bouge&&s.p===pc()?s.p:""};
+ const sure=L=>!!L&&typeof L==="object"&&pc()!==""&&(de.has(L)?de.get(L):depart())===pc();
+ const rl=window.rendreListe,jj=window.j;
+ if(typeof rl==="function"&&typeof jj==="function"&&typeof window.chargerListe==="function"){
+  let bon=null;
+  window.j=function(u){const m=arguments.length===1&&/^\/w\/ma-liste\?profil=([a-z]+)$/.exec(String(u));if(!m)return jj.apply(this,arguments);
+   const p=m[1];vol[p]=(vol[p]||0)+1;
+   return jj.apply(this,arguments).then(d=>{if(d&&typeof d==="object")de.set(d,p);return d}).finally(()=>{vol[p]--})};
+  window.rendreListe=function(){
+   if(!sure(LISTE)){
+    if(sure(bon))LISTE=bon;
+    else{LISTE={items:[]};marquer("");if(!vol[pc()])window.chargerListe();return}
+   }
+   bon=LISTE;const r=rl.apply(this,arguments);marquer(pc());return r};
+  let p0=pc();new MutationObserver(()=>{const p=pc();if(p===p0)return;p0=p;marquer("")}).observe(document.body,{attributes:true,attributeFilter:["class"]});
+  /* démarrage : liste déjà lue avant ce script (vitrine.js l'a dessinée) : marque seule si elle est sûre, sinon écartée et relue.
+     Lecture encore en route : son rendu passera par la règle ci-dessus (aucune lecture de plus). */
+  if(typeof LISTE!=="undefined"&&LISTE&&LISTE.maj!==undefined){if(sure(LISTE)){bon=LISTE;marquer(pc())}else window.rendreListe()}
+ }}
 
 /* ---------- gestes ---------- */
 const aller=v=>{history.replaceState(null,"","#"+v);window.montrerVue(v);scrollTo({top:0})};

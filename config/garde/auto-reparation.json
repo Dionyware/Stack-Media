@@ -1,0 +1,10 @@
+{
+ "_lisezmoi": "auto-reparation-20261226 (reprise 27/12) : réglages de scripts/garde/auto-reparation.py (relance automatique des conteneurs « unhealthy »). Écrit à la main par jmorin ; lu à chaque passage (aucun redémarrage à faire). mode : « simulation » (défaut : journal et actions.jsonl seulement, rien n'est relancé) ou « actif » (opt-in). Les plafonds ci-dessous ne peuvent que DURCIR les limites codées (10 min et 2 passages au moins, 1 relance par heure et 3 par jour au plus). Jamais relancés quoi qu'on écrive ici : les *arr (radarr, sonarr, prowlarr, bazarr, trailarr, cleanuparr, recyclarr), samba, decypharr, byparr et stream (alerte seulement, par media-garde-canal). conteneurs_lecture : jamais relancés pendant KODI-VERROU ou une lecture (mobile-flux et porte le restent même s'ils sont retirés d'ici).",
+ "mode": "actif",
+ "conteneurs_autorises": ["media-trailers", "media-porte", "media-mobile-flux", "media-homepage", "media-ntfy"],
+ "conteneurs_lecture": ["media-mobile-flux", "media-porte"],
+ "passages_malade": 3,
+ "duree_malade_min": 10,
+ "relances_par_heure": 1,
+ "relances_par_jour": 3
+}

@@ -236,6 +236,26 @@ def restaurations(debut):
     return res
 
 
+SIGNAL_MOTS = {"sous-titres": "sous-titres décalés", "son": "son", "langue": "langue", "image": "image abîmée", "autre": "autre"}
+
+
+def signalements_ligne(debut, fichier=None):
+    """idees-vague2-a : problèmes signalés depuis une fiche depuis `debut` -> une ligne « À voir sans urgence », ou None. Lecture seule."""
+    d = lire_json(fichier or PILE + "/config/demandes/data/integrite/signalements.json") or {}
+    L = [x for x in d.get("signalements") or [] if isinstance(x, dict) and isinstance(x.get("quand"), (int, float)) and x["quand"] >= debut
+         and x.get("choix") in SIGNAL_MOTS]
+    if not L:
+        return None
+    noms = []
+    for x in L:
+        t = re.sub(r"[\x00-\x1f]", "", str(x.get("titre") or "")).strip()[:60] or "un titre"
+        if x.get("type") == "episode" and isinstance(x.get("saison"), int) and isinstance(x.get("episode"), int):
+            t += " S%d·É%d" % (x["saison"], x["episode"])
+        noms.append("%s (%s)" % (t, SIGNAL_MOTS[x["choix"]]))
+    return "%s depuis une fiche, à voir dans Santé des fichiers : %s" % (
+        "1 problème signalé" if len(L) == 1 else "%d problèmes signalés" % len(L), liste_courte(list(dict.fromkeys(noms)), 3))
+
+
 def sante(debut, maintenant):
     s = {}
     t = lire_json("/var/lib/media-tests-nuit/dernier.json") or {}
@@ -290,12 +310,88 @@ def sante(debut, maintenant):
     s["superviseur"] = sv.get("ligne_bilan") if sv and maintenant - (sv.get("quand") or 0) < 20 * 3600 else None
     sa = lire_json(PILE + "/config/qualite/son-animation/bilan.json") or {}   # son-animation-20261224 : « Son amélioré : … » (même format que dv_perdu)
     s["son_animation"] = sa.get("ligne_bilan") if sa and maintenant - (sa.get("quand") or 0) < 30 * 3600 else None
+    s["signalements"] = signalements_ligne(debut)            # idees-vague2-a (26/12) : « Signaler un problème » depuis une fiche
     s["erreurs_unites"] = erreurs_unites(maintenant)          # environnement-20261225 : échecs des unités media-* non corrigés ni attendus
     sm = lire_json("/var/lib/media-sonarr-memoire/etat.json") or {}   # environnement-20261225 : recréation de Sonarr de la nuit (faite ou reportée)
     s["sonarr_memoire"] = sm.get("ligne_bilan") if sm and maintenant - (sm.get("quand") or 0) < 20 * 3600 else None
     rt = lire_json(ETAT + "/rattrapage.json") or {}          # socle-20261224 : échéances, versions d'images, sous-titres (scripts/bilan-rattrapage.py)
     s["rattrapage"] = rt.get("lignes") if rt and maintenant - (rt.get("quand") or 0) < 20 * 3600 else None
     return s
+
+
+_DUREES = {"us": 1e-6, "ms": 1e-3, "s": 1, "sec": 1, "min": 60, "m": 60, "h": 3600, "d": 86400, "w": 604800}
+FOND_INTERVALLE_MAX_S = 15 * 60          # tâches de fond : relancées toutes les 15 min ou plus souvent
+
+
+def duree_s(texte):
+    """« 1min », « 2min 30s », « 1h » (format de systemctl show) -> secondes ; 0 si illisible."""
+    return sum(float(n) * _DUREES.get(u, 0) for n, u in re.findall(r"([\d.]+)\s*(us|ms|sec|min|s|m|h|d|w)\b", texte or ""))
+
+
+def lancements_fond(texte=None):
+    """audits-20261227 (audit technique M16) : lancements par jour des minuteries media-* à intervalle court (OnUnitActiveSec= ou
+    OnUnitInactiveSec= de 15 min au plus), d'après leur rythme (systemctl show, lecture seule). Le journal ne garde plus les démarrages
+    (LogLevelMax=notice) : c'est un compte calculé, pas relevé. `texte` : sortie de systemctl show (essais).
+    -> {"total": lancements par 24 h, "minute": [unités relancées chaque minute ou plus], "unites": {unité: lancements par 24 h}}."""
+    if texte is None:
+        noms = [n for n in subprocess.run(["systemctl", "list-units", "media-*.timer", "--all", "--no-legend", "--plain"], capture_output=True, text=True,
+                                          timeout=20).stdout.split() if n.endswith(".timer")]
+        texte = subprocess.run(["systemctl", "show", *noms, "-p", "Id", "-p", "ActiveState", "-p", "TimersMonotonic"], capture_output=True, text=True,
+                               timeout=30).stdout if noms else ""
+    unites = {}
+    for bloc in re.split(r"\n\s*\n", texte or ""):
+        nom = (re.search(r"^Id=(\S+)", bloc, re.M) or [None, None])[1]
+        if not nom or not re.search(r"^ActiveState=active$", bloc, re.M):
+            continue
+        pas = [duree_s(m) for m in re.findall(r"OnUnit(?:Active|Inactive)USec=([^;}]+)", bloc)]
+        pas = [p for p in pas if 0 < p <= FOND_INTERVALLE_MAX_S]
+        if pas:
+            unites[nom.replace(".timer", "")] = int(round(86400 / min(pas)))
+    return {"total": sum(unites.values()), "minute": sorted(u for u, n in unites.items() if n >= 1440), "unites": unites}
+
+
+def ligne_lancements(lf):
+    """-> « tâches de fond : environ N lancements par jour (K chaque minute : a, b, c…) » ou None."""
+    if not lf or not lf.get("total"):
+        return None
+    m = [re.sub(r"^media-", "", u) for u in lf.get("minute") or []]       # noms courts : la ligne ne va qu'à l'administrateur
+    return "tâches de fond : environ %s lancements par jour%s" % ("{:,}".format(lf["total"]).replace(",", "\u202f"),
+                                                                    " (%d chaque minute : %s)" % (len(m), liste_courte(m, 3)) if m else "")
+
+
+def dire_lancements(ligne, mem, nouv, hier, aujourdhui):
+    """audits-20261227 (reprise après contre-vérification) : la ligne des lancements de fond est une information fixe, sans action ; dite le
+    premier jour, quand le compte change (clé avec les chiffres), puis une fois par semaine. Met à jour `nouv` (points.json). -> bool."""
+    if not ligne:
+        return False
+    k = "fond:" + ligne
+    m = mem.get(k)
+    if m and m.get("dernier") == aujourdhui:              # deuxième passage le même jour (--forcer) : même réponse qu'au premier
+        nouv[k] = dict(m)
+    else:
+        suite = bool(m) and m.get("dernier") == hier
+        nouv[k] = {"premier": m["premier"] if suite else aujourdhui, "dernier": aujourdhui, "n": (m.get("n", 1) + 1) if suite else 1}
+    return nouv[k]["n"] % 7 == 1
+
+
+# audits-20261227 (reprise après contre-vérification) : « à voir » (grave=False) des contrôles de la nuit ajoutés le 27/12. Sans cette
+# reprise, ils ne sortaient que sur la tuile Santé de Homepage (le bilan ne lisait que les contrôles graves). Administrateur seul.
+CONTROLES_AVOIR = ((r"^mémoire des conteneurs", "mémoire des conteneurs : %s"),
+                   (r"^secrets en clair", "clé écrite en clair dans un journal (%s) : constat"),
+                   (r"^corbeille de radarr", "corbeille : %s"))
+
+
+def avoir_controles(c):
+    """dernier.json du contrôle de la nuit -> phrases « à voir » des contrôles de CONTROLES_AVOIR qui ne sont pas OK. Pur."""
+    out = []
+    for x in (c or {}).get("controles") or []:
+        if x.get("ok") or x.get("grave"):
+            continue
+        ph = next((ph for motif, ph in CONTROLES_AVOIR if re.search(motif, (x.get("nom") or "").lower())), None)
+        if ph:
+            det = re.sub(r"\s*\((limites|effacer|constat)[^)]*\)\s*$", "", x.get("detail") or "?").strip()
+            out.append(ph % (det[:120] or "?"))
+    return out
 
 
 def erreurs_unites(maintenant, fichier="/var/lib/media-erreurs/erreurs.json"):
@@ -385,6 +481,10 @@ def collecter(debut, fin, maintenant=None, sans=()):
     for c in sans:
         d[c] = None
     d["memoire"] = memoire_lire()
+    try:                                     # audits-20261227 (M16) : charge de fond des minuteries (hors de sante() : santé neutre des essais)
+        d["lancements"] = lancements_fond()
+    except Exception:
+        d["lancements"] = None
     return d
 
 
@@ -817,8 +917,11 @@ def ranger_avoir(avoir):
     """coherence-20261225 : « À voir sans urgence » dans l'ordre utile, regroupé. D'abord ce qui a changé (ou devait changer) des fichiers
     cette nuit : promesses non tenues, nouvelles versions à vérifier, prises refusées (une ligne par sorte, les titres ensemble) ; puis la
     phrase du superviseur, « Paru cette nuit », le reste."""
-    promesses, verifs, refus, autres = [], [], [], []
+    promesses, promesses_series, verifs, refus, autres = [], [], [], [], []
     for x in [y.rstrip(" .") for y in avoir]:
+        m = re.match(r"^Promesse non tenue : (.+?) : (\d+ épisodes?) : (.+?)(?: \(S\d.*)?$", x)      # notifs-bruit-20261226 : une série ne va jamais dans la file des remux
+        if m:
+            promesses_series.append("%s (%s, %s)" % m.groups()); continue
         m = re.match(r"^Promesse non tenue : (.+?) \(\d{4}\) : ", x) or re.match(r"^Promesse non tenue : (.+?) : ", x)
         if m:
             promesses.append(m.group(1)); continue
@@ -832,6 +935,8 @@ def ranger_avoir(avoir):
     if promesses:
         out.append("%s non tenue%s, remis en tête de la file des remux : %s" % ("Promesses" if len(promesses) > 1 else "Promesse",
                                                                                "s" if len(promesses) > 1 else "", et(promesses, 4)))
+    if promesses_series:
+        out.append("Épisodes différents de ce qui était annoncé : %s" % et(promesses_series, 4))
     out += verifs
     if refus:
         out.append("%s avant le remplacement (rien n'a changé, carte%s à revoir) : %s" % (
@@ -870,11 +975,14 @@ def partie_admin(d, hier, aujourdhui):
         avoir.append(d["sante"]["superviseur"])
     if (d.get("sante") or {}).get("son_animation"):                                     # son-animation-20261224
         avoir.append(d["sante"]["son_animation"])
+    if (d.get("sante") or {}).get("signalements"):                                      # idees-vague2-a : signalé depuis une fiche
+        avoir.append(d["sante"]["signalements"])
     if (d.get("sante") or {}).get("erreurs_unites"):                                    # environnement-20261225
         avoir.append(d["sante"]["erreurs_unites"])
     if (d.get("sante") or {}).get("sonarr_memoire"):                                    # environnement-20261225
         avoir.append(d["sante"]["sonarr_memoire"])
     avoir += [x for x in (d.get("sante") or {}).get("rattrapage") or [] if x not in avoir]   # socle-20261224 (constat 12)
+    avoir += [x for x in avoir_controles((d.get("sante") or {}).get("controle")) if x not in avoir]   # audits-20261227 (reprise)
     avoir = ranger_avoir(avoir)                                                         # coherence-20261225 : ordre et regroupement
     if (d.get("sante") or {}).get("plafond_nuit"):                                      # coherence-20261225 : ligne du plafond (perdue au bilan par profil)
         L.append((d["sante"]["plafond_nuit"] + ".", 3))
@@ -901,6 +1009,9 @@ def partie_admin(d, hier, aujourdhui):
         L.append(("À voir sans urgence : %s." % " ; ".join([t for t, _ in vues[:5]] + (["%d autres" % (len(vues) - 5)] if len(vues) > 5 else [])), 4))
     # versions de repli et remplacements annulés tout seuls : machinerie sans action possible, plus dits (le détail reste dans la page)
     aussi = ([liste_courte(pc["copies"], 2)] if pc["copies"] else []) + (["remplacements suspendus cette nuit (Trident presque plein)"] if pc["garde"] else [])
+    lancements = ligne_lancements(d.get("lancements"))    # audits-20261227 (M16) : charge de fond, dite à l'administrateur seul
+    if dire_lancements(lancements, mem, nouv, hier, aujourdhui):   # audits-20261227 (reprise) : seulement si neuf, changé, ou chaque semaine
+        aussi.append(lancements)
     if aussi:
         L.append(("Aussi : %s." % " ; ".join(aussi), 7))
     if d.get("erreurs"):

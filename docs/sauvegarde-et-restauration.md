@@ -24,7 +24,7 @@ L'unité [`scripts/media-tests-nuit.service`](../scripts/media-tests-nuit.servic
 
 ## Contrôle du matin
 
-[`scripts/controle-nuit.sh`](../scripts/controle-nuit.sh) (moteur : [`scripts/controle-nuit.py`](../scripts/controle-nuit.py)) vérifie, en lecture seule, une quarantaine de points : conteneurs sains (19 attendus), unités `media-*` en échec, résultat des sauvegardes et des tests, verrou de la box tenu trop longtemps, cohérence entre les unités installées et celles du dépôt, rapports des tâches de nuit, fichiers modifiés et non enregistrés depuis plus de 48 h. Il envoie une seule notification s'il trouve une anomalie et met à jour une tuile de Homepage (vert, orange « à voir », rouge). `--simuler` affiche le résultat sans rien envoyer.
+[`scripts/controle-nuit.sh`](../scripts/controle-nuit.sh) (moteur : [`scripts/controle-nuit.py`](../scripts/controle-nuit.py)) vérifie, en lecture seule, une quarantaine de points : conteneurs sains (20 attendus), unités `media-*` en échec, résultat des sauvegardes et des tests, verrou de la box tenu trop longtemps, cohérence entre les unités installées et celles du dépôt, rapports des tâches de nuit, fichiers modifiés et non enregistrés depuis plus de 48 h. Il envoie une seule notification s'il trouve une anomalie et met à jour une tuile de Homepage (vert, orange « à voir », rouge). `--simuler` affiche le résultat sans rien envoyer.
 
 ## Essai de restauration complet (hebdomadaire)
 

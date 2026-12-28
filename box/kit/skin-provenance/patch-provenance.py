@@ -68,7 +68,7 @@ FICHE = '\n        ' + F1 + '''
             <control type="label">
                 <left>16</left>
                 <right>16</right>
-                <font>font_small_bold</font>
+                <font>font_tiny_bold</font>
                 <textcolor>FFFFFFFF</textcolor>
                 <align>center</align>
                 <aligny>center</aligny>

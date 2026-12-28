@@ -1,0 +1,7 @@
+# Correctifs maison suivis hors de chaine-skin.txt (af3-suivi, 27/12/2026). Même format, joués APRÈS elle par scripts/skin-suivi.py.
+# typo et secours : posés à part sur la box de référence. fond-noir : sans objet en 3.7, garde le fond noir en 3.8 et plus.
+typo|fichiers|af3-patchs/patch-typo.py|Includes_Font.xml,Includes_Info.xml
+secours|fichiers|secours/patch-secours.py|Includes_Actions.xml
+fond-noir|fichiers|af3-patchs/patch-fond-noir.py|Includes_Background.xml
+un-element|fichiers|af3-patchs/patch-un-element.py|Includes_Labels.xml,Includes_Search.xml,Includes_Hubs.xml
+disque-absent|fichiers|af3-patchs/patch-disque-absent.py|Includes_Layouts.xml,Includes_Actions.xml,Includes_Labels.xml

@@ -3,7 +3,7 @@
 remplacements sur le disque qui reçoit vraiment les octets (place). Aucun réseau, aucun vrai compteur, aucun vrai disque modifié."""
 import datetime, importlib.util, json, os, shutil, sys, tempfile, time
 
-PILE = "/srv/media-stack"
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 N = {"ok": 0, "ko": 0}
 
 

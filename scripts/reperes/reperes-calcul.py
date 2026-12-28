@@ -32,12 +32,13 @@ usage :
   reperes-calcul.py --etat                                 couverture, débit, dernières erreurs
   reperes-calcul.py --retour                               coupe les minuteries, met la base de côté (sauvegardes/), retire l'instantané
 Aucun secret affiché (clés lues dans secrets/*.env, passées en en-tête)."""
-import base64, datetime, fcntl, json, os, re, sqlite3, sys, tempfile, time, urllib.parse, urllib.request
+import datetime, fcntl, json, os, re, sqlite3, sys, tempfile, time, urllib.parse, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, "/srv/media-stack/scripts")
 import numpy as np
 import reperes_lib as R
 import verrous
+import lib_commun as lc
 
 PILE = "/srv/media-stack"
 DOSSIER = PILE + "/config/reperes"
@@ -62,21 +63,9 @@ def log(m):
     print(time.strftime("%H:%M:%S ") + m, flush=True)
 
 
-def env(fichier):
-    d = {}
-    try:
-        for l in open("%s/secrets/%s" % (PILE, fichier), encoding="utf-8"):
-            l = l.strip()
-            if l and not l.startswith("#") and "=" in l:
-                k, v = l.split("=", 1)
-                d[k] = v.strip().strip('"').strip("'")
-    except OSError:
-        pass
-    return d
-
-
-APPS = env("apps.env")
-MEDIA = env("media.env")
+# audits-20261227 (AUDIT-COHERENCE §3 proposition 3, M14) : lecture des secrets par lib_commun.lire_env (fichier relatif à secrets/) au lieu
+# d'une copie locale de env().
+APPS = lc.lire_env("apps.env")
 
 
 def arr(app, chemin, params=None, delai=120):
@@ -87,21 +76,11 @@ def arr(app, chemin, params=None, delai=120):
 
 
 def kodi(methode, params=None, delai=8):
-    auth = "Basic " + base64.b64encode(("%s:%s" % (APPS.get("KODI_WEB_USER", ""), APPS.get("KODI_WEB_PASSWORD", ""))).encode()).decode()
-    err = None
-    if os.path.exists("/srv/media-stack/config/BOX-ABSENTE"):   # box-absence-20261224 : pause d'absence, aucune requête
+    """audits-20261227 : transport unique lib_commun.kodi_rpc (COREELEC_HOST puis repli 10.0.0.21, pause d'absence respectée sans requête,
+    liste noire Clean / LoadProfile, identifiants jamais affichés) au lieu d'un JSON-RPC local. Lève une exception si Kodi ne répond pas."""
+    if lc.box_absente():   # box-absence-20261224 : pause d'absence (config/BOX-ABSENTE), aucune requête, même avec une adresse imposée
         raise RuntimeError("box en pause d'absence : rien envoyé")
-    for h in [MEDIA.get("COREELEC_HOST", "10.0.0.20"), "10.0.0.21"]:
-        try:
-            corps = json.dumps({"jsonrpc": "2.0", "id": 1, "method": methode, "params": params or {}}).encode()
-            r = json.load(urllib.request.urlopen(urllib.request.Request("http://%s:8080/jsonrpc" % h, corps,
-                                                                         {"Content-Type": "application/json", "Authorization": auth}), timeout=delai))
-            if "error" in r:
-                raise RuntimeError(str(r["error"])[:100])
-            return r["result"]
-        except Exception as e:
-            err = e
-    raise RuntimeError("Kodi injoignable : %s" % err)
+    return lc.kodi_rpc(methode, params, timeout=delai)
 
 
 def lecture_en_cours():

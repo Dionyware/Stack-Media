@@ -580,6 +580,9 @@ def route(h, meth, chemin, q):
     m = sys.modules["mobile"]
     if meth in ("GET", "HEAD"):
         if chemin == "/w/mobile/verifier":
+            if not h.origine_ok():   # audits-20261227 (M2) : essai de lecture du fichier et journal : jamais depuis un autre site (Sec-Fetch-Site, Origin)
+                h.envoyer(403, {"ok": False, "message": "requête refusée"})
+                return True
             genre = q.get("type") if q.get("type") in ("movie", "ep", "mv", "ev") else None
             if not genre:
                 raise m.Refus("type inconnu")

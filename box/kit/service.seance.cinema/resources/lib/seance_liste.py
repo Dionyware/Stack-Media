@@ -96,7 +96,17 @@ def composer(m, bandes, avec_ouverture, avec_intro, film=None, station=True):
             desc.append({"genre": "intro", "clip": k})
             log("intro retenue : %s (%s)" % (k, "locale" if not c.startswith("smb://") else "Samba"))
     n_avant = len(desc)
-    if film and n_avant:
+    if film and n_avant and film.get("reprise"):
+        # reprise demandée (« Séance » depuis la fiche) : Playlist.Add ne sait pas reprendre, l'élément porte donc la position ; le service vérifie ensuite
+        li = xbmcgui.ListItem(label=film.get("titre") or "", path=film["file"], offscreen=True)
+        tag = li.getVideoInfoTag()
+        tag.setMediaType("movie")
+        tag.setDbId(int(film["movieid"]))
+        tag.setTitle(film.get("titre") or "")
+        li.setProperty("StartOffset", str(film["reprise"]))
+        pl.add(film["file"], li)
+        desc.append({"genre": "film"})
+    elif film and n_avant:
         # le film est ajouté comme ÉLÉMENT DE BIBLIOTHÈQUE (movieid) : fiche, reprise, « vu » et pistes gérés par Kodi comme d'habitude
         rpc("Playlist.Add", {"playlistid": 1, "item": {"episodeid": int(film["episodeid"])} if film.get("episodeid") else {"movieid": int(film["movieid"])}})
         desc.append({"genre": "film"})

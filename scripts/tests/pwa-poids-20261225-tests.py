@@ -23,10 +23,11 @@ def lire(n):
 
 p, s, v, sw = lire("page.html"), lire("serveur.py"), lire("vitrine.js"), lire("sw.js")
 plus_tard = re.findall(r'<script data-plus-tard src="/([a-z_]+\.js)\?v=', p)
-verifier("différés : Bilan, récap, assistant, ARTE, À ton retour (dans cet ordre)", plus_tard[:5] == ["retro.js", "recap.js", "assistant.js", "arte.js", "retour.js"])
+_i = plus_tard.index("retro.js") if "retro.js" in plus_tard else 0   # vague 3, lot 8 (26/12) : d'autres scripts différés passent devant (pwa-poids-20261226-tests.py)
+verifier("différés : Bilan, récap, assistant, ARTE, À ton retour (dans cet ordre)", plus_tard[_i:_i + 5] == ["retro.js", "recap.js", "assistant.js", "arte.js", "retour.js"])
 normaux = re.findall(r'<script src="/([a-z_]+\.js)\?v=', p)
-verifier("la vitrine reste dans le premier paquet (design, affiche, tv, tvlg, options, regarder, vitrine, intel)",
-         all(x in normaux for x in ("design.js", "affiche.js", "tv.js", "tvlg.js", "options.js", "regarder.js", "vitrine.js", "intel.js")))
+verifier("la vitrine reste dans le premier paquet (design, affiche, tv, options, regarder, vitrine ; tvlg et intel : second paquet depuis le lot 8 du 26/12)",
+         all(x in normaux for x in ("design.js", "affiche.js", "tv.js", "options.js", "regarder.js", "vitrine.js")))
 verifier("aucun script n'est à la fois normal et différé", not set(plus_tard) & set(normaux))
 ms = list(re.finditer(r'<script src="/([a-z_]+\.js)\?v=[^"]*"></script>', p))
 ms = [m for m in ms if m.group(1) != "profils.js"]

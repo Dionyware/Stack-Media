@@ -1,4 +1,18 @@
-// pwa-suite-20261224 : cache demandes-v78 (affichage moderne : accueil, fiche ; course réseau/copie ; TheTVDB en cache)
+// 27/12 (intégration 947530fc, branche pwa/vague34 : vague 3, vague 4 « Prochains épisodes » et « Ton fichier », « Précédemment dans… », correctifs « Plus tard », garder, bande-annonce, Sintel, remédiations titre d'origine et « Ne plus attendre ») : cache demandes-v90 (un seul cran au-dessus de main, déjà en v89)
+// 27/12 (vague 3 : corrections de l'audit, épisodes et sagas en français, « Choisir ensemble » notifié, « Où en es-tu ? », taille du texte, « Pas prêt pour ce soir », hors ligne de la fiche et de la médiathèque, second paquet et minuteur commun, suppression sans verrou de la box) : cache demandes-v89
+// 26/12 (agents 947530fc, vague 2 : progression disque et téléphone, signaler, notifications, voix, Salon, Ce soir, sagas complètes, soirée à deux, Ton mois, heures des enfants) : cache demandes-v88
+// 26/12 (progression des demandes) : cache demandes-v86 : barre, pourcentage et temps restant juste après « Demander », dans Plus › Demandes (détail par saison) et sur le rappel de l'accueil (progression.js v2, demandes.js v2, options.js v20, design.js v34 ; /w/progression?ids=…)
+// audits-20261227 (posé par-dessus la vague 2 de 947530fc, cache demandes-v89) : cache demandes-v86 (page.html : titre d'origine sur la fiche ; design.js v34 : barre du bas dans l'ordre du document ; remote.js v6 : « Box : … », « Vol − / Vol + » ;
+//   accueil.js v5 : titres des paysages lisibles ; images tierces dans leur propre cache, demandes-img-tiers-v1, 200 au plus)
+//   Effet assumé (reprise après contre-vérification) : les affiches TMDb / TheTVDB déjà rangées dans demandes-img-v1 ne sont plus lues (on cherche dans
+//   demandes-img-tiers-v1, vide au départ) et partent au premier élagage du cache local ; hors ligne juste après la mise à jour, elles manquent une fois.
+// 26/12 (agents 947530fc : progression, santé des fichiers, vient de sortir, remise en état, décisions, profils, sagas, suivi) : cache demandes-v85 : progression.js (arrivée en cours sur la fiche, par film, saison et épisode ; /w/progression)
+// fleche-20261226 : cache demandes-v84 (design.js v33 : en fin de rangée, la dernière carte s'arrête avant la flèche → ; plus de bouton de note sous la flèche)
+// vague 3, lot 4 (26/12) : cache demandes-v83 (page.html : édition et langue du film possédé sous le titre, affichage seul)
+// vague 3, lot 12 (26/12) : cache demandes-v82 (options.js v19, vus.js v9, design.js v32 : « S1 · É2 » lu partout ; lien du Bilan à 44 px ; anciennes versions des scripts retirées du cache)
+// vague 3, lot 3 (26/12) : cache demandes-v81 (serie.js v4 : format d'image d'origine des animés, source derrière un (i))
+// lot A 26/12 : cache demandes-v80 (constante CACHE ; v79 n'existait qu'en commentaire) : copies hors ligne bornées, Collections relues, notifications et « Ce soir » hors ligne, Bilan replié, retour au premier plan limité
+// pwa-suite-20261224 : cache demandes-v79 (affichage moderne : accueil, fiche ; course réseau/copie ; TheTVDB en cache)
 // pwa-suite-20261224 : cache demandes-v30 (revues design et fluidité : contrastes, fiche en échec, vidéo de la une bornée ; le serveur suffixe désormais le nom de l'empreinte de la page)
 // pwa-suite-20261224 (lot A) : cache demandes-v56 (serie.js : fiche d'une série, qualité par saison)
 // pwa-suite-20261224 : cache demandes-v29 (récap « Ton année » : recap.js ; affiche.js : À la une vivante, logos ; feuilles de confirmation partout ; écran « Accueil »)
@@ -21,7 +35,8 @@
 // Service worker (pwa-20261222) : réseau d'abord pour la page ; scripts et icônes servis depuis le cache puis rafraîchis ;
 // affiches TMDb gardées (200 au plus) pour une ouverture instantanée et hors ligne. Aucune donnée (API /w/*, /api/*, /a/*) n'est jamais mise en cache ici
 // (la page garde elle-même le dernier état lisible dans localStorage, pour le mode « hors ligne »).
-const CACHE = "demandes-v78", IMG = "demandes-img-v1", MAX_IMG = 400;
+// vague 3, lot 5 (26/12) : le cache « donnees-v1 » (copies des listes et des fiches, rempli par la page) survit aux poses
+const CACHE = "demandes-v90", IMG = "demandes-img-v1", MAX_IMG = 400, IMG_T = "demandes-img-tiers-v1", MAX_TIERS = 200;   // audits-20261227 : images locales et tierces, chacune son cache et son plafond
 // pwa-suite-20261224 lot À voir ensemble : ensemble.js (proposer un titre à l'autre adulte, réponse, liste commune, « Ce soir » à deux)
 // pwa-suite-20261224 lot Ce soir : ce_soir.js (« Ce soir », équipe et même réalisateur sur la fiche), collec.js (rayons montés au défilement, retour)
 // pwa-suite-20261224 lot Demandes : demandes.js (groupes, frise d'étapes, état vide)
@@ -38,17 +53,43 @@ const CACHE = "demandes-v78", IMG = "demandes-img-v1", MAX_IMG = 400;
 // pwa-suite-20261224 lot « Mes disques » : mes_disques.js (copies de ses propres disques déposées sur la station)
 // pwa-suite-20261224 lot V : écarts de « Versions et qualité » (ECARTS.md), aucun nom d'outil à l'écran
 const COQUE = ["/", "/manifest.webmanifest", "/icon-192.png"];
-self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(COQUE)).catch(() => {})); self.skipWaiting(); });
-self.addEventListener("activate", e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n !== CACHE && n !== IMG).map(n => caches.delete(n)))).then(() => self.clients.claim())));
-let elagage = null;
-function elaguer() {     // revue fluidité (19) : une fois par lot d'images, pas à chaque image
-  if (elagage) return;
-  elagage = setTimeout(async () => { elagage = null; const c = await caches.open(IMG), k = await c.keys(); for (let i = 0; i < k.length - MAX_IMG; i++) await c.delete(k[i]); }, 5000);
+// audit 26/12 : la coque comprend les scripts de CETTE page (adresses à empreinte lues dans la page elle-même). Sans eux, l'ancien cache étant effacé à
+// l'activation, la première ouverture hors ligne après une mise à jour montrait la page brute. Échec : l'installation est abandonnée, l'ancienne version reste.
+async function installer() {
+  const rep = await fetch("/", { cache: "no-cache" });
+  if (!rep.ok) throw new Error("page " + rep.status);
+  const scripts = [...new Set([...(await rep.clone().text()).matchAll(/src="(\/[a-z_]+\.js\?v=[0-9a-f]+)"/g)].map(m => m[1]))];
+  const c = await caches.open(CACHE);
+  await c.addAll(COQUE.filter(u => u !== "/").concat(scripts));
+  await c.put("/", rep);
+  await self.skipWaiting();
+}
+self.addEventListener("install", e => e.waitUntil(installer()));
+self.addEventListener("activate", e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n !== CACHE && n !== IMG && n !== IMG_T && !n.startsWith("donnees-")).map(n => caches.delete(n)))).then(() => self.clients.claim())));
+// vague 3, lot 12 (audit A 11) : une nouvelle version d'un script (autre ?v=) remplace l'ancienne au lieu de s'y ajouter
+async function retirerAnciennes(c, u) {
+  if (!u.search) return;
+  for (const k of await c.keys()) { const x = new URL(k.url); if (x.origin === u.origin && x.pathname === u.pathname && x.search !== u.search) await c.delete(k); }
+}
+const elagage = {};
+function elaguer(nom, max) {     // revue fluidité (19) : une fois par lot d'images, pas à chaque image
+  if (elagage[nom]) return;
+  elagage[nom] = setTimeout(async () => {
+    elagage[nom] = null;
+    const c = await caches.open(nom);
+    let k = await c.keys();
+    if (nom === IMG) {   // audits-20261227 : les affiches tierces rangées ici avant la séparation partent d'abord (elles vivent désormais dans IMG_T)
+      for (const x of k) if (new URL(x.url).origin !== location.origin) await c.delete(x);
+      k = await c.keys();
+    }
+    for (let i = 0; i < k.length - max; i++) await c.delete(k[i]);
+  }, 5000);
 }
 self.addEventListener("fetch", e => {
   const r = e.request, u = new URL(r.url);
   if (r.method !== "GET") return;
-  if (u.origin === location.origin && /^\/(w|a|api)\//.test(u.pathname)) return;   // pwa-telechargement-20261222 : téléchargements (pièces jointes de plusieurs Go) et API : jamais interceptés
+  const image = u.origin === location.origin && /^\/w\/img\/[a-z]+-\d+[a-z0-9-]*\.webp$/.test(u.pathname);   // audit 26/12 : testée AVANT l'exclusion de /w/, qui rendait la règle des images locales inatteignable
+  if (!image && u.origin === location.origin && /^\/(w|a|api)\//.test(u.pathname)) return;   // pwa-telechargement-20261222 : téléchargements (pièces jointes de plusieurs Go) et API : jamais interceptés
   if (r.mode === "navigate") {
     // revue fluidité (10) : course réseau contre copie ; la copie sert si le réseau n'a rien rendu en 2,8 s (ou a échoué)
     const reseau = fetch(r).then(rep => {
@@ -64,23 +105,23 @@ self.addEventListener("fetch", e => {
     }));
     return;
   }
-  if (u.origin === location.origin && /^\/w\/img\/[a-z]+-\d+[a-z0-9-]*\.webp$/.test(u.pathname)) {   // lot Accueil : images locales (affiches, paysages, logos) : cache d'abord, rafraîchissement discret (le serveur valide par ETag)
+  if (image) {   // lot Accueil : images locales (affiches, paysages, logos) : cache d'abord, rafraîchissement discret (le serveur valide par ETag)
     e.respondWith(caches.open(IMG).then(c => c.match(r).then(h => {
-      const reseau = fetch(r).then(rep => { if (rep && rep.ok) { c.put(r, rep.clone()).then(elaguer).catch(() => {}); } return rep; }).catch(() => h || Response.error());
+      const reseau = fetch(r).then(rep => { if (rep && rep.ok) { c.put(r, rep.clone()).then(() => elaguer(IMG, MAX_IMG)).catch(() => {}); } return rep; }).catch(() => h || Response.error());
       return h || reseau;
     })).catch(() => Response.error()));
     return;
   }
   if (u.hostname === "image.tmdb.org" || u.hostname === "artworks.thetvdb.com") {      // affiches : cache d'abord (TheTVDB aussi : revue fluidité 19)
-    e.respondWith(caches.open(IMG).then(c => c.match(r).then(h => h || fetch(r).then(rep => {
-      if (rep && (rep.ok || rep.type === "opaque")) { c.put(r, rep.clone()).then(elaguer).catch(() => {}); }
+    e.respondWith(caches.open(IMG_T).then(c => c.match(r).then(h => h || fetch(r).then(rep => {   // audits-20261227 : cache à part, plafond propre (n'évince plus les images locales)
+      if (rep && (rep.ok || rep.type === "opaque")) { c.put(r, rep.clone()).then(() => elaguer(IMG_T, MAX_TIERS)).catch(() => {}); }
       return rep;
     }))).catch(() => Response.error()));
     return;
   }
   if (u.origin === location.origin && (/\.(js|png|webmanifest)$/.test(u.pathname))) {   // coque : cache puis rafraîchissement discret
     e.respondWith(caches.open(CACHE).then(c => c.match(r, { ignoreSearch: false }).then(h => {
-      const reseau = fetch(r).then(rep => { if (rep.ok) c.put(r, rep.clone()); return rep; }).catch(() => h || Response.error());
+      const reseau = fetch(r).then(rep => { if (rep.ok) c.put(r, rep.clone()).then(() => retirerAnciennes(c, u)).catch(() => {}); return rep; }).catch(() => h || Response.error());
       return h || reseau;
     })));
   }

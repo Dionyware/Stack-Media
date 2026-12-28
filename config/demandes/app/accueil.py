@@ -114,6 +114,68 @@ def _masques(pid):
         return {}
 
 
+def _ep_tuple(txt):
+    s, e = se(txt)
+    return (s, e) if s is not None else None
+
+
+def telephone_gagne(c, ep, jour):
+    """vague 3, lot 9 : une lecture « Pas fini » sur le téléphone (épisode ep « SxxEyy » ou None pour un film, jour AAAA-MM-JJ) remplace-t-elle
+    la carte c de la station ? La plus récente gagne : même titre, même épisode, position de la télé -> le téléphone seulement s'il est d'un jour
+    plus récent ; épisodes différents -> le plus avancé ; suite proposée -> le téléphone s'il en est au même épisode ou plus loin. [pur]"""
+    tv, ph = _ep_tuple(c.get("episode")), _ep_tuple(ep)
+    if c.get("type") == "reprendre":
+        if tv and ph and tv != ph:
+            return ph > tv
+        return jour > (t_(c.get("quand"))[:10] or "0")
+    if tv and ph:
+        return ph >= tv
+    return True
+
+
+def avec_telephone(pid, L, T=None):
+    """vague 3, lot 9 : cartes de la station + titres « Pas fini » sur le téléphone (vus.reprises_telephone) : carte « reprendre » SANS position,
+    source « telephone ». Titre hors de la médiathèque (index des fiches) : rien. Rien n'est écrit, rien n'est envoyé à la box."""
+    if T is None:
+        v = sys.modules.get("vus")
+        try:
+            T = v.reprises_telephone(pid) if v else []
+        except Exception:
+            T = []
+    if not T:
+        return L
+    out = [dict(d_(c)) for c in L]
+    ici = {(genre_de(c), tmdb_de(c)): i for i, c in enumerate(out)}
+    index, tel = None, []
+    for x in T:
+        k = (x["genre"], x["tmdb"])
+        jour = time.strftime("%Y-%m-%d", time.localtime(x["quand"]))
+        ep = "S%02dE%02d" % (x["s"], x["e"]) if x["genre"] == "tv" and x.get("s") is not None and x.get("e") is not None else None
+        if x["genre"] == "tv" and not ep:
+            continue
+        i = ici.get(k)
+        if i is not None:
+            if not telephone_gagne(out[i], ep, jour):
+                continue
+            c = out[i]
+        else:
+            if index is None:
+                index = {t_(y.get("cle")): y for y in map(d_, l_(lire("fiches/index.json").get("titres")))}
+            y = index.get("%s-%d" % ("film" if k[0] == "movie" else "serie", k[1]))
+            if not y:
+                continue
+            c = {"cle": y["cle"], "genre": k[0], "tmdb": k[1], "titre": y.get("titre") or x.get("titre"), "annee": y.get("annee"),
+                 "affiche_locale": y.get("affiche_locale"), "affiche_distante": y.get("affiche_distante") or y.get("affiche") or "", "enfants": y.get("enfants") is True}
+            ici[k] = len(out)
+            out.append(c)
+        c.update(type="reprendre", episode=ep, pct=0, reste_min=None, pret=None, manques=[], quand=jour, source="telephone", non_vus=0,
+                 phrase="Commencé sur le téléphone%s." % (" : S%d É%d" % (x["s"], x["e"]) if ep else ""))
+        tel.append(id(c))
+    if not tel:
+        return L                                  # la station a plus récent partout : rien ne change
+    return [c for c in out if id(c) in tel] + [c for c in out if id(c) not in tel]      # T est déjà du plus récent au plus ancien
+
+
 def reprises(pid, enfants=False):
     """Séances à reprendre et suites prêtes du profil (jamais « à jour » : il n'y a rien à lancer), la plus récente d'abord."""
     out, caches = [], _masques(pid)
@@ -122,6 +184,11 @@ def reprises(pid, enfants=False):
         L = V.cartes(pid, L) if V else L      # pwa-verif-20261226 : gestes et séances depuis le calcul ; même règle que la fiche et la télécommande
     except Exception as ex:
         print("accueil (reprises) : %s" % type(ex).__name__, flush=True)
+    if not enfants:
+        try:
+            L = avec_telephone(pid, L)        # vague 3, lot 9 : « Pas fini » sur le téléphone (sans position)
+        except Exception as ex:
+            print("accueil (téléphone) : %s" % type(ex).__name__, flush=True)
     for c in L:
         c = d_(c)
         if c.get("type") not in ("reprendre", "suite") or (enfants and c.get("enfants") is not True):
@@ -134,7 +201,9 @@ def reprises(pid, enfants=False):
         s, e = se(c.get("episode"))
         reste, pct = n_(c.get("reste_min")), n_(c.get("pct")) or 0
         bouts = ["S%d · É%d" % (s, e)] if s is not None else []
-        if c["type"] == "reprendre" and reste:
+        if c.get("source") == "telephone":
+            bouts.append("commencé sur le téléphone")      # vague 3, lot 9 : pas de position connue
+        elif c["type"] == "reprendre" and reste:
             bouts.append("reste %d min" % reste if reste < 60 else "reste %d h %02d" % (reste // 60, reste % 60))
         elif n_(c.get("non_vus")):
             bouts.append("%d non vu%s" % (c["non_vus"], "s" * (c["non_vus"] > 1)))
@@ -316,6 +385,13 @@ def rayons(pid, enfants):
     else:
         g_ = sys.modules.get("gestes")
         v.update(nouveau=sur(nouveau, None), rayons=sur(lambda: pour_toi(pid), []), collections=sur(lambda: collections(pid, _connues()), []))
+    try:   # vague 4 (27/12) : « Prochains épisodes » des séries du profil, en tête des rayons (prochains.py, calendrier de la station seul)
+        import prochains
+        r = prochains.rayon(pid, enfants)
+        if r:
+            v["rayons"] = [r] + v["rayons"]
+    except Exception as e:
+        print("accueil : prochains épisodes illisibles (%s)" % type(e).__name__, flush=True)
     return v
 
 

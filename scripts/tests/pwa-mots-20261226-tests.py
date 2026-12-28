@@ -139,7 +139,7 @@ verifier("V3 : ni titre de rayon ni « Tout voir » sans données", "body.sans-d
 verifier("cible du bandeau d'aide : 44 px", "#aide-bandeau button{min-height:44px;min-width:44px}" in tv)
 
 print("5. restes du lot V (« Versions et qualité »)")
-rg = JS["regarder.js"]
+rg = JS["regarder.js"] + JS["regarder_feuille.js"]   # 28/12 : la feuille « Versions et qualité » est dans regarder_feuille.js (second paquet)
 verifier("B1 : fiche à cinq lignes pour chaque autre version", all(x in rg for x in ("<dt>Image</dt>", "<dt>Son</dt>", "<dt>Langues</dt>", "<dt>Montage</dt>", "<dt>Poids</dt>")) and "function cinq(x)" in rg
          and "<dt>Version</dt><dd>${esc(x.texte)}" not in rg)
 verifier("B2 : familles avec conclusion dès deux autres versions", "ailF.length>1" in rg and 'class="rg-fam"' in rg and "conclusion(L)" in rg)

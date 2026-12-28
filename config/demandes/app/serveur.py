@@ -35,6 +35,14 @@ try:      # collections-20261219 : collections intelligentes (collec.py) ; rétr
     import collec, retro
 except Exception as _e:    # module absent ou cassé : la page fonctionne sans ces onglets
     collec = retro = None
+try:      # lumiere-20261227 (session T5a) : GET /api/sagas-box, écran « Sagas » de la box (lecture seule, filtré Enfants) ; absent = route ignorée
+    import sagas_box
+except Exception as _e:
+    sagas_box = None
+try:      # lumiere-20261227 (session T5a) : GET /api/bilan-box, « Mon bilan » sur la box (lecture seule) ; absent = route ignorée
+    import bilan_box
+except Exception as _e:
+    bilan_box = None
 import versions   # pwa-versions-20261222 : « Choisir la version » (versions.py) : /w/versions*, /api/versions*, /versions.js
 import homecinema   # pwa-suite-20261224 : données home cinéma en lecture seule (/w/home-cinema)
 import une     # pwa-suite-20261224 : « À la une » multiple et automatique (/w/une, /api/une)
@@ -55,6 +63,8 @@ import titres    # pwa-suite-20261224 (lot Recherche) : un titre de la médiath�
 import filtre_enfants    # pwa-suite-20261224 (lot Cohérence) : filtre commun du profil Enfants sur toute réponse de lecture
 import ce_soir    # pwa-suite-20261224 (lot Ce soir) : « Ce soir » (/w/ce-soir) et « Du même réalisateur » (/w/meme-realisateur), lecture seule
 import ensemble    # pwa-suite-20261224 (lot À voir ensemble) : liste commune des deux adultes (/w/ensemble)
+import sans_commentaires    # vague 3, lot 8 (26/12) : paquets sans commentaires (poids à l'ouverture)
+import heures_enfants    # idée C (26/12) : heures permises et « encore un épisode » du profil Enfants (/w/enfants/heures ; rappel, pas un verrou)
 import dejavu    # pwa-suite-20261224 (lot Déjà vu) : « Déjà vu » en lot sur une saga (/w/deja-vu)
 import gestes    # pwa-suite-20261224 (lot Goûts) : « Pas pour moi », « Tes goûts » (/w/gouts*)
 import notifs    # pwa-suite-20261224 (lot Notifications) : centre et « Cette nuit » (/w/notifications, /w/nuit)
@@ -62,10 +72,13 @@ import accueil   # pwa-suite-20261224 (lot Accueil) : rayons de l'accueil (/w/ac
 import sorties_cal   # pwa-suite-20261224 (lot 2) : Sorties (/w/sorties, /w/sorties/agenda.ics, lecture seule)
 import mediatheque   # pwa-suite-20261224 (lot 1) : vue « Médiathèque » (/w/mediatheque, lecture seule)
 import sante   # pwa-suite-20261224 (lot Épisode et santé) : « Santé de la médiathèque » (/w/sante, lecture seule)
+import progression   # 26/12 (demande jmorin) : arrivée en cours sur la fiche, par film, saison et épisode (/w/progression, lecture seule de la file déjà gardée)
+import precedemment   # vague 4 (27/12) : « Précédemment dans… » sur la fiche d'une série en cours (/w/precedemment, lecture seule)
 import serie   # pwa-suite-20261224 (lot A) : fiche d'une série, qualité par saison (/w/serie/saisons, lecture seule)
 import series_tele   # lot Télé (26/12) : séries de la télé sans identifiant TMDb (fiche, relevé local)
 import versions_ici   # lot Versions (26/12) : choisir entre les fichiers déjà présents (/w/versions-ici)
 import mes_disques   # lot « Mes disques » (26/12) : copies de ses propres disques déposées sur la station (/w/mes-disques)
+import fiche_claire   # vague 4 (27/12) : « Ton fichier » sur la fiche d'un film ou d'un épisode présent (/w/fiche-claire, lecture seule)
 import regarder   # pwa-suite-20261224 : « Regarder » et « Versions et qualité » d'un film (/w/regarder/versions, lecture seule)
 import recap   # pwa-suite-20261224 : récap « Ton année » (/w/recap, /w/recap/ba/<tmdb>.mp4 : bandes-annonces locales par plages, /recap.js)
 import foyer   # pwa-suite-20261224 : profils du foyer (titulaire, second adulte, Enfants…) et profil actif de la TV : /w/profils, /w/tv/profil, /api/tv/profil
@@ -140,10 +153,20 @@ def limiteur_echec(ip):
     _ECHECS_WEB[ip] = ((n if now - t <= 300 else 0) + 1, now)
 
 
-def client_local(ip):
+# reprise-20261227 (acces-services-20261226, décision de jmorin « le tailnet n'est pas la maison ») : `tailscale serve` relaie par la station
+# (127.0.0.1 -> passerelle Docker) et marque ses requêtes (X-Forwarded-*, Forwarded, Tailscale-*). Une requête de la station ou de la passerelle
+# qui porte une de ces marques n'est plus « locale » : identifiants web exigés. Les marques ne peuvent que RETIRER des droits (jamais en donner).
+_MARQUES_RELAIS = ("X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "Forwarded", "Tailscale-User-Login", "Tailscale-User-Name",
+                   "Tailscale-Headers-Info", "Tailscale-App-Capabilities")
+
+
+def client_local(ip, entetes=None):
     try:
         a = ipaddress.ip_address(ip)
     except ValueError:
+        return False
+    station = a.is_loopback or (_PASSERELLE is not None and a == _PASSERELLE)
+    if station and entetes is not None and any(entetes.get(k) is not None for k in _MARQUES_RELAIS):
         return False
     return any(a in n for n in _LOCAUX) or (_PASSERELLE is not None and a == _PASSERELLE)
 
@@ -169,6 +192,7 @@ STATIQUES["/design.js"] = ("design.js", "text/javascript")
 STATIQUES["/profils.js"] = ("profils.js", "text/javascript")
 STATIQUES["/affiche.js"] = ("affiche.js", "text/javascript")
 STATIQUES["/regarder.js"] = ("regarder.js", "text/javascript")
+STATIQUES["/fiche_claire.js"] = ("fiche_claire.js", "text/javascript")   # vague 4 (27/12) : « Ton fichier »
 STATIQUES["/versions_ici.js"] = ("versions_ici.js", "text/javascript")   # lot Versions (26/12) : bloc « Tes versions »
 STATIQUES["/mes_disques.js"] = ("mes_disques.js", "text/javascript")   # lot « Mes disques » (26/12)
 STATIQUES["/sorties.js"] = ("sorties.js", "text/javascript")   # pwa-suite-20261224 (lot 2) : Sorties, agenda et mois
@@ -176,21 +200,37 @@ STATIQUES["/push.js"] = ("push.js", "text/javascript")   # push-20261225 : Régl
 STATIQUES["/memesaga.js"] = ("memesaga.js", "text/javascript")   # pwa-suite-20261224 (lot Recherche)
 STATIQUES["/dejavu.js"] = ("dejavu.js", "text/javascript")   # pwa-suite-20261224 (lot Déjà vu)
 STATIQUES["/ensemble.js"] = ("ensemble.js", "text/javascript")   # pwa-suite-20261224 (lot À voir ensemble)
+STATIQUES["/heures_enfants.js"] = ("heures_enfants.js", "text/javascript")   # idée C (26/12) : heures du profil Enfants
+STATIQUES["/heures_enfants_reglage.js"] = ("heures_enfants_reglage.js", "text/javascript")   # intégration vague 3 (27/12) : feuille de réglage, second paquet
+STATIQUES["/ou_en_es.js"] = ("ou_en_es.js", "text/javascript")   # intégration vague 3 (27/12) : « Où en es-tu ? » (lot 9, sorti de vus.js), second paquet
+STATIQUES["/tv_aide.js"] = ("tv_aide.js", "text/javascript")   # 28/12 : aide (sortie de tv.js), second paquet
+STATIQUES["/design_suite.js"] = ("design_suite.js", "text/javascript")   # 28/12 : « Comment faire… » et raccourcis clavier (sortis de design.js), second paquet
+STATIQUES["/regarder_feuille.js"] = ("regarder_feuille.js", "text/javascript")   # 28/12 : feuilles « Versions et qualité » et « À choisir » (sorties de regarder.js), second paquet
+STATIQUES["/affiche_suite.js"] = ("affiche_suite.js", "text/javascript")   # 28/12 : carte home cinéma des Réglages (sortie de affiche.js), second paquet
 STATIQUES["/ce_soir.js"] = ("ce_soir.js", "text/javascript")   # pwa-suite-20261224 (lot Ce soir)
 STATIQUES["/gestes.js"] = ("gestes.js", "text/javascript")   # pwa-suite-20261224 (lot Goûts)
 STATIQUES["/notifs.js"] = ("notifs.js", "text/javascript")   # pwa-suite-20261224 (lot Notifications)
 STATIQUES["/accueil.js"] = ("accueil.js", "text/javascript")   # pwa-suite-20261224 (lot Accueil)
 STATIQUES["/navigation.js"] = ("navigation.js", "text/javascript")   # pwa-suite-20261224 (lot 1) : barre du bas à cinq entrées, Médiathèque, Demandes
+STATIQUES["/horsligne.js"] = ("horsligne.js", "text/javascript")   # vague 3, lots 5 et 6 (26/12) : fiches hors ligne, mesures du téléphone
+STATIQUES["/salon.js"] = ("salon.js", "text/javascript")   # idees-vague2-b (26/12) : mode « Salon » (télécommande en grand, /#salon)
+STATIQUES["/progression.js"] = ("progression.js", "text/javascript")   # 26/12 : arrivée en cours sur la fiche (progression.py)
 STATIQUES["/sante.js"] = ("sante.js", "text/javascript")   # pwa-suite-20261224 (lot Épisode et santé)
+STATIQUES["/precedemment.js"] = ("precedemment.js", "text/javascript")   # vague 4 (27/12) : « Précédemment dans… »
 STATIQUES["/serie.js"] = ("serie.js", "text/javascript")   # pwa-suite-20261224 (lot A) : fiche d'une série   # pwa-suite-20261224 : « Versions et qualité »
+STATIQUES["/prochains.js"] = ("prochains.js", "text/javascript")   # vague 4 (27/12) : prochains épisodes sur la fiche d'une série (prochains.py)
 STATIQUES["/demandes.js"] = ("demandes.js", "text/javascript")   # pwa-suite-20261224 (lot Demandes) : groupes de la vue Demandes
 STATIQUES["/arte.js"] = ("arte.js", "text/javascript")   # pwa-suite-20261224 : « Documentaires ARTE »
 STATIQUES["/retour.js"] = ("retour.js", "text/javascript")   # pwa-suite-20261224 : « À ton retour »
 STATIQUES["/vitrine.js"] = ("vitrine.js", "text/javascript")
 STATIQUES["/facon.js"] = ("facon.js", "text/javascript")   # pwa-suite-20261224 (lot 5)
 STATIQUES["/voyage.js"] = ("voyage.js", "text/javascript")   # pwa-suite-20261224 (lot 5) : « Pour le voyage »
+STATIQUES["/lisible.js"] = ("lisible.js", "text/javascript")   # vague 3, lot 11 (26/12) : taille du texte 100 / 115 / 130 %
+STATIQUES["/signaler.js"] = ("signaler.js", "text/javascript")   # idees-vague2-a (26/12) : « Signaler un problème » depuis une fiche (retro.py)
 STATIQUES["/guide.js"] = ("guide.js", "text/javascript")   # pwa-suite-20261224 (lot 5) : « Ton guide », un par personne
 STATIQUES["/intel.js"] = ("intel.js", "text/javascript")   # pwa-suite-20261224 (lot 2) : intelligence de la station   # pwa-suite-20261224 : accueil vitrine
+for _n in ("minuteur.js", "bouchons.js", "suite_avant.js", "suite_apres.js"):   # vague 3, lot 8 (26/12) : poids à l'ouverture
+    STATIQUES["/" + _n] = (_n, "text/javascript")
 STATIQUES["/paquet_suite.js"] = ("paquet_suite.js", "text/javascript")   # pwa-suite-20261224 (lot 4) : scripts chargés après l'ouverture (mémoire)
 STATIQUES["/paquet.js"] = ("paquet.js", "text/javascript")   # revue fluidité (1) : servi depuis la mémoire (_versions)   # pwa-suite-20261224 : affichage « cinéma »   # pwa-suite-20261224 : profils du foyer côté page   # design-20261222 : couche de design de la page
 
@@ -496,7 +536,7 @@ def kodi_toast(titre, message, image="", duree=6000):
         return False
 
 
-def kodi_retirer(genre, t):
+def kodi_retirer(genre, t):   # remediation-suppression-verrou-kodi : n'est plus appelée par supprimer() (file biblio-file.jsonl)
     """Retrait ciblé de la fiche (VideoLibrary.RemoveMovie/RemoveTVShow). Jamais de Clean global. Seules les fiches du partage « media » (pool)."""
     if genre == "movie":
         res = kodi("VideoLibrary.GetMovies", {"properties": ["uniqueid", "file"]}).get("movies", [])
@@ -545,18 +585,30 @@ _RAFALE_VERROU = threading.Lock()
 def ntfy_regroupe(sorte, genre, id_, nom, ligne, genre_tags, poster="", actions=None, clic="", tmdb=None):
     """sorte : « Téléchargement lancé » | « Disponible ». ligne : détail d'un événement (épisodes, qualité)."""
     maintenant = time.time()
+    # lot A 26/12 (audit B § 2.6 : 75 « Version choisie » en 72 h) : « Version choisie » = UNE suite par jour, tous titres confondus ; chaque envoi
+    # remplace le précédent (même sequence_id) et liste les titres du jour. Le bilan, qui garde la dernière version de chaque suite, n'en voit qu'un.
+    jour = sorte == "Version choisie"
     with _RAFALE_VERROU:
-        for k in [k for k, v in _RAFALES.items() if maintenant - v["t"] > RAFALE_S]:
+        for k in [k for k, v in _RAFALES.items() if maintenant - v["t"] > (2 * 86400 if k[1] == "jour" else RAFALE_S)]:
             del _RAFALES[k]
-        g = _RAFALES.get((sorte, genre, id_))
+        cle = (sorte, "jour", time.strftime("%Y%m%d", time.localtime(maintenant))) if jour else (sorte, genre, id_)
+        g = _RAFALES.get(cle)
         if g is None:
             # bilan-profils-20261224 § 7.7 : le TMDb dans l'identifiant de suite (sequence_id, invisible à l'écran, lu par le bilan)
-            g = _RAFALES[(sorte, genre, id_)] = {"suite": "dem-%s%s-%s-%s" % ("m" if genre == "movie" else "t", int(tmdb) if str(tmdb or "").isdigit() else 0, secrets.token_hex(4), int(maintenant)), "lignes": []}
+            g = _RAFALES[cle] = {"suite": ("dem-choix-%s-%s" % (cle[2], secrets.token_hex(4))) if jour else
+                                 "dem-%s%s-%s-%s" % ("m" if genre == "movie" else "t", int(tmdb) if str(tmdb or "").isdigit() else 0, secrets.token_hex(4), int(maintenant)), "lignes": []}
         g["t"] = maintenant
+        if jour:
+            ligne = nom + (((" " if ligne.startswith("(") else " : ") + ligne) if ligne else "")
         if ligne and ligne not in g["lignes"]:
             g["lignes"].append(ligne)
         lignes, suite = list(g["lignes"]), g["suite"]
-    if len(lignes) <= 1:
+    if jour:
+        message = lignes[0] if len(lignes) == 1 else "%d versions choisies aujourd'hui\n%s%s" % (
+            len(lignes), "\n".join("• " + x for x in lignes[-12:]), "\n… et %d autre%s plus tôt" % (len(lignes) - 12, "s" if len(lignes) > 13 else "") if len(lignes) > 12 else "")
+        if len(lignes) > 1:
+            poster, clic = "", ""   # plusieurs titres : ni l'affiche ni la fiche d'un seul
+    elif len(lignes) <= 1:
         message = nom + (((" " if lignes[0].startswith("(") else " : ") + lignes[0]) if lignes else "")
         if sorte == "Disponible":
             message = "%s est disponible%s. Tu peux le regarder sur la TV ou sur ton téléphone. Rien à faire." % (
@@ -624,17 +676,22 @@ def supprimer(genre, t, source, avec_kodi=True):
                 arr(genre, "queue/%d?removeFromClient=true&blocklist=false" % q["id"], "DELETE")
             except Erreur:
                 pass
+    fichiers = fichiers_titre(genre, t) if avec_kodi else []   # remediation-suppression-verrou-kodi : relevés AVANT la suppression
     if genre == "movie":
         arr("movie", "movie/%d?deleteFiles=true&addImportExclusion=false" % t["id"], "DELETE")
     else:
         arr("tv", "series/%d?deleteFiles=true&addImportListExclusion=false" % t["id"], "DELETE")
     suite = ""
     if avec_kodi:
+        # remediation-suppression-verrou-kodi (27/12) : plus d'écriture directe dans la bibliothèque Kodi (elle ignorait KODI-VERROU et une
+        # lecture en cours). Une ligne « Delete » part dans la file biblio-file.jsonl, comme biblio._supprimer : kodi-biblio-file.py la traite
+        # sous KODI-VERROU, jamais pendant une lecture (sinon la file attend la minute suivante). Retour arrière : revenir à kodi_retirer ici.
         try:
-            n = kodi_retirer(genre, t)
-            suite = " Fiche retirée de la box." if n else " (aucune fiche à retirer de la box)"
-        except Erreur as e:
-            suite = " La box n'a pas pu être mise à jour (%s) : la fiche disparaîtra au prochain nettoyage." % e
+            file_biblio_retrait(genre, t, fichiers)
+            suite = " La fiche disparaîtra de la box dans quelques minutes, jamais pendant un film."
+        except OSError as e:
+            log("file biblio (suppression) : %r" % (e,))
+            suite = " La box n'a pas pu être prévenue : la fiche disparaîtra au prochain nettoyage."
     journaliser(source, genre, nom, "supprimé")
     notes.enregistrer_suppression(genre, t.get("tmdbId"), t.get("title") or nom, t.get("year"), affiche(t), source)   # notes-20261222 : « Supprimé le JJ/MM » + « Le remettre »
     return True, "« %s » supprimé de la médiathèque.%s" % (nom, suite)
@@ -674,6 +731,55 @@ def annuler(genre, t, source="TV"):
         arr("tv", "series/%d?deleteFiles=false&addImportListExclusion=false" % t["id"], "DELETE")
     journaliser(source, genre, nom, "demande annulée")
     return True, "Demande annulée : « %s »." % nom
+
+
+def annuler_partie(t, saison, episode=None, source="TV", simuler=False):
+    """Remédiation 27/12 (défaut 3, matrice f7046483) : ne plus attendre une saison ou un épisode d'une série demandée.
+    Seuls les épisodes SANS fichier et encore suivis sont touchés : suivi arrêté (episode/monitor), téléchargement en cours retiré
+    seulement s'il ne porte que sur eux (un pack qui contient d'autres épisodes reste). Aucun fichier n'est jamais supprimé.
+    Saison entière sans aucun fichier : la saison elle-même n'est plus suivie (sinon un épisode ajouté plus tard serait de nouveau attendu).
+    simuler (en-tête X-Essai-Navigateur) : tout est lu et compté, rien n'est écrit."""
+    nom = libelle(t)
+    if not (os.path.normpath(t.get("path", "")) + "/").startswith(BIB + "/tv/"):
+        return False, "Cette série n'est pas en streaming : elle ne se gère pas ici."
+    liste = [x for x in arr("tv", "episode?seriesId=%d" % t["id"]) or [] if x.get("seasonNumber") == saison and (episode is None or x.get("episodeNumber") == episode)]
+    quoi = ("l'épisode %d de la saison %d" % (episode, saison)) if episode is not None else ("la saison %d" % saison)
+    if not liste:
+        return False, "%s de « %s » n'est pas connu%s." % (quoi[0].upper() + quoi[1:], nom, "" if episode is not None else "e")
+    cibles = [x for x in liste if x.get("monitored") and not x.get("hasFile")]
+    if not cibles:
+        return False, ("Cet épisode est déjà là : rien à arrêter." if episode is not None and liste[0].get("hasFile") else
+                       "Rien n'est en attente pour %s : rien à arrêter." % quoi)
+    ids = {x["id"] for x in cibles}
+    file_ = [q for q in file_attente("tv") if q.get("seriesId") == t["id"]]
+    par_dl = {}
+    for q in file_:
+        par_dl.setdefault(q.get("downloadId") or ("q%s" % q.get("id")), []).append(q)
+    a_retirer = [g[0] for g in par_dl.values() if all(q.get("episodeId") in ids for q in g)]   # un seul retrait par téléchargement
+    saison_aussi = episode is None and not any(x.get("hasFile") for x in liste)
+    n = len(cibles)
+    if simuler:
+        return True, "Essai : %d épisode%s ne serai%s plus attendu%s (rien n'a été changé)." % (n, "s" if n > 1 else "", "en" if n > 1 else "", "s" if n > 1 else "")
+    for q in a_retirer:
+        try:
+            arr("tv", "queue/%d?removeFromClient=true&blocklist=false" % q["id"], "DELETE")
+        except Erreur:
+            pass
+    arr("tv", "episode/monitor", "PUT", {"episodeIds": sorted(ids), "monitored": False})
+    if saison_aussi:
+        s2 = arr("tv", "series/%d" % t["id"])
+        if any(x.get("seasonNumber") == saison and x.get("monitored") for x in s2.get("seasons") or []):
+            for x in s2["seasons"]:
+                if x.get("seasonNumber") == saison:
+                    x["monitored"] = False
+            arr("tv", "series/%d" % t["id"], "PUT", s2)
+    journaliser(source, "tv", nom, "plus attendu : %s (%d épisode%s)" % (quoi, n, "s" if n > 1 else ""))
+    try:                                                   # contre-examen 27/12 : la fiche relue 1,5 s plus tard doit voir le changement
+        options._MEMO.pop("eps:%d" % t["id"], None)
+    except Exception:
+        pass
+    return True, "C'est noté : %s de « %s » ne sera plus téléchargé%s. Ce qui est déjà là reste." % (
+        quoi if episode is not None else "%s (%d épisode%s)" % (quoi, n, "s" if n > 1 else ""), nom, "" if episode is not None else "e")
 
 
 # ---------------------------------------------------------------- « Chercher une meilleure qualité » (15/12/2026)
@@ -1246,6 +1352,41 @@ def sur_webhook(genre, d):
 # par dossier sur 60 s, suspendu pendant une lecture ou sous KODI-VERROU, retrait de l'ancienne fiche, scan du seul dossier, report de l'état
 # vu et de la reprise) est fait sur la station par scripts/kodi-biblio-file.py. Retour arrière : retirer ce bloc et l'appel dans sur_webhook.
 FILE_BIBLIO = os.path.join(os.path.dirname(DB), "biblio-file.jsonl")
+# rotation-file-kodi v2 (27/12/2026, défaut 5 de la matrice d'audit) : au-delà de FILE_BIBLIO_MAX octets, la file pleine devient
+# biblio-file.jsonl.1 par UN SEUL os.replace, et seulement si .1 est libre (réservé par O_EXCL : jamais écrasé). D'autres processus de
+# la station ajoutent à la file sans ce VERROU (arrivee-disques.py, kodi-rattrapage.py, kodi-biblio-file.py) et le lecteur la prend par
+# os.replace(f, f.traitement) : le renommage étant atomique, chaque ajout tombe soit dans l'ancien fichier (devenu .1 ou .traitement),
+# soit dans le nouveau ; rien n'est jamais supprimé ici. .1 encore présent (pas encore repris par kodi-biblio-file.py, qui le reprend à
+# chaque passage) : pas de rotation, la file continue de grossir (une ligne de journal), rien n'est écrasé.
+FILE_BIBLIO_MAX = 4194304
+FILE_BIBLIO_PLEINE = [0]                    # instant de la dernière ligne de journal « .1 occupé » (une par heure au plus)
+
+
+def _tourner_file_biblio():
+    """Appelée sous VERROU. -> True si la file a été tournée vers .1."""
+    try:
+        if os.path.getsize(FILE_BIBLIO) <= FILE_BIBLIO_MAX:
+            return False
+    except OSError:
+        return False
+    cible = FILE_BIBLIO + ".1"
+    try:
+        os.close(os.open(cible, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666))   # réservation : échoue si .1 existe
+    except FileExistsError:
+        if time.time() - FILE_BIBLIO_PLEINE[0] > 3600:
+            FILE_BIBLIO_PLEINE[0] = time.time()
+            log("file bibliothèque : %s pas encore repris, la file continue de grossir (rien n'est écrasé)" % os.path.basename(cible))
+        return False
+    try:
+        os.replace(FILE_BIBLIO, cible)      # atomique : remplace la réservation vide, ne touche à aucune donnée
+        return True
+    except FileNotFoundError:               # file prise par le lecteur entre-temps : on rend la réservation si elle est restée vide
+        try:
+            if os.path.getsize(cible) == 0:
+                os.unlink(cible)
+        except OSError:
+            pass
+        return False
 
 
 def file_biblio_v108(genre, ev, d):
@@ -1270,10 +1411,25 @@ def file_biblio_v108(genre, ev, d):
     ligne = {"t": int(time.time()), "genre": genre, "ev": ev, "tmdb": t.get("tmdbId"), "dossier": dossier, "nouveaux": nouveaux, "anciens": anciens,
              "upgrade": bool(d.get("isUpgrade"))}
     with VERROU:
-        if os.path.exists(FILE_BIBLIO) and os.path.getsize(FILE_BIBLIO) > 4194304:
-            os.replace(FILE_BIBLIO, FILE_BIBLIO + ".1")
-        with open(FILE_BIBLIO, "a", encoding="utf-8") as f:
-            f.write(json.dumps(ligne, ensure_ascii=False) + "\n")
+        _tourner_file_biblio()
+        fd = os.open(FILE_BIBLIO, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o666)
+        try:                                # une ligne entière en un seul write (O_APPEND) : jamais de ligne coupée ni mêlée
+            os.write(fd, (json.dumps(ligne, ensure_ascii=False) + "\n").encode("utf-8"))
+        finally:
+            os.close(fd)
+
+
+def file_biblio_retrait(genre, t, fichiers):
+    """remediation-suppression-verrou-kodi : ligne « Delete » (même format que biblio._supprimer) ; retrait fait par kodi-biblio-file.py."""
+    ligne = {"t": int(time.time()), "genre": genre, "ev": "Delete", "tmdb": t.get("tmdbId"), "dossier": t.get("path") or "",
+             "nouveaux": [], "anciens": list(fichiers or []), "upgrade": False}
+    with VERROU:
+        _tourner_file_biblio()
+        fd = os.open(FILE_BIBLIO, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o666)
+        try:                                # une ligne entière en un seul write (O_APPEND) : jamais de ligne coupée ni mêlée
+            os.write(fd, (json.dumps(ligne, ensure_ascii=False) + "\n").encode("utf-8"))
+        finally:
+            os.close(fd)
 # ---------------------------------------------------------------- V1-08:fin
 
 
@@ -1426,6 +1582,8 @@ def _versions():
                 return m.group(0)
         page = re.sub(r'src="/([a-z_]+\.js)\?v=[^"]*"', rv, page)
         paquet = b""
+        # vague 3, lot 8 (26/12) : commentaires retirés des deux paquets (en mémoire seulement ; DEMANDES_PAQUET_NU=0 : tels quels)
+        nu = sans_commentaires.nettoyer if E.get("DEMANDES_PAQUET_NU", "1") == "1" else (lambda b: b)
         if E.get("DEMANDES_PAQUET", "1") == "1":
             # revue fluidité (1) : les scripts qui se suivent en fin de page (options.js … design.js) servis en UN fichier, même ordre
             ms = list(re.finditer(r'<script src="/([a-z_]+\.js)\?v=[^"]*"></script>', page))
@@ -1437,7 +1595,7 @@ def _versions():
                     morceaux = []
                     for m in ms:
                         try:
-                            morceaux.append(open(os.path.join(APP, m.group(1)), "rb").read())
+                            morceaux.append(nu(open(os.path.join(APP, m.group(1)), "rb").read()))
                         except OSError:
                             morceaux = []
                             break
@@ -1452,7 +1610,7 @@ def _versions():
             morceaux = []
             for m in ms:
                 try:
-                    morceaux.append(open(os.path.join(APP, m.group(1)), "rb").read())
+                    morceaux.append(nu(open(os.path.join(APP, m.group(1)), "rb").read()))
                 except OSError:
                     morceaux = []
                     break
@@ -1461,7 +1619,9 @@ def _versions():
                 for m in reversed(ms):
                     page = page[:m.start()] + page[m.end():]
                 i = page.rfind("</body>")
-                charge = ('<script>(function(){function go(){var s=document.createElement("script");s.src="/paquet_suite.js?v=%s";document.body.appendChild(s)}'
+                # lot 8 : window.suiteTot (bouchons.js) le demande tout de suite si un geste en a besoin avant « load » ; une seule fois
+                charge = ('<script>(function(){var f=0;function go(){if(f)return;f=1;var s=document.createElement("script");s.src="/paquet_suite.js?v=%s";'
+                          's.onerror=function(){if(window.suiteEchec)window.suiteEchec()};document.body.appendChild(s)}window.suiteTot=go;'
                           'if(document.readyState==="complete")setTimeout(go,0);else addEventListener("load",function(){setTimeout(go,0)})})()</script><!-- %s -->'
                           % (empreinte(suite), " ".join(m.group(1) for m in ms)))
                 page = page[:i] + charge + page[i:] if i >= 0 else page + charge
@@ -1651,7 +1811,7 @@ class H(BaseHTTPRequestHandler):
     def autorise_web(self):
         """# audit-securite-20261222 (M-7) : limiteur d'essais (M-7) : enveloppe de _autorise_web_basic ; le réseau de la maison n'est jamais concerné."""
         ip = self.client_address[0]
-        if client_local(ip):
+        if client_local(ip, self.headers):
             return True
         present = self.headers.get("Authorization", "").startswith("Basic ")
         if present and limiteur_bloque(ip):
@@ -1667,9 +1827,9 @@ class H(BaseHTTPRequestHandler):
     def _autorise_web_basic(self):
         """Décision de jmorin du 19/12/2026 (« pas de mdp ») : aucune identification depuis le réseau de la maison (10.0.0.0/24),
         la station (127.0.0.0/8, et la passerelle Docker par laquelle arrive tout ce qui vient de la station elle-même) ;
-        identifiants web exigés pour toute autre adresse (VPN, Tailscale, autre réseau). L'adresse vient de la connexion TCP,
-        jamais d'un en-tête."""
-        if client_local(self.client_address[0]):
+        identifiants web exigés pour toute autre adresse (VPN, Tailscale, autre réseau). L'adresse vient de la connexion TCP (ou de
+        l'en-tête signé de media-porte), jamais d'un en-tête du client ; Tailscale par la station : voir client_local (reprise-20261227)."""
+        if client_local(self.client_address[0], self.headers):
             return True
         a = self.headers.get("Authorization", "")
         if not WEB_USER or not a.startswith("Basic "):
@@ -1784,9 +1944,15 @@ class H(BaseHTTPRequestHandler):
             chemin = self.path.split("?")[0]
             if filtre_enfants.garde(self, chemin):   # lot Cohérence : un titre refusé au profil Enfants s'arrête ici, quelle que soit la route
                 return
+            if heures_enfants.garde(self, chemin) or heures_enfants.route(self, "GET", chemin):   # idée C (26/12) : « Sur ce téléphone » hors des heures, réglage
+                return
             if series_tele.route(self, chemin):   # lot Télé (26/12) : séries sans TMDb : jamais demandées à TMDb ni à Sonarr
                 return
             if foyer.route(self, "GET", chemin):   # pwa-suite-20261224 : /w/profils, /w/tv/profil, /api/tv/profil
+                return
+            if bilan_box and bilan_box.route(self, "GET", chemin):   # lumiere-20261227 : /api/bilan-box
+                return
+            if sagas_box and sagas_box.route(self, "GET", chemin):   # lumiere-20261227 : /api/sagas-box
                 return
             if recap.route(self, "GET", chemin):   # pwa-suite-20261224 : récap
                 return
@@ -1808,11 +1974,17 @@ class H(BaseHTTPRequestHandler):
                 return
             if mediatheque.route(self, "GET", chemin):   # pwa-suite-20261224 (lot 1) : vue « Médiathèque »
                 return
+            if progression.route(self, "GET", chemin):   # 26/12 : arrivée en cours sur la fiche (lecture seule, file gardée 5 s par dispo)
+                return
+            if precedemment.route(self, "GET", chemin):   # vague 4 (27/12) : « Précédemment dans… » (lecture seule)
+                return
             if serie.route(self, "GET", chemin) or sante.route(self, "GET", chemin):   # pwa-suite-20261224 (lot A) : qualité par saison ; (lot Épisode et santé) : /w/sante
                 return
             if mes_disques.route(self, "GET", chemin) or versions_ici.route(self, "GET", chemin):   # lot Versions (26/12)
                 return
             if regarder.route(self, "GET", chemin):   # pwa-suite-20261224 : feuille « Versions et qualité »
+                return
+            if fiche_claire.route(self, "GET", chemin):   # vague 4 (27/12) : « Ton fichier » (lecture seule)
                 return
             if arte.route(self, "GET", chemin):   # pwa-suite-20261224 : « Documentaires ARTE »
                 return
@@ -1821,6 +1993,8 @@ class H(BaseHTTPRequestHandler):
             if facon.route(self, "GET", chemin):   # pwa-suite-20261224 (lot 5) : « Ma façon de regarder »
                 return
             if intelligence.route(self, "GET", chemin):   # pwa-suite-20261224 (lot 2) : /w/intel/*
+                return
+            if journal.route(self, "GET", chemin):   # vague 3, lot 6 (26/12) : /w/mesures (temps d'ouverture sur le téléphone)
                 return
             if monde.route(self, "GET", chemin):   # pwa-suite-20261224 : « Vient de sortir »
                 return
@@ -1959,6 +2133,8 @@ class H(BaseHTTPRequestHandler):
                 return
             if journal.route(self, "POST", self.path.split("?")[0]):   # pwa-suite-20261224 : erreurs de la page (local seulement)
                 return
+            if retro and retro.route(self, "POST", self.path.split("?")[0]):   # sante-fichiers-20261226 (03) : POST /w/integrite/laisser
+                return
             oublier_titres()   # pwa-suite-20261224 : une action ou un webhook peut changer la liste « En cours »
             m = re.fullmatch(r"/a/(garder|supprimer)/([A-Za-z0-9_.\-]+)", self.path)
             if m:
@@ -1970,6 +2146,8 @@ class H(BaseHTTPRequestHandler):
             if push.route(self, "POST", self.path.split("?")[0]) or notifs.route(self, "POST", self.path.split("?")[0]) or gestes.route(self, "POST", self.path.split("?")[0]) or dejavu.route(self, "POST", self.path.split("?")[0]):   # push-20261225, lot Notifications
                 return
             if ensemble.route(self, "POST", self.path.split("?")[0]):   # pwa-suite-20261224 (lot À voir ensemble)
+                return
+            if heures_enfants.route(self, "POST", self.path.split("?")[0]):   # idée C (26/12) : réglage des heures du profil Enfants (adulte)
                 return
             if vus.route(self, "POST", self.path.split("?")[0]):   # pwa-vus-20261222 : /w/vus/marquer, /w/vus/annuler, /w/vus/masquer
                 return
@@ -2071,10 +2249,15 @@ class H(BaseHTTPRequestHandler):
         genre, action = c.get("type"), c.get("action")
         if genre not in ("movie", "tv") or action not in ("relancer", "annuler", "supprimer", "garder", "ameliorer"):
             return self.envoyer(400, {"ok": False, "message": "Cette demande n'a pas été comprise."})
-        t = titre_par_id(genre, c.get("id"))
+        partie = genre == "tv" and action == "annuler" and c.get("saison") not in (None, "")   # remédiation 27/12 : retirer une saison ou un épisode en attente
+        t = trouver(genre, c.get("tmdb") or None) if partie and c.get("id") in (None, "") else titre_par_id(genre, c.get("id"))
         if t is None:
             return self.envoyer(200, {"ok": False, "message": "Ce titre n'existe plus."})
         _CACHE["t"] = 0
+        if partie:
+            essai = self.headers.get("X-Essai-Navigateur") == "1"
+            ok, msg = annuler_partie(t, int(c["saison"]), int(c["episode"]) if c.get("episode") not in (None, "") else None, "web", essai)
+            return self.envoyer(200, dict({"ok": ok, "refuse": not ok, "message": msg}, **({"essai": True} if essai else {})))
         if action == "garder":
             garder(genre, t["id"])
             journaliser("web", genre, libelle(t), "gardé")
@@ -2153,6 +2336,11 @@ class H(BaseHTTPRequestHandler):
         if action == "ameliorer":
             ok, msg = ameliorer(genre, t, c.get("saison"), "TV")
             return self.envoyer(200, {"ok": ok, "refuse": not ok, "message": msg, "titre": libelle(t)})
+        if action == "annuler" and genre == "tv" and c.get("saison") not in (None, ""):   # remédiation 27/12 : retirer une saison ou un épisode en attente
+            if c.get("profil") == "enfants":
+                return self.envoyer(200, {"ok": False, "refuse": True, "message": "Profil Enfants : action réservée au profil Parent."})
+            ok, msg = annuler_partie(t, int(c["saison"]), int(c["episode"]) if c.get("episode") not in (None, "") else None, "TV", self.headers.get("X-Essai-Navigateur") == "1")
+            return self.envoyer(200, {"ok": ok, "refuse": not ok, "message": msg, "titre": libelle(t)})
         ok, msg = (relancer if action == "relancer" else annuler)(genre, t)
         return self.envoyer(200, {"ok": ok, "message": msg})
 
@@ -2188,6 +2376,7 @@ def main():
     mes_disques.init({"log": log})   # lot « Mes disques » (26/12)
     series_tele.init({"log": log, "dispo": dispo})   # lot Télé (26/12)
     versions_ici.init({"log": log, "dispo": dispo})   # lot Versions (26/12)
+    progression.init({"log": log, "dispo": dispo})   # 26/12 : arrivée en cours sur la fiche
     serie.init({"log": log, "dispo": dispo})   # pwa-suite-20261224 (lot A)   # reperes-20261219
     for m_ in (collec, retro):   # collections-20261219 (lecture seule)
         if m_:

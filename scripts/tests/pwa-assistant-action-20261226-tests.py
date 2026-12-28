@@ -21,7 +21,11 @@ T = tempfile.mkdtemp(prefix="pwa-assistant-action-")
 try:
     sys.path.insert(0, APP)
     import criteres as C
-    cat = C.construire_catalogue(PILE)
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import donnees_essai as DE       # essais-donnees-20261227 : vraies données si présentes (MEDIA_STACK_RACINE), sinon extrait versionné
+    RACINE_CAT, ESSAI = DE.racine_catalogue(PILE)
+    P1 = DE.profils(ESSAI)[0]
+    cat = C.construire_catalogue(RACINE_CAT)
     with open(T + "/catalogue.json", "w", encoding="utf-8") as f:
         json.dump(cat, f)
     os.environ["CATALOGUE_CRITERES"] = T + "/catalogue.json"
@@ -39,12 +43,12 @@ try:
     verifier("recherche : personne, durée et « pas vu » gardés ensemble", fus["personnes"] and fus["duree_max_min"] == 120 and fus["vu"] == "non_vu", fus)
     vraie = A.repondre_criteres
     A.repondre_criteres = lambda t, p, c=None: vraie(t, p, c) if c is not None else None      # force le passage par le modèle simulé
-    f = A.repondre(texte, "parent", None, lambda e: None)
+    f = A.repondre(texte, P1, None, lambda e: None)
     items = {it["cle"]: it for it in cat["items"]}
     tc = C.personne_cles("tom cruise", cat["lexique"])
     cles = ["film-%d" % c["tmdb"] for c in f["items"]]
     verifier("réponse entière : critères combinés par le moteur, aucune action", f["source"] == "modèle" and not f.get("action") and cles
-             and all(k in tc and (items[k]["duree_min"] or 999) <= 120 and not items[k]["vu"].get("parent") for k in cles), (f.get("source"), f.get("action"), cles))
+             and all(k in tc and (items[k]["duree_min"] or 999) <= 120 and not items[k]["vu"].get(P1) for k in cles), (f.get("source"), f.get("action"), cles))
     d = A.fusionner_criteres("demande Dune", dict(A.requete_vide(), titre_reference="Dune", _ext={"action": "aucune"}))
     verifier("« demande Dune » : l'action demander des règles est conservée, avec son titre", d["action"] == "demander" and "dune" in d["titre_reference"].lower(), (d["action"], d["titre_reference"]))
     s = A.fusionner_criteres("dans le genre de Dune", dict(A.requete_vide(), intention="similaire", titre_reference="Dune", _ext={"action": "demander"}))

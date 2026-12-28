@@ -16,7 +16,10 @@ else
   if [[ -f $F ]] && (( $(date +%s) - $(stat -c %Y "$F") < 21600 )); then echo "alerte déjà envoyée pour $U il y a moins de 6 h"; exit 0; fi
   touch "$F"
   T="Problème : échec de $U"; P=4; G=probleme
-  M="L'unité $U a échoué le $(date '+%d/%m/%Y à %H:%M') sur $(hostname). Détail : journalctl -u $U -n 50 --no-pager"
+  # audits-20261227 (C27) : phrase en français courant, sans ligne de commande ; la commande reste au journal (sortie d'erreur, gardée)
+  # et l'échec revient au bilan du matin (journal-erreurs-unites). lib_commun.simplifier retire aussi un ancien « Détail : journalctl … ».
+  M="La tâche automatique « ${U%.service} » s'est arrêtée en erreur le $(date '+%d/%m/%Y à %H:%M'). Ce qu'elle fait n'est plus assuré tant qu'elle n'est pas réparée ; le détail est dans le journal de la station et dans le bilan du matin."
+  echo "échec de $U : détail par « journalctl -u $U -n 50 --no-pager »" >&2
 fi
 # bilan-matin-20261223 : heures calmes (23:00-07:30, scripts/nuit_calme.py) : un échec NON urgent part sur le sujet media-nuit,
 # repris par le bilan du matin (07:30). Urgent (toujours poussé sur le téléphone) : la pile, la recréation des conteneurs, le pare-feu

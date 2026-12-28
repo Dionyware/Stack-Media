@@ -4,7 +4,12 @@
    (feuille existante de design.js : étapes, explication, Relancer, Annuler), là où il existait déjà.
    Les données sont celles de /w/vue, déjà chargées par la page (VUE.demandes, filtrées par le serveur pour le profil Enfants) : aucune requête, aucune écriture ici.
    « partiel » (série incomplète mais regardable) est rangé avec les arrivés, jamais « en route ».
-   Chargé après navigation.js ; réutilise garder, urlOk, dur, VUE. */
+   Chargé après navigation.js ; réutilise garder, urlOk, dur, VUE.
+   26/12 (demande jmorin, suite de la progression) : arrivée EN DIRECT des titres en route : barre laiton, pourcentage et temps restant par titre,
+   détail par saison repliable pour une série ; même barre compacte dans le rappel de l'accueil. Les chiffres viennent d'UN appel groupé fait par
+   progression.js (window.progressionTitres), tant que la vue ou le rappel est affiché et qu'au moins un titre est en route ; ce fichier ne fait
+   toujours aucune requête. Écriture seulement de ce qui change : les zones vivantes (data-v) sont comparées une à une ; la liste n'est
+   réécrite en entier que si sa structure change (titre en plus ou en moins, saisons qui apparaissent). */
 (()=>{
 "use strict";
 const $=s=>document.querySelector(s);
@@ -15,6 +20,14 @@ const N=x=>{const n=typeof x==="number"||typeof x==="string"&&x.trim()?+x:NaN;re
 const pct=d=>Math.max(0,Math.min(100,Math.round(N(d.progres))));
 const s_=n=>n>1?"s":"";
 const PREMIERS=()=>innerWidth>=900?8:6;   // arrivés montrés avant « Afficher les autres »
+/* ---------- arrivée en direct : données de l'appel groupé (progression.js) ---------- */
+const cleT=d=>d&&(d.type==="movie"||d.type==="tv")&&Number.isInteger(+d.tmdb)&&+d.tmdb>0?d.type+":"+(+d.tmdb):"";
+const SUIVRE=["telechargement","import","attente"];      // codes de /w/vue pour lesquels la file a quelque chose à dire
+let VIF={};
+const vifDe=(d,g)=>{if(g!=="route")return null;const v=VIF[cleT(d)];return v&&typeof v==="object"&&["route","import","attente","bloque"].includes(v.etape)?v:null};
+const pctV=v=>Math.max(0,Math.min(100,Math.round(N(v.pct))));
+let VV=null;   // zones vivantes du rendu en cours : id -> contenu
+const zone=(id,c,tag,cls,attr)=>{if(VV){VV.set(id,c);return `<${tag} class="${cls}" data-v="${E(id)}"${attr||""}>\u0001${id}\u0002</${tag}>`}return `<${tag} class="${cls}" data-v="${E(id)}"${attr||""}>${c}</${tag}>`};
 
 /* ---------- dates : jour local, en français ---------- */
 const MOIS=["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"];
@@ -71,7 +84,13 @@ function ranger(L){
 
 /* ---------- une carte ---------- */
 function phrase(d,g){
-  const c=T(d.code),mieux=d.amelioration===true;
+  const c=T(d.code),mieux=d.amelioration===true,v=vifDe(d,g);
+  if(v){
+    if(v.etape==="route")return {t:`En route vers chez toi · ${pctV(v)} %`,s:[T(v.reste),mieux?"meilleure version, déjà regardable":""].filter(Boolean).join(" · ")};
+    if(v.etape==="import")return {t:"Rangement chez toi · 100 %",s:"plus que quelques minutes"};
+    if(v.etape==="attente")return mieux?{t:"Meilleure version demandée",s:"déjà regardable en attendant"}:{t:"Version trouvée",s:"30 min d'attente au plus, au cas où une meilleure arrive"};
+    return {t:"Arrêté pendant le rangement",s:"la station a besoin d'un coup de main"};
+  }
   if(g==="avenir"){const x=sortie(d),q=x&&(x.sur||x.d<minuit())?dans(x.d):"";return {t:phraseSortie(d),s:q}}
   if(c==="telechargement"){const r=N(d.reste_s);return {t:`${pct(d)} % récupéré`,s:[d.reste_s!=null&&r>0?"encore "+dur(r):"",mieux?"meilleure version, déjà regardable":""].filter(Boolean).join(" · ")}}
   if(c==="import")return {t:"Rangement chez toi",s:"plus que quelques minutes"};
@@ -91,10 +110,21 @@ function phrase(d,g){
 function frise(d,g){
   const noms=["Demandé",g==="avenir"?"Sortie":"Recherche","En route","Chez toi"],c=T(d.code);
   if(g==="arrives")return noms.map((n,i)=>i===3&&c==="partiel"?{n,e:"part",p:pct(d)}:{n,e:"fait"});
+  const v=vifDe(d,g);
+  if(v&&(v.etape==="route"||v.etape==="import"))return noms.map((n,i)=>i<2?{n,e:"fait"}:i>2?{n,e:""}:{n,e:"ici",p:v.etape==="import"?100:pctV(v)});
   const ici=g==="avenir"||g==="cherche"?1:g==="souci"?2:["telechargement","import"].includes(c)||N(d.etape)>=2?2:1;
   return noms.map((n,i)=>i<ici?{n,e:"fait"}:i>ici?{n,e:""}:{n,e:g==="souci"?"souci":"ici",p:c==="telechargement"?pct(d):c==="import"?100:null});
 }
 const htmlFrise=(F,noms)=>`<span class="dm-fr${noms?"":" nue"}" aria-hidden="true">${F.map(x=>`<span class="${x.e}"><i>${x.p!=null?`<b style="width:${x.p}%"></b>`:""}</i>${noms?E(x.n):""}</span>`).join("")}</span>`;
+/* barre laiton du titre en route et détail par saison (série) */
+const barreV=v=>v&&(v.etape==="route"||v.etape==="import")?`<i style="width:${v.etape==="import"?100:pctV(v)}%"></i>`:"";
+function saisonsV(v){
+  const L=v&&Array.isArray(v.saisons)?v.saisons.filter(x=>x&&typeof x==="object"&&Number.isInteger(+x.n)):[];
+  return L.map(x=>{const b=x.etape==="route"||x.etape==="import",p=x.etape==="import"?100:pctV(x);
+    return `<li><span class="dm-sl">${E(T(x.texte)||"Saison "+(+x.n))}${b?` · ${p} %`:""}</span>${b?`<span class="dm-sb" aria-hidden="true"><i style="width:${p}%"></i></span>`:""}${T(x.reste)?`<span class="dm-sr">${E(T(x.reste))}</span>`:""}</li>`}).join("");
+}
+const nbSaisons=v=>v&&Array.isArray(v.saisons)?v.saisons.length:0;
+const OUVERTS=new Set();   // détails par saison ouverts (gardés si la liste est réécrite)
 const teinte=t=>{let h=0;for(const c of t)h=(h*31+c.codePointAt(0))%360;return h};
 function carte(d,g){
   const k=E(garder(d)),t=T(d.titre)||"Titre inconnu",P=phrase(d,g),F=frise(d,g),src=urlOk(d.poster);
@@ -102,16 +132,24 @@ function carte(d,g){
   const meta=[d.type==="movie"?"Film":"Série",N(d.annee)||"",g==="avenir"&&T(d.statut)==="cinema"?"au cinéma":""].filter(Boolean).join(" · ");
   const qui=T(d.demande_le)?`Demandé le ${T(d.demande_le)}${T(d.par)?" par "+T(d.par):""}`:"";
   const etape=F.find(x=>x.e==="ici"||x.e==="souci"),suivi=["souci","route","cherche"].includes(g);
-  const lu=[t,meta,P.t,P.s,etape?"étape : "+etape.n:"",qui].filter(Boolean).join(", ");
-  return `<li class="dm-c g-${g}${suivi?" suivi":""}"><button type="button" class="dm-f" data-a="fiche" data-k="${k}" aria-label="${E(lu)}. Ouvrir la fiche">
+  /* en route : le nom accessible ne porte pas les chiffres (qui bougent) ; ils sont lus dans la description (zone vivante) */
+  const K=g==="route"?cleT(d)||"x"+N(d.id):"",v=vifDe(d,g);
+  const lu=[t,meta,K?"":P.t,K?"":P.s,etape?"étape : "+etape.n:"",qui].filter(Boolean).join(", ");
+  const etat=`<span class="dm-e">${E(P.t)}</span>${P.s?`<span class="dm-s">${E(P.s)}</span>`:""}`;
+  const sa=d.type==="tv"&&nbSaisons(v)?`<details class="dm-sa" data-dk="${E(K)}"><summary>${zone(K+":ss",nbSaisons(v)>1?`Détail des ${nbSaisons(v)} saisons`:"Détail de la saison","span","dm-ss")}${I("chevron-down")}</summary>${zone(K+":su",saisonsV(v),"ul","dm-su")}</details>`:"";
+  return `<li class="dm-c g-${g}${suivi?" suivi":""}"><button type="button" class="dm-f" data-a="fiche" data-k="${k}" aria-label="${E(lu)}. Ouvrir la fiche"${K?` aria-describedby="dmv-${E(K.replace(":","-"))}"`:""}>
 <span class="dm-aff"><span class="dm-mono" style="--h:${teinte(t)}">${E(t.slice(0,1).toUpperCase())}</span>${img}</span>
-<span class="dm-tx"><b class="dm-t">${E(t)}</b><span class="dm-m">${E(meta)}</span><span class="dm-e">${E(P.t)}</span>${P.s?`<span class="dm-s">${E(P.s)}</span>`:""}${g==="cherche"&&qui?`<span class="dm-s">${E(qui)}</span>`:""}</span>
-${htmlFrise(F,g!=="arrives"||T(d.code)==="partiel")}</button>${suivi?`<button type="button" class="d-ouvrir" data-dem-ouvrir="${k}" aria-label="Suivi de la demande ${E(t)}">${I("ellipsis")}</button>`:""}</li>`;
+<span class="dm-tx"><b class="dm-t">${E(t)}</b><span class="dm-m">${E(meta)}</span>${K?zone(K+":e",etat,"span","dm-v",` id="dmv-${E(K.replace(":","-"))}"`):etat}${g==="cherche"&&qui?`<span class="dm-s">${E(qui)}</span>`:""}</span>
+${K?zone(K+":b",barreV(v),"span","dm-pg",' aria-hidden="true"')+zone(K+":f",htmlFrise(F,true),"span","dm-fz"):htmlFrise(F,g!=="arrives"||T(d.code)==="partiel")}</button>${suivi?`<button type="button" class="d-ouvrir" data-dem-ouvrir="${k}" aria-label="Suivi de la demande ${E(t)}">${I("ellipsis")}</button>`:""}${sa}</li>`;
 }
 
 /* ---------- la vue ---------- */
-let TOUT=false,DERNIER="";
-function html(L){
+let TOUT=false,DERNIER="",DSQ="",DV=new Map();
+const remplirZones=(sq,V)=>sq.replace(/\u0001([^\u0002]*)\u0002/g,(m,id)=>V.has(id)?V.get(id):"");
+/* -> {sq: structure avec des repères à la place des zones vivantes, V: contenus} */
+function construire(L){VV=new Map();try{const sq=squelette(L);return {sq,V:VV}}finally{VV=null}}
+function html(L){const x=construire(L);return remplirZones(x.sq,x.V)}
+function squelette(L){
   const G=ranger(L),n=x=>G[x].length,total=GROUPES.reduce((a,g)=>a+n(g.id),0);
   if(!total)return `<div class="dm-rien">${I("inbox")}<h3>Aucune demande pour l'instant</h3><p>Envie d'un film ou d'une série ? Touche la loupe en haut, choisis un titre, puis « Demander ». Tu suivras son arrivée ici.</p></div>`;
   const vus=GROUPES.filter(g=>n(g.id)||g.id==="route");
@@ -125,26 +163,65 @@ function html(L){
 }
 function rendre(L){
   const el=$("#l-encours");if(!el)return;
-  const h=html(L);                    // garder() rafraîchit aussi les données des cartes, même si l'affichage ne change pas
-  if(h===DERNIER&&el.querySelector(".dm-g,.dm-rien"))return;
+  const x=construire(L);              // garder() rafraîchit aussi les données des cartes, même si l'affichage ne change pas
+  const pret=el.querySelector(".dm-g,.dm-rien");
+  if(x.sq===DSQ&&pret){
+    /* même structure : seules les zones vivantes qui ont changé sont réécrites (pourcentage, temps restant, barre, saisons) */
+    for(const [id,c] of x.V){if(DV.get(id)===c)continue;const z=el.querySelector(`[data-v="${CSS.escape(id)}"]`);if(z&&z.innerHTML!==c)z.innerHTML=c}
+    DV=x.V;DERNIER=remplirZones(x.sq,x.V);return;
+  }
+  const h=remplirZones(x.sq,x.V);
   const a=document.activeElement,ka=a&&el.contains(a)&&a.dataset.k?`.dm-f[data-k="${CSS.escape(a.dataset.k)}"]`:"";
-  DERNIER=h;el.innerHTML=h;
+  DERNIER=h;DSQ=x.sq;DV=x.V;el.innerHTML=h;
+  OUVERTS.forEach(k=>{const dt=el.querySelector(`details.dm-sa[data-dk="${CSS.escape(k)}"]`);if(dt)dt.open=true});
   if(ka){const b=el.querySelector(ka);if(b)b.focus({preventScroll:true})}
 }
+/* ---------- rappel de l'accueil : la même barre, compacte (deux titres au plus) ---------- */
+function htmlRappel(){
+  let L=[];try{L=VUE&&VUE.demandes}catch(e){}
+  const R=ranger(L).route.map(d=>({d,v:vifDe(d,"route")})).filter(x=>x.v&&(x.v.etape==="route"||x.v.etape==="import")).slice(0,2);
+  return R.map(({d,v})=>{const p=v.etape==="import"?100:pctV(v),q=v.etape==="import"?"rangement":T(v.reste);
+    return `<span class="dm-rl"><span class="dm-rt">${E(T(d.titre)||"Titre inconnu")}</span><b>${p} %</b></span><span class="dm-rb" aria-hidden="true"><i style="width:${p}%"></i></span>${q?`<span class="dm-rq">${E(q)}</span>`:""}`}).join("");
+}
+function peindreRappel(){
+  const b=$("#dm-rappel"),s=$("#dm-rappel-s");if(!b||!s)return;
+  const h=htmlRappel();let z=$("#dm-rappel-pg");
+  if(!h){if(z&&z.dataset.h){z.dataset.h="";z.innerHTML=""}return}
+  if(!z){z=document.createElement("span");z.id="dm-rappel-pg";s.after(z)}
+  if(z.dataset.h!==h){z.dataset.h=h;z.innerHTML=h}
+}
+/* progression.js : titres à suivre (vue Demandes ou rappel affichés, profil courant) ; puis nouvelles données à peindre */
+const affiche_=el=>!!el&&!el.closest("[hidden]")&&el.getClientRects().length>0;
+window.dmASuivre=()=>{
+  if(!affiche_($("#vue-demandes"))&&!affiche_($("#s-dm-rappel")))return [];
+  let L=[];try{L=VUE&&VUE.demandes}catch(e){}
+  return [...new Set(ranger(L).route.filter(d=>SUIVRE.includes(T(d.code))).map(cleT).filter(Boolean))].slice(0,30);
+};
+window.dmVif=()=>{
+  let x={};try{x=window.progressionTitres&&window.progressionTitres()||{}}catch(e){}
+  VIF=x&&typeof x==="object"&&!Array.isArray(x)?x:{};
+  try{rendre(VUE.demandes)}catch(e){}
+  peindreRappel();
+};
+const suivre=()=>{if(typeof window.progressionSuivre==="function")try{window.progressionSuivre()}catch(e){}};
 /* rappel en bas de l'accueil (navigation.js) : « en route » ne compte que ce qui l'est */
 window.dmResume=()=>{
   let L=[];try{L=VUE&&VUE.demandes}catch(e){}
   const G=ranger(L),r=G.route.length,c=G.cherche.length,q=G.souci.length,v=G.avenir.length;
   const s=[q?`${q} à vérifier`:"",r&&c?`${c} pas encore trouvé${s_(c)}`:"",v?`${v} à venir`:""].filter(Boolean).join(" · ");
-  return {t:r?(r===1?"1 demande en route":r+" demandes en route"):c?`${c} demande${s_(c)} pas encore trouvée${s_(c)}`:"Tes demandes",s:s||(r||c?"Touche pour voir le détail":"Rien en route pour l'instant")};
+  return {t:r?(r===1?"1 demande en route":r+" demandes en route"):c?`${c} demande${s_(c)} pas encore trouvée${s_(c)}`:"Tes demandes",s:s||(r||c?"Touche pour voir le détail":"Rien en route pour l'instant"),
+    haut:r+c+q>0};   /* idees-20261226 : quelque chose à suivre -> le rappel monte sous « Reprendre » (navigation.js, vitrine.js) */
 };
 /* la page remplit « En cours » par remplir("encours", …) à chaque rafraîchissement : ce rayon est désormais dessiné ici */
-{const prev=window.remplir;if(typeof prev==="function")window.remplir=function(id){if(id!=="encours")return prev.apply(this,arguments);try{rendre(VUE.demandes)}catch(e){prev.apply(this,arguments)}}}
+{const prev=window.remplir;if(typeof prev==="function")window.remplir=function(id){if(id!=="encours")return prev.apply(this,arguments);try{rendre(VUE.demandes);peindreRappel()}catch(e){prev.apply(this,arguments)}suivre()}}
 document.addEventListener("click",e=>{
   const v=e.target.closest("[data-dm-vers]");
   if(v){const h=$("#dm-h-"+v.dataset.dmVers);if(h){h.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth",block:"start"});h.focus({preventScroll:true})}return}
   if(e.target.closest("[data-dm-tout]")){TOUT=true;rendre(VUE.demandes);const s=document.querySelectorAll("#dm-arrives .dm-f")[PREMIERS()];if(s)s.focus({preventScroll:true})}
 });
+document.addEventListener("toggle",e=>{const d=e.target;if(d&&d.classList&&d.classList.contains("dm-sa")){if(d.open)OUVERTS.add(d.dataset.dk);else OUVERTS.delete(d.dataset.dk)}},true);
+/* vue affichée ou quittée : le suivi groupé démarre ou s'arrête de lui-même (progression.js relit dmASuivre) ; simple observation, aucune écriture */
+if(typeof MutationObserver==="function"&&document.body)new MutationObserver(suivre).observe(document.body,{attributes:true,attributeFilter:["data-vue"]});
 document.addEventListener("error",e=>{const i=e.target;if(i&&i.tagName==="IMG"&&i.closest(".dm-aff"))i.remove()},true);   // affiche illisible : le monogramme reste
 
 const st=document.createElement("style");st.id="dm-style";st.textContent=`
@@ -191,11 +268,32 @@ html body #vue-demandes .dm-plus{display:flex;align-items:center;justify-content
 #vue-demandes .dm-rien{max-width:36ch;margin:0 auto;padding:56px 0;text-align:center}
 #vue-demandes .dm-rien .ic{width:40px;height:40px;color:var(--t3)}
 #vue-demandes .dm-rien h3{margin:16px 0 0;font-size:20px;font-weight:600;color:var(--t1)}#vue-demandes .dm-rien p{margin:8px 0 0;font-size:14px;line-height:1.55;color:var(--t2)}
+#vue-demandes .dm-v{display:block}#vue-demandes .dm-v>*{display:block}
+#vue-demandes .dm-pg{grid-column:1/-1;display:block;height:6px;border-radius:3px;background:var(--s3);overflow:hidden}
+#vue-demandes .dm-pg:empty{display:none}
+#vue-demandes .dm-pg>i,#vue-demandes .dm-sb>i,#s-dm-rappel .dm-rb>i{display:block;height:100%;border-radius:inherit;background:var(--laiton)}
+#vue-demandes .dm-fz{grid-column:1/-1;display:block}
+#vue-demandes .dm-c{display:flex;flex-direction:column}html body #vue-demandes .dm-c>.dm-f{flex:1 1 auto;height:auto}   /* le détail par saison sous la carte, dans sa hauteur */
+#vue-demandes .dm-sa{margin:0 12px 8px;border-top:1px solid var(--s3)}
+#vue-demandes .dm-sa>summary{display:flex;align-items:center;gap:6px;min-height:44px;font-size:14px;font-weight:600;color:var(--t1);cursor:pointer;list-style:none}
+#vue-demandes .dm-sa>summary::-webkit-details-marker{display:none}
+#vue-demandes .dm-sa>summary .ic{width:18px;height:18px;color:var(--t2);transition:transform .2s cubic-bezier(.4,0,.2,1)}#vue-demandes .dm-sa[open]>summary .ic{transform:rotate(180deg)}
+#vue-demandes .dm-sa>summary:focus-visible{outline:2px solid var(--laiton);outline-offset:2px}
+#vue-demandes .dm-sa ul.dm-su{display:grid;gap:10px;margin:0 0 4px;padding:0;grid-template-columns:1fr}
+#vue-demandes .dm-su li{display:grid;gap:4px;font-size:14px;line-height:1.4;color:var(--t1);font-variant-numeric:tabular-nums}
+#vue-demandes .dm-sb{display:block;height:4px;border-radius:2px;background:var(--s3);overflow:hidden}
+#vue-demandes .dm-sr{font-size:12px;color:var(--t2)}
+#s-dm-rappel #dm-rappel-pg{display:grid;gap:4px;margin-top:8px}#s-dm-rappel #dm-rappel-pg:empty{display:none}
+#s-dm-rappel #dm-rappel-pg .dm-rl{display:flex;gap:8px;align-items:baseline;font-size:14px;color:var(--t1);font-variant-numeric:tabular-nums}
+#s-dm-rappel #dm-rappel-pg .dm-rt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#s-dm-rappel #dm-rappel-pg .dm-rl>b{flex:none;font-weight:600}
+#s-dm-rappel #dm-rappel-pg .dm-rb{display:block;flex:none;height:4px;border-radius:2px;background:var(--s3);overflow:hidden}
+#s-dm-rappel #dm-rappel-pg .dm-rq{display:block;font-size:12px;color:var(--t2)}
+@media(prefers-reduced-motion:reduce){#vue-demandes .dm-sa>summary .ic{transition:none}}
 @media(min-width:700px){#vue-demandes .dm-g ul{grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}html body #vue-demandes .dm-plus{width:auto}}
 @media(min-width:900px){#vue-demandes .dm-som{margin:0;padding:4px 0}#vue-demandes .dm-g{margin-top:36px}}
 `;document.head.appendChild(st);
 {const x=$("header"),mes=()=>{if(x&&getComputedStyle(x).position!=="static")document.documentElement.style.setProperty("--dm-haut",Math.min(x.offsetHeight,140)+"px")};mes();addEventListener("resize",mes,{passive:true})}
 try{if(VUE&&Array.isArray(VUE.demandes)&&VUE.demandes.length)rendre(VUE.demandes)}catch(e){}
 if(typeof window.dmRappel==="function")window.dmRappel();
-window.dmEssai={ranger,groupe,phrase,frise,sortie,phraseSortie,html};   // essais hors ligne
+window.dmEssai={ranger,groupe,phrase,frise,sortie,phraseSortie,html,construire,htmlRappel,vif:x=>{VIF=x||{}}};   // essais hors ligne
 })();

@@ -9,10 +9,18 @@ Routes :
   GET /w/collections?profil=                      (identifiants web) toutes les collections, 12 affiches par collection
   GET /w/collection?id=&profil=                   (identifiants web) une collection complète (60 titres au plus)
   GET /api/collections?profil=&groupe=&id=&ordre=&limite=   (jeton DEMANDES_API_TOKEN, comme /api/demandes) pour les rangées et le hub Kodi
+Saga complète (26/12/2026, demande de jmorin) : dans /w/collections, le sous-titre d'une saga devient « 3 sur 7 chez toi · 2 vus » ; dans
+/w/collection d'une saga, le champ « saga » donne TOUS ses titres dans l'ordre, chez toi ou non, avec leur état en mots (saga_etat.py, lecture
+des fichiers de la station et des listes déjà gardées par la page ; aucune requête de plus vers l'extérieur). Affichage seulement.
 Profil Enfants : filtrage CÔTÉ SERVEUR (profil imposé par le cookie signé ou l'identifiant enfants, cf. REVUE-CODE I-2) : seuls les films
 familiaux passent (portail.pour_enfants : genres, classification, langue ; liste d'exclusion ; mots-clés adultes ; contrôle TMDb en cache).
 """
 import json, os, re, sys, threading, time, urllib.parse
+
+try:
+    import saga_etat
+except Exception:                                    # module absent : Collections reste comme avant
+    saga_etat = None
 
 E = os.environ
 CTX = {}
@@ -94,7 +102,7 @@ def badges(q):
         b.append("4K")
     dv = q.get("dv")
     if dv:
-        b.append("DV FEL" if dv == "7-FEL" else "DV MEL" if dv == "7-MEL" else "Dolby Vision")
+        b.append("Dolby Vision FEL" if dv == "7-FEL" else "Dolby Vision")   # lot A 26/12 (constat 17) : pas de sigle ; FEL gardé (jmorin), MEL -> « Dolby Vision », détail dans la fiche
     elif "HDR10" in (q.get("hdr") or ""):
         b.append("HDR10+" if "Plus" in q["hdr"] else "HDR10")
     if q.get("thd_atmos") or q.get("atmos"):
@@ -165,6 +173,37 @@ def _une(c, F, enf, ident, limite, ordre, groupe, court, depuis=0, profil="paren
         return x
 
 
+def _qui(profil):
+    f = sys.modules.get("foyer")
+    try:
+        p = f.qui() if f else None
+    except Exception:
+        p = None
+    return "enfants" if profil == "enfants" else (p if isinstance(p, str) and p else "parent")
+
+
+def sagas_completes(r, profil, detail=False):
+    """Sagas : résumé « 3 sur 7 chez toi · 2 vus » (vue d'ensemble) ; saga complète dans l'ordre (détail). Sans donnée de la station : rien ne change."""
+    if not saga_etat or not isinstance(r, dict):
+        return r
+    cs = [c for c in r.get("collections") or [] if isinstance(c, dict) and c.get("groupe") == "sagas"]
+    if not cs:
+        return r
+    enf, pid = profil == "enfants", _qui(profil)
+    if detail:
+        s = saga_etat.vue(cs[0]["id"], pid, enf)
+        if s:
+            cs[0]["saga"] = s
+            cs[0]["a_ordre_histoire"] = s["a_histoire"]
+        return r
+    res = saga_etat.resumes([c["id"] for c in cs], pid, enf)
+    for c in cs:
+        if c["id"] in res:
+            c["sous"] = res[c["id"]]
+            c["saga_complete"] = True
+    return r
+
+
 def route(h, methode, chemin):
     if methode != "GET":
         return False
@@ -193,12 +232,15 @@ def route(h, methode, chemin):
         return True
     profil = "enfants" if q.get("profil") == "enfants" else "parent"      # serveur.imposer_get a déjà forcé « enfants » si le navigateur est verrouillé
     if chemin == "/w/collections":
-        h.envoyer(200, liste(profil, None, 10, court=True))
+        r = liste(profil, None, 10, court=True)
+        sagas_completes(r, profil)
+        h.envoyer(200, r)
     else:
         if not q.get("id"):
             h.envoyer(400, {"erreur": "paramètre id manquant"})
             return True
         dep = int(q["depuis"]) if re.fullmatch(r"\d{1,5}", q.get("depuis", "")) else 0
         r = liste(profil, q["id"], 60, q.get("ordre"), depuis=dep)      # lot Cohérence (2.3) : 60 titres à la fois, « Suite » pour les suivants
+        sagas_completes(r, profil, detail=True)
         h.envoyer(200 if r.get("collections") or not r.get("pret") else 404, r if r.get("collections") or not r.get("pret") else {"erreur": "collection inconnue"})
     return True

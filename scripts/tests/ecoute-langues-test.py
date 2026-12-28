@@ -8,10 +8,11 @@ et la table de scripts/pistes-audio.py (faux Radarr / Sonarr). Rien n'est lu ni 
 aucun service vocal (fausses fonctions), fichiers dans un dossier temporaire.
 Section 5 bis (chantier bazarr-force-series-20261223) : séries en VF (seule ou + VO) sans « FR forcé » (profils 6 / 7), films inchangés.
 Lancement : python3 -I ecoute-langues-test.py (code 0 = tout vert)."""
-import importlib.util, json, os, shutil, sys, tempfile
+import importlib.util, json, os, shutil, sys, tempfile, time
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 
 sys.dont_write_bytecode = True
-S = '/srv/media-stack/scripts'
+S = PILE + '/scripts'
 sys.path.insert(0, S)
 TMP = tempfile.mkdtemp(prefix='ecoute-langues-test-')
 
@@ -143,7 +144,35 @@ verif('.srt décalé (8 extraits muets) : repli sur les positions réparties', l
 deja3 = {'/data/trident/films/G/g.avi': {'taille': 1, 'source': 'ecoute-auto', 'pistes': [piste(0, 'fre', 'basse')]}}
 verif('écoute peu sûre d\'une méthode plus ancienne : réécoutée', 'G' in [x['titre'] for x in EC.candidats(fich, deja3, reel=lambda p: True, maintenant='2026-12-23T09:00:00')])
 deja3['/data/trident/films/G/g.avi']['methode'] = EC.METHODE
-verif('écoute peu sûre de la méthode actuelle : pas réécoutée', 'G' not in [x['titre'] for x in EC.candidats(fich, deja3, reel=lambda p: True, maintenant='2026-12-23T09:00:00')])
+# audits-20261227 (I5.6) : une piste restée en confiance basse est réécoutée, au plus REECOUTES_MAX fois, juste après les récents
+c3 = EC.candidats(fich, deja3, reel=lambda p: True, maintenant='2026-12-23T09:00:00')
+g3 = next((x for x in c3 if x['titre'] == 'G'), None)
+verif('piste basse de la méthode actuelle : réécoutée (1re réécoute)', g3 is not None and g3['reecoute'] == 1, g3)
+deja4 = {'/data/trident/films/G/g.avi': dict(deja3['/data/trident/films/G/g.avi'], reecoutes=1),
+         '/data/trident/films/C/c.avi': {'taille': 1, 'source': 'ecoute-auto', 'methode': EC.METHODE, 'pistes': [piste(0, 'eng', 'basse')]}}
+fich4 = [dict(x, ajout='2026-11-01T00:00:00Z') if x['titre'] == 'G' else x for x in fich]
+o4 = [x['titre'] for x in EC.candidats(fich4, deja4, prio_films={3, 1}, reel=lambda p: '/library/' not in p, maintenant='2026-12-23T09:00:00')]
+verif('ordre : récents, puis réécoutes, puis faux manquants Bazarr, puis les autres', o4 == ['B', 'H', 'C', 'G', 'A', 'D'], o4)
+verif('2e réécoute numérotée', next(x for x in EC.candidats(fich4, deja4, reel=lambda p: True, maintenant='2026-12-23T09:00:00') if x['titre'] == 'G')['reecoute'] == 2)
+deja4['/data/trident/films/G/g.avi']['reecoutes'] = EC.REECOUTES_MAX
+verif('réécoutes épuisées : plus réécoutée', 'G' not in [x['titre'] for x in EC.candidats(fich4, deja4, reel=lambda p: True, maintenant='2026-12-23T09:00:00')])
+# ecoute-moyenne-20261228 : « 2/3 » (moyenne) est réécoutée aussi ; « haute » ne l'est jamais
+def titres_g(conf, n=0):
+    e = {'/data/trident/films/G/g.avi': {'taille': 1, 'source': 'ecoute-auto', 'methode': EC.METHODE, 'reecoutes': n, 'pistes': [piste(0, 'fre', conf)]}}
+    return 'G' in [x['titre'] for x in EC.candidats(fich4, e, reel=lambda p: True, maintenant='2026-12-23T09:00:00')]
+
+
+verif('confiance moyenne : réécoutée', titres_g('moyenne'))
+verif('confiance moyenne, réécoutes épuisées : laissée', not titres_g('moyenne', EC.REECOUTES_MAX))
+verif('confiance haute : jamais réécoutée', not titres_g('haute'))
+deja5 = {'/data/trident/films/G/g.avi': {'taille': 1, 'source': 'ecoute-auto', 'methode': EC.METHODE,
+                                         'pistes': [piste(0, 'fre'), {'n': 1, 'ignoree': 'commentaire', 'langue': None, 'confiance': 'basse'}]}}
+verif('piste basse ignorée (commentaire) : pas de réécoute', 'G' not in [x['titre'] for x in EC.candidats(fich, deja5, reel=lambda p: True, maintenant='2026-12-23T09:00:00')])
+ancien = {'quand': '2026-12-20 03:00:00', 'pistes': [piste(0, 'fre', 'haute'), piste(1, 'eng', 'basse', accord='2/4')]}
+nouveau = {'quand': '2026-12-27 03:00:00', 'reecoutes': 1, 'pistes': [piste(0, 'fre', 'basse', accord='2/4'), piste(1, 'eng', 'haute')]}
+m = EC.garder_meilleur(ancien, nouveau)
+verif('réécoute : chaque piste garde l\'écoute la plus sûre', m['pistes'][0]['confiance'] == 'haute' and m['pistes'][0]['garde_de'] == '2026-12-20 03:00:00'
+      and m['pistes'][1]['confiance'] == 'haute' and m['reecoutes'] == 1, m)
 info = {'format': {'duration': '2700'}, 'streams': [{'codec_type': 'video'}, {'codec_type': 'audio', 'codec_name': 'ac3', 'tags': {'language': 'eng'}},
                                                     {'codec_type': 'audio', 'codec_name': 'ac3', 'tags': {'title': 'Commentary'}}]}
 appels.clear()
@@ -151,6 +180,35 @@ r = EC.traiter({'chemin': '/data/x.mkv', 'taille': 5, 'type': 'film', 'id_arr': 
 verif('fichier : piste 0 écoutée (fre, étiquette eng gardée pour le constat), commentaire ignoré',
       r['pistes'][0]['langue'] == 'fre' and r['pistes'][0]['etiquette'] == 'eng' and r['pistes'][1].get('ignoree') and r['source'] == 'ecoute-auto', r)
 verif('constat : étiquette fausse', LE.etiquette_fausse(r['pistes'][0]) == 'fausse')
+appels.clear()
+r = EC.traiter({'chemin': '/data/x.mkv', 'taille': 5, 'type': 'film', 'id_arr': 1, 'titre': 'X', 'reecoute': 2}, faux(['fre'] * 8), lambda c: info, lambda c: [])
+verif('réécoute sans .srt : positions réparties décalées (2 x %d s), nombre noté dans l\'état' % EC.DECALAGE_REECOUTE,
+      r['reecoutes'] == 2 and appels[:4] == [p + 2 * EC.DECALAGE_REECOUTE for p in EC.fenetres([], 2700)[0][:4]], (appels, r.get('reecoutes')))
+# reprise après contre-vérification (27/12) : sur les dialogues .srt, la réécoute prend d'AUTRES répliques (pas un décalage aveugle)
+zones = [240 + i * 630 for i in range(4)]
+inst2 = sorted([z + 50 + j for z in zones for j in range(20)] + [z + 300 + j * 2 for z in zones for j in range(10)])
+p0, o0 = EC.fenetres(inst2, 3000)
+p1, o1 = EC.fenetres(inst2, 3000, tour=1)
+dans = lambda q: sum(1 for t in inst2 if q <= t < q + EC.FENETRE)
+verif('réécoute sur .srt : 1er tour inchangé (tour=0)', p0 == EC.fenetres(inst2, 3000, tour=0)[0] and o0 == 'dialogues', p0)
+verif('réécoute sur .srt : autres passages, toujours sur des répliques, sans chevaucher le tour précédent',
+      o1 == 'dialogues' and all(abs(x - y) >= EC.FENETRE for x, y in zip(p0, p1)) and all(dans(q) >= 5 for q in p1), (p0, p1, [dans(q) for q in p1]))
+info3 = dict(info, format={'duration': '3000'})
+appels.clear()
+r = EC.traiter({'chemin': '/data/x.mkv', 'taille': 5, 'type': 'film', 'id_arr': 1, 'titre': 'X', 'reecoute': 1}, faux(['fre'] * 8), lambda c: info3, lambda c: inst2)
+verif('réécoute sur .srt : traiter écoute les répliques du tour 1 (pas de décalage de %d s)' % EC.DECALAGE_REECOUTE,
+      r['positions'] == 'dialogues' and appels[:4] == p1 and r['reecoutes'] == 1, (appels[:4], p1))
+verif('écoute ordinaire : pas de compteur de réécoutes', 'reecoutes' not in EC.traiter({'chemin': '/data/x.mkv', 'taille': 5, 'type': 'film', 'id_arr': 1, 'titre': 'X'},
+                                                                                     faux(['fre'] * 8), lambda c: info, lambda c: []))
+
+# audits-20261227 (AUDIT-PERF §6) : conteneur jetable sans journal dockerd (faux subprocess : aucun conteneur lancé)
+_vrai_run, _cmds = EC.subprocess.run, []
+EC.subprocess.run = lambda cmd, **k: _cmds.append(cmd) or type('R', (), {'returncode': 0, 'stdout': '{}', 'stderr': ''})()
+try:
+    EC.docker('true', '')
+finally:
+    EC.subprocess.run = _vrai_run
+verif('docker run avec --log-driver none', _cmds and _cmds[0][:2] == ['docker', 'run'] and _cmds[0][_cmds[0].index('--log-driver') + 1] == 'none', _cmds)
 
 # ------------------------------------------------------------------ 4. reprise de l'audit, copie et retour
 print('4. ecoute-langues : reprise de l\'audit, retour')
@@ -282,6 +340,23 @@ verif('épisode sans étiquette : langue fre', ratz['langues'] == ['fre'] and ra
 t = PA.calculer({})
 verif('sans état : table d\'avant (eng, und ignoré)', t['smb://10.0.0.10/trident/films/Lucy/l.mkv']['pistes'][0][1] == 'eng'
       and t['smb://10.0.0.10/trident/series/Ratz/e1.mkv']['langues'] == [] and 'entendues' not in t['smb://10.0.0.10/trident/films/Lucy/l.mkv'])
+
+print('film en cours : écoute en pause (fiabilite-20261228)')
+EC.VISION = TMP + '/vision.json'
+def vision(**l):
+    json.dump({'lecture': l}, open(EC.VISION, 'w'))
+def pauses(fin=None):
+    n = []
+    def dormir(s):
+        n.append(s)
+        if len(n) == 3: vision(en_cours=False, maj=time.time())
+    return EC.attendre_fin_lecture(fin or time.time() + 3600, dormir), len(n)
+verif('aucun état de visionnage : pas d\'attente', pauses() == (True, 0))
+vision(en_cours=True, pause=False, maj=time.time()); verif('film en cours : attend sa fin, puis reprend', pauses() == (True, 3))
+vision(en_cours=True, pause=True, maj=time.time()); verif('film en pause : pas d\'attente', pauses() == (True, 0))
+vision(en_cours=True, pause=False, maj=time.time() - 4 * 3600); verif('état vieux de 4 h : ignoré', pauses() == (True, 0))
+vision(en_cours=True, pause=False, maj=time.time()); verif('heure de fin passée : le passage s\'arrête', pauses(time.time() - 1) == (False, 0))
+verif('la boucle du passage appelle cette attente avant chaque fichier', 'for f in liste:\n        if not attendre_fin_lecture(' in open(S + '/ecoute-langues.py', encoding='utf-8').read())
 
 shutil.rmtree(TMP, ignore_errors=True)
 print('\n%d vérifications, %d en échec' % (len(OK) + len(KO), len(KO)))

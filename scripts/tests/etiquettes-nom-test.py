@@ -3,7 +3,8 @@
 « French » / « Fr » du titre d'un film jamais pris pour une piste française, FRENCH.SUBS = sous-titres seulement, MUET sans langue exigée,
 départage des MULTi par le doublage (VF2 > VFF > VF > VFQ) seulement à qualité égale. Hors ligne, aucune requête."""
 import os, sys
-sys.path.insert(0, '/srv/media-stack/scripts/qualite')
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
+sys.path.insert(0, PILE + '/scripts/qualite')
 import qualite_lib as Q
 ok = ko = 0
 def v(n, c, info=''):

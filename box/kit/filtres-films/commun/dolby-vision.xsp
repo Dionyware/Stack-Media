@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<smartplaylist type="movies">
+    <name>Dolby Vision</name>
+    <match>all</match>
+    <rule field="hdrtype" operator="is"><value>dolbyvision</value></rule>
+    <group>none</group>
+    <order direction="descending">year</order>
+</smartplaylist>

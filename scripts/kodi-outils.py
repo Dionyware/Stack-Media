@@ -12,7 +12,7 @@ Sous-commandes (toutes sans effet hors des fichiers/ports indiqués) :
   gui-web ENTREE SORTIE                       -> repli : serveur web activé dans guisettings.xml (Kodi ARRÊTÉ)
   scrapers BASE REGL_FILMS REGL_SERIES (--simuler|--appliquer)
   kodi ACTION --http H:P [--tcp H:P] [--profil NOM] [--simuler]
-       ACTION = ping-http | ping-tcp | attendre | web | reglages | controle | scan
+       ACTION = ping-http | ping-tcp | attendre | web | reglages | controle | scan | lecture (reprise-20261227 : libre/lecture/inconnu/occupe)
   connexions (--simuler|--appliquer|--retour)  -> Radarr/Sonarr (connexion Kodi)
 """
 import copy, datetime, glob, json, os, re, socket, sqlite3, sys, time, base64
@@ -426,6 +426,33 @@ def cmd_kodi(action, http, tcp, profil, simuler):
         sys.exit(0 if ping("http") else 1)
     if action == "ping-tcp":
         sys.exit(0 if ping("tcp") else 1)
+    if action == "lecture":
+        # reprise-20261227 (lot kodi-verrous) : état avant un arrêt de Kodi par le kit. Imprime libre (code 0), lecture (3), inconnu (4) ou
+        # occupe (5 : télécommande touchée il y a moins de 2 min). HTTP authentifié d'abord, puis TCP 9090 (tunnel SSH : serveur web pas encore
+        # actif avant le kit). Une box qui ne répond par aucune voie n'est PAS libre : « inconnu ».
+        for via, adresse in (("http", http), ("tcp", tcp)):
+            if not adresse:
+                continue
+            try:
+                lecteurs = rpc.call("Player.GetActivePlayers", via=via, timeout=8)
+            except RpcErreur:
+                continue
+            if not isinstance(lecteurs, list):
+                continue
+            if lecteurs:
+                print("lecture")
+                sys.exit(3)
+            try:
+                repos = (rpc.call("XBMC.GetInfoBooleans", {"booleans": ["System.IdleTime(120)"]}, via=via, timeout=8) or {}).get("System.IdleTime(120)")
+            except (RpcErreur, AttributeError):
+                repos = None
+            if repos is True:
+                print("libre")
+                sys.exit(0)
+            print("occupe" if repos is False else "inconnu")
+            sys.exit(5 if repos is False else 4)
+        print("inconnu")
+        sys.exit(4)
     if action == "attendre":  # attend que Kodi réponde (HTTP authentifié ou TCP local)
         for _ in range(60):
             if (http and ping("http")) or (tcp and ping("tcp")):

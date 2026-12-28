@@ -239,6 +239,9 @@ def route(h, meth, chemin):
         if not h.exiger_web():
             return True
         f = index_ba().get(int(m.group(1)))
+        F = sys.modules.get("filtre_enfants")
+        if f and F and F.actif(h) and F.refuse("movie", int(m.group(1))):   # ba-grand 27/12 : même filtre que la fiche (numéro dans le chemin : garde() ne le voit pas)
+            f = None
         if not f:
             h.envoyer(404, {"erreur": "pas de bande-annonce locale"})
             return True

@@ -15,7 +15,7 @@ perdue ; film francais = VF ; dessin anime = MULTi ; anime = japonais) ET en cac
 <= 7 grabs/h/indexeur prives (C411, TorrentLeech) tous services confondus (limite 9, pilote inclus) ; 1 recherche toutes les 25 s ;
 packs multi-saisons refuses ; verrou fichier (un seul traitement a la fois).
 """
-import base64, collections, datetime, fcntl, glob, json, os, re, sys, time, urllib.parse, urllib.request
+import base64, collections, datetime, fcntl, glob, http.client, json, os, re, socket, sqlite3, sys, time, urllib.error, urllib.parse, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import qualite_lib as Q
 import image_origine as IO
@@ -29,6 +29,7 @@ except Exception:                                                # le journal ne
 TICKETS = Q.RACINE + '/config/demandes/data/ameliorations'
 JOURNAL = Q.DONNEES + '/ameliorer.log'
 VERROU = Q.DONNEES + '/ameliorer.lock'
+VERROU_ANIME = Q.DONNEES + '/ameliorer-anime.lock'   # vague1-20261226 : un seul passage --anime à la fois (le verrou commun est relâché pendant ses attentes)
 DERNIERE_RECHERCHE = Q.DONNEES + '/ameliorer.derniere-recherche'
 PAUSE_RECHERCHE = 25
 SAISON_ANIME_MAX = 26               # 18/12/2026 : au-dela, pas de /release Sonarr sur une serie anime (1 recherche par episode)
@@ -216,6 +217,7 @@ def traiter_film(radarr, sonarr, db, t, simuler):
     orig = Q.code_langue((film.get('originalLanguage') or {}).get('name'))
     sans_langue = Q.candidats(film, dict(etat, langues={orig}), rel)
     meilleur, essais, indet = None, 0, False
+    pas_prets, mesure_ratee = 0, ''          # vague1-20261226 : version meilleure vue mais pas en cache, ou mesure impossible : jamais « déjà la meilleure »
     for c in cands:
         if not Q.meilleur_que(c, etat): continue     # audit-expert-integration-20261224 : un « à choisir » (son perdu...) n'arrête plus l'examen
         h = c['rel']['infoHash']
@@ -223,16 +225,21 @@ def traiter_film(radarr, sonarr, db, t, simuler):
         essais += 1
         if essais > 6: break
         cache = Q.en_cache_alldebrid(h)
+        if cache and simuler:
+            meilleur = c; break                        # vague1-20261226 : --simuler n'écrit rien : ni mesure (journal, débrideur), ni tentative
         if cache:
             import mesure_avant_prise as MAP           # audit-expert-integration-20261224, lot 2 (c5_mesure_avant_prise) : mesurée avant la prise
             garder, c, motif = MAP.confirmer(film, c, etat)
             if not garder:
                 L(f"  {film['title']} : {c['rel']['title'][:80]} écartée après mesure ({motif})")
-                if not motif.startswith('mesure impossible'):     # indisponible ou illisible : retentée plus tard ; écartée sur mesure : notée
+                if motif.startswith('mesure impossible'):         # indisponible ou illisible : retentée plus tard ; écartée sur mesure : notée
+                    mesure_ratee = mesure_ratee or motif
+                else:
                     db.execute('INSERT OR IGNORE INTO tentatives VALUES (?,?,?,?)', (film['id'], h, Q.horodatage(), 'mesure : ' + motif[:60])); db.commit()
                 continue
             meilleur = c; break
         indet = indet or cache is None
+        pas_prets += cache is False
     if not meilleur:
         susp = indexeurs_indisponibles(radarr)
         if susp or indet:
@@ -241,21 +248,25 @@ def traiter_film(radarr, sonarr, db, t, simuler):
             c = sans_langue[0]; qq = c['rel']['quality']['quality']
             return 'aucune', f"Une version meilleure existe ({lib_q(qq['name'], qq.get('resolution'), c['dv'])}) mais elle n'a pas toutes les pistes de langue actuelles : fichier conservé."
         ach = [(c, v[1]) for c in cands for v in [Q.verdict_remplacement(c, etat)] if v[0] == 'a-choisir']   # audit-expert-integration-20261224
-        for c_, m_ in ach[:5]:
+        for c_, m_ in ([] if simuler else ach[:5]):                    # vague1-20261226 : rien de noté en simulation
             Q.noter_a_choisir(film, c_['rel'], m_)                     # proposée à jmorin dans la page (a-choisir.py), jamais prise ici
-        for x in list(Q.DERNIERS_A_CHOISIR)[:5]:
+        for x in ([] if simuler else list(Q.DERNIERS_A_CHOISIR)[:5]):
             Q.noter_a_choisir(film, x.get('rel'), x['motif'])
         if ach:
             c, motif = ach[0]; qq = c['rel']['quality']['quality']
             return 'aucune', f"Une version est à choisir ({lib_q(qq['name'], qq.get('resolution'), c['dv'])}) : {motif} ; rien n'est pris automatiquement."
         if etat.get('allegee'):            # erreurs-optimisation-20261225 (F2) : une allégée n'est jamais « la meilleure »
             return 'aucune', f"Ta version est un encodage allégé ({t['avant']}) : rien de complet prêt tout de suite, nouvel essai le {date_reessai()}."
+        if mesure_ratee or pas_prets:      # vague1-20261226 : même phrase datée que les séries (A8) ; relance_due la reprend au bout de 7 jours
+            raison = (f"{pas_prets} version(s) meilleure(s) vue(s), pas prête(s)" if pas_prets else '') + \
+                     (' ; ' if pas_prets and mesure_ratee else '') + (f"version meilleure non mesurée : {mesure_ratee[:90]}" if mesure_ratee else '')
+            return 'aucune', f"{RIEN_DE_PRET % date_reessai()} ({t['avant']} ; {raison})"
         return 'aucune', f"Déjà la meilleure version disponible ({t['avant']}) : rien ne change."
     c = meilleur; r = c['rel']; qq = r['quality']['quality']
     t['apres_attendu'] = lib_q(qq['name'], qq.get('resolution'), c['dv'])
     profil = Q.profil_cible(film, r)
     if simuler:
-        return 'simule', f"SIMULATION : {t['avant']} -> {t['apres_attendu']} ({r['indexer'].split(' ')[0]}) {r['title'][:80]} ; profil posé {profil} ; ancien fichier en {Q.corbeille_texte()}."
+        return 'simule', f"SIMULATION : {t['avant']} -> {t['apres_attendu']} ({r['indexer'].split(' ')[0]}) {r['title'][:80]} ; profil posé {profil} ; ancien fichier en {Q.corbeille_texte()} ; mesure avant prise non faite (simulation)."
     ok, g = quota_ok(radarr, sonarr, r['indexer'])
     if not ok:
         return 'quota', f"Attente d'un créneau : limite des indexeurs ({g} grabs/h sur {r['indexer'].split(' ')[0]})."
@@ -843,6 +854,56 @@ def verdict_envois(sonarr, t, maintenant=None):
         return "Sonarr n'a rien pris depuis l'envoi (aucune prise, rien en file) : demande close, rien n'a changé."
     return None
 
+# ----------------------------------------------------------------------------- erreurs de Radarr / Sonarr pendant un cycle
+# vague1-20261226 : avant, toute erreur d'un ticket de plus d'une heure le fermait en échec (« Erreur interne »), même un 500 ou un délai
+# pendant un redémarrage de Radarr (ameliorer.log, 15/12 00:29-00:33). Désormais : erreur passagère -> nouvel essai espacé (5, 10, 20, 40 min,
+# plafond 1 h), noté dans le ticket (champs ajoutés : erreurs, erreurs_suite, reessai_erreur, raison_echec) ; au 6e échec consécutif :
+# échec « Abandon après 6 essais » ; erreur définitive (404, 400, erreur de logique) -> échec tout de suite. Un nouvel essai repasse par
+# traiter_* / suivre_* : budget des indexeurs, quota de prises et plafond de la nuit vérifiés comme d'habitude.
+ERREUR_ESSAIS_MAX = 6
+ERREUR_DELAI_BASE = 300          # s ; doublé à chaque échec consécutif
+ERREUR_DELAI_MAX = 3600
+ERREUR_HISTORIQUE_MAX = 10       # dernières erreurs gardées dans le ticket
+
+
+def classer_erreur(ex):
+    """-> 'passagere' (délai, connexion refusée ou coupée, réponse tronquée, HTTP 5xx, 408, 425, 429, erreur système, base occupée) ou 'definitive' (autre 4xx : introuvable,
+    invalide, refusé ; erreur de logique)."""
+    code = getattr(ex, 'code', None)
+    if isinstance(ex, urllib.error.HTTPError) or (isinstance(code, int) and 400 <= code < 600):
+        return 'passagere' if isinstance(code, int) and (code >= 500 or code in (408, 425, 429)) else 'definitive'
+    if isinstance(ex, (urllib.error.URLError, TimeoutError, socket.timeout, ConnectionError, http.client.HTTPException, json.JSONDecodeError,
+                       OSError, sqlite3.OperationalError)):   # OSError : SSL coupé en lecture, disque ou montage lent ; base occupée : bornés à 6 essais
+        return 'passagere'
+    return 'definitive'
+
+
+def nom_erreur(ex):
+    code = getattr(ex, 'code', None)
+    return type(ex).__name__ + (' %s' % code if isinstance(code, int) else '')
+
+
+def noter_erreur(t, ex, maintenant=None):
+    """Erreur levée pendant le traitement du ticket t. Modifie t (compteur, historique daté, heure du nouvel essai).
+    -> None si un nouvel essai est prévu, sinon (etat, message) final."""
+    maintenant = int(maintenant or time.time())
+    classe, quoi = classer_erreur(ex), nom_erreur(ex)
+    n = int(t.get('erreurs_suite') or 0) + 1
+    t['erreurs_suite'] = n
+    t['erreurs'] = (list(t.get('erreurs') or []) + [{'date': Q.horodatage(), 'essai': n, 'classe': classe, 'erreur': quoi}])[-ERREUR_HISTORIQUE_MAX:]
+    service = 'Radarr' if t.get('genre') == 'movie' else 'Sonarr'
+    if classe == 'definitive':
+        t.pop('reessai_erreur', None); t['raison_echec'] = 'erreur définitive'
+        return 'echec', f"Erreur définitive ({quoi}{' : introuvable dans ' + service if getattr(ex, 'code', None) == 404 else ''}) : demande close, voir ameliorer.log."
+    if n >= ERREUR_ESSAIS_MAX:
+        t.pop('reessai_erreur', None); t['raison_echec'] = f'abandon après {n} essais'
+        return 'echec', f"Abandon après {n} essais : {service} en erreur passagère répétée ({quoi}) ; demande close, à relancer plus tard."
+    t['reessai_erreur'] = maintenant + min(ERREUR_DELAI_BASE * 2 ** (n - 1), ERREUR_DELAI_MAX)
+    if t.get('etat') in ('demande', 'quota'):      # un ticket « envoye » garde son message (suivre_* le reprend tel quel)
+        t['message'] = (f"{service} ne répond pas ({quoi}, essai {n}/{ERREUR_ESSAIS_MAX}) : nouvel essai vers "
+                        f"{datetime.datetime.fromtimestamp(t['reessai_erreur']).strftime('%H:%M')}.")
+    return None
+
 # ----------------------------------------------------------------------------- cycle
 def init_db():
     db = Q.base()
@@ -854,6 +915,8 @@ def cycle():
     for t in tickets_actifs():
         genre, avant_etat = t['genre'], t['etat']
         if avant_etat == 'quota' and time.time() < t.get('retry', 0): continue       # nouvel essai espace de 10 min (pas de recherche ni de test de cache a chaque cycle)
+        if time.time() < t.get('reessai_erreur', 0): continue                         # vague1-20261226 : erreur passagère, nouvel essai espacé
+        erreurs_avant = t.get('erreurs_suite') or 0
         try:
             if t['etat'] in ('demande', 'quota'):
                 if genre == 'movie': etat, msg = traiter_film(radarr, sonarr, db, t, False)
@@ -863,9 +926,16 @@ def cycle():
         except Exception as ex:
             import traceback
             L(f"ticket {genre}:{t['id']} : erreur {type(ex).__name__} {str(ex)[:100]} " + ' <- '.join(f"{os.path.basename(f.filename)}:{f.lineno}" for f in traceback.extract_tb(ex.__traceback__) if 'ameliorer' in f.filename or 'qualite_lib' in f.filename) + (' ' + ex.url.split('?')[0].split('/api')[-1] if hasattr(ex, 'url') else ''))
-            if time.time() - t['debut'] > 3600: etat, msg = 'echec', 'Erreur interne : voir ameliorer.log'
-            else: continue
-        change = (etat != avant_etat or msg != t.get('message'))
+            fin = noter_erreur(t, ex)                  # vague1-20261226 : passagère -> nouvel essai borné ; définitive ou 6e essai -> échec
+            if fin is None:
+                L(f"ticket {genre}:{t['id']} : erreur {classer_erreur(ex)} {t['erreurs_suite']}/{ERREUR_ESSAIS_MAX} : nouvel essai à "
+                  f"{datetime.datetime.fromtimestamp(t['reessai_erreur']).strftime('%H:%M')}")
+                ecrire_ticket(t); continue
+            etat, msg = fin
+        else:
+            if erreurs_avant:                          # vague1-20261226 : passage réussi : compteur remis à zéro (historique gardé)
+                t['erreurs_suite'] = 0; t.pop('reessai_erreur', None)
+        change = (etat != avant_etat or msg != t.get('message') or (erreurs_avant and not t.get('erreurs_suite')))
         if etat == 'quota': t['retry'] = int(time.time()) + 600; change = True
         if etat == 'quota' and time.time() - t['debut'] > 6 * 3600:
             etat, msg = 'echec', 'Indexeurs indisponibles pendant plus de 6 h : demande abandonnée (relancer plus tard).'; change = True
@@ -901,7 +971,7 @@ def ecrire_etat_anime(d):
     with open(tmp, 'w') as h: json.dump(d, h, ensure_ascii=False, indent=1)
     os.replace(tmp, ETAT_ANIME)
 
-def anime(simuler, attendre=True):
+def anime(simuler, attendre=True, verrou=None):
     """anime-20261223 : series dans l'ordre du passage le plus ancien (reprise la ou le passage precedent s'est arrete) ; budget pris -> attente
     (5 min) dans la limite de 2 h 30, puis report : la serie non faite passe en tete au passage suivant. Jamais au-dela du budget de fond."""
     radarr, sonarr, prowlarr = Q.Arr('radarr'), Q.Arr('sonarr'), Prowlarr(); db = init_db()
@@ -924,7 +994,11 @@ def anime(simuler, attendre=True):
             etat, msg = traiter_serie(radarr, sonarr, prowlarr, db, t, simuler, complement=True, fond=True)
             if etat != 'quota' or not attendre or time.time() - debut > DUREE_MAX_PASSAGE: break
             L(f"  « {s['title']} » : {msg} : attente {ATTENTE_BUDGET // 60} min")
-            time.sleep(ATTENTE_BUDGET)
+            if verrou: fcntl.flock(verrou, fcntl.LOCK_UN)       # vague1-20261226 : verrou commun relâché pendant l'attente (tickets manuels servis)
+            try:
+                time.sleep(ATTENTE_BUDGET)
+            finally:
+                if verrou: fcntl.flock(verrou, fcntl.LOCK_EX)   # repris (attente bloquante) avant toute recherche
         L(f"anime « {s['title']} » : {etat} : {msg}")
         if etat == 'quota':
             L(f"passage arrete : « {s['title']} » et la suite reprendront au prochain passage")
@@ -953,13 +1027,19 @@ def main():
     os.makedirs(Q.DONNEES, exist_ok=True)
     lock = open(VERROU, 'w')
     try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError: print('un autre traitement est en cours'); return
+    except BlockingIOError:
+        print('un autre traitement est en cours'); L(f"{a[0]} : un autre traitement est en cours (ameliorer.lock) : sauté"); return   # vague1-20261226 : visible au journal
     if a[0] == '--cycle':
         relancer_sans_prise()                     # series-nouveautes-20261225 (A8) : « nouvel essai le … » tenu
         if tickets_actifs(): cycle()
     elif a[0] == '--simuler' and len(a) > 1 and a[1] != '--anime': lancer_ticket(a[1], True)
     elif a[0] == '--demander' and len(a) > 1: lancer_ticket(a[1], False)
-    elif a[0] == '--anime': anime('--simuler' in a, attendre=not ('--simuler' in a or '--sans-attente' in a))
+    elif a[0] == '--anime':
+        seul = open(VERROU_ANIME, 'w')                # vague1-20261226 : un seul passage --anime à la fois, même verrou commun relâché
+        try: fcntl.flock(seul, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            L('--anime : un autre passage anime est en cours : sauté'); return
+        anime('--simuler' in a, attendre=not ('--simuler' in a or '--sans-attente' in a), verrou=lock)
 
 if __name__ == '__main__':
     main()

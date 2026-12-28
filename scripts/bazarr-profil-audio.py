@@ -154,6 +154,13 @@ def est_anime_ja(t):
     return bool(g & {"animation", "anime"}) and ((t.get("originalLanguage") or {}).get("name") or "").lower() == "japanese"
 
 
+def vf_etiquetee(reelles, langues):
+    """profil-vf-20261228 : TOUTES les pistes du film sont étiquetées français (aucune sans étiquette) et rien d'autre n'y est entendu.
+    Radarr note « Unknown » pour ces fichiers (Shaun le mouton, Robinson Crusoé...) et Bazarr n'a alors aucune langue audio : sans cette
+    règle ils réclamaient un ST FR complet. Vérifié à l'écoute le 28/12 : 34 films écoutés sur 34 contiennent bien du français."""
+    return reelles == {"fr"} and not inconnu(langues)
+
+
 def pistes_films(etat=None):
     """(radarrId -> (pistes réelles connues, vf_entendue), films de langue originale française, animés japonais) ;
     None si Radarr est injoignable. Les pistes réelles tiennent compte de la langue entendue (bilan_fichiers)."""
@@ -166,7 +173,8 @@ def pistes_films(etat=None):
     for m in films:
         f = m.get("movieFile") or {}
         langues = (f.get("mediaInfo") or {}).get("audioLanguages")
-        out[m["id"]] = bilan_fichiers([(f.get("path"), f.get("size"), langues)], etat) if f.get("path") else (pistes(langues), False)
+        reelles, vf = bilan_fichiers([(f.get("path"), f.get("size"), langues)], etat) if f.get("path") else (pistes(langues), False)
+        out[m["id"]] = (reelles, vf or vf_etiquetee(reelles, langues))
     return out, \
            {m["id"] for m in films if ((m.get("originalLanguage") or {}).get("name") or "").lower() == "french"}, \
            {m["id"] for m in films if est_anime_ja(m)}

@@ -1,0 +1,13 @@
+[Unit]
+Description=Temoin de la station : notification Kodi si elle ne repond plus depuis 15 min
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /storage/.config/temoin-station.py
+Restart=always
+RestartSec=30
+Nice=15
+
+[Install]
+WantedBy=multi-user.target

@@ -14,6 +14,10 @@ RACINES = ("/data/library/", "/mnt/debrid/alldebrid/", "/mnt/trident/films/", "/
 EXTENSIONS = {".mkv", ".mp4", ".m4v", ".mov", ".avi", ".ts", ".webm", ".wmv"}
 TRADUCTION = (("/data/trident/films/", "/mnt/trident/films/"), ("/data/trident/series/", "/mnt/trident/series/"))   # chemins Radarr/Sonarr -> montage
 SOUS_TEXTE = {"subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text"}
+# home-cinema-st-20261226 : sous-titres en IMAGE (Blu-ray PGS, DVD VobSub, TNT DVB, XSUB) : le téléphone n'affiche que du texte (WebVTT) ;
+# ni OCR ni incrustation ici (vidéo copiée, CPU 4 cœurs) : le cas est DIT (« st_fr_image », « message_sous_titres ») au lieu d'être perdu en silence.
+SOUS_IMAGE = {"hdmv_pgs_subtitle", "pgssub", "dvd_subtitle", "dvdsub", "dvb_subtitle", "dvbsub", "xsub"}
+MESSAGE_ST_IMAGE = "Sous-titres français seulement en image : pas affichables sur le téléphone"
 LANGUES = {   # nom Radarr/Sonarr de la langue originale -> codes ISO 639 des pistes
     "english": {"eng", "en"}, "french": {"fre", "fra", "fr"}, "japanese": {"jpn", "ja"}, "korean": {"kor", "ko"},
     "spanish": {"spa", "es"}, "german": {"ger", "deu", "de"}, "italian": {"ita", "it"}, "chinese": {"chi", "zho", "zh"},
@@ -159,10 +163,27 @@ def choisir_pistes(flux, langue_orig, dossier_fichier=None, nom_base=""):
         if st is None and sidecar is None:
             st = cherche(EN)
         if st is None and sidecar:
-            return {"audio": a, "sous_titre": None, "sous_titre_externe": sidecar, "explication": explication + " + sous-titres FR"}
+            return {"audio": a, "sous_titre": None, "sous_titre_externe": sidecar, "explication": explication + " + sous-titres FR",
+                    "st_fr_image": False, "message_sous_titres": ""}
         if st is not None:
             explication += " + sous-titres %s" % ("FR" if _lang(st) in FR else "EN")
-    return {"audio": a, "sous_titre": st, "sous_titre_externe": None, "explication": explication}
+        # home-cinema-st-20261226 : aucun sous-titre français en texte, mais une piste française complète en image -> on le dit
+        if (st is None or _lang(st) not in FR) and fr_en_image(subs):
+            explication += " (%s)" % (MESSAGE_ST_IMAGE[0].lower() + MESSAGE_ST_IMAGE[1:])
+            return {"audio": a, "sous_titre": st, "sous_titre_externe": None, "explication": explication, "st_fr_image": True,
+                    "message_sous_titres": MESSAGE_ST_IMAGE + (" ; sous-titres anglais à la place." if st is not None else " ; lecture sans sous-titres.")
+                    + " VLC ou Infuse les affichent (fichier original)."}
+    return {"audio": a, "sous_titre": st, "sous_titre_externe": None, "explication": explication, "st_fr_image": False, "message_sous_titres": ""}
+
+
+def _force(s):
+    t = _tag(s, "title").lower()
+    return "forced" in t or "forcé" in t or bool(int((s.get("disposition") or {}).get("forced") or 0))
+
+
+def fr_en_image(subs):
+    """home-cinema-st-20261226 : True si une piste de sous-titres français COMPLÈTE (non forcée) n'existe qu'en image (PGS, VobSub…)."""
+    return any(s.get("codec_type", "subtitle") == "subtitle" and s.get("codec_name") in SOUS_IMAGE and _lang(s) in FR and not _force(s) for s in subs)
 
 
 def sous_titre_externe(dossier, nom_base):

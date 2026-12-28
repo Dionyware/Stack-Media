@@ -1,0 +1,35 @@
+# bilan-sante-20261227 : sert la page du bilan en LECTURE SEULE (deux fichiers : index.html et bilan.json ; GET et HEAD ; pas de liste de dossier).
+# Écoute 127.0.0.1:8486 et 10.0.0.10:8486 (voir BILAN_SANTE_ECOUTE) ; aucun mot de passe : maison et Tailscale seulement.
+# Entrée Tailscale PROPOSÉE, NON appliquée (à faire par jmorin) : tailscale serve --bg --https=8486 http://127.0.0.1:8486
+# Retour : systemctl disable --now media-bilan-sante-page.service
+[Unit]
+Description=Page du bilan de santé de la pile média (lecture seule, port 8486)
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -I /srv/media-stack/scripts/bilan-sante.py --servir
+Restart=on-failure
+RestartSec=10
+Nice=10
+MemoryMax=100M
+TasksMax=32
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+# InaccessiblePaths= : dossiers propres à la station d'origine, retirés de la copie publique (à adapter chez soi si besoin)
+ReadOnlyPaths=/var/lib/media-bilan-sante
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

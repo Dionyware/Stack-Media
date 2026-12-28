@@ -207,6 +207,9 @@ def route(h, meth, chemin):
     try:
         if meth == "GET":
             frais = "frais=1" in (h.path.split("?", 1) + [""])[1]
+            if frais and not h.origine_ok():   # audits-20261227 (M2) : le rafraîchissement dépose une demande à la station : jamais depuis un autre site
+                h.envoyer(403, {"ok": False, "message": "requête refusée"})
+                return True
             h.envoyer(200, vue(rafraichir() if frais else lire_etat()))
             return True
         if meth != "POST" or not (tv and tv.csrf_ok(h)):

@@ -3,9 +3,10 @@
 et confirmation explicite des pertes graves (b6). Cas types : Thor Ragnarok (VF perdue), Spider-Man Far From Home et
 No Way Home (IMAX perdu). Hors ligne : faits reconstitués d'après des mesures ; aucune requête."""
 import importlib.util, json, os, sys, tempfile
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 T = tempfile.mkdtemp()
 os.environ.update(ACH_ETAT=T + '/etat', ACH_PAGE=T + '/page', ACH_TICKETS=T + '/tickets', ACH_CORBEILLE=T + '/corbeille', ACH_SANS_SYSTEMCTL='1')
-R = '/srv/media-stack/scripts/qualite'
+R = PILE + '/scripts/qualite'
 sys.path.insert(0, R)
 s = importlib.util.spec_from_file_location('ach', R + '/a-choisir.py'); A = importlib.util.module_from_spec(s); s.loader.exec_module(A)
 Q = A.Q

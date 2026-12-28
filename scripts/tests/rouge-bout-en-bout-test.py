@@ -84,6 +84,8 @@ tmp = tempfile.mkdtemp(prefix="rouge-bout-en-bout-")
 tl = charger("tout_lancer", os.path.join(ICI, "tout-lancer.py"))
 tl.ETAT, tl.TRAVAIL, tl.RAPPORTS = tmp + "/etat", tmp + "/travail", tmp + "/rapports"
 tl.secrets_reels = lambda: set()
+tl.prendre_verrou_machine = lambda: open(os.devnull)   # outillage-20261228 : fausses séries : pas d'attente du verrou machine (suite ou essai lourd en cours)
+tl.priorite_basse = lambda: None
 tl.SERIES = [("faux-vert", [sys.executable, "-I", "-c", "print('ok')"], 30, False, "nuit"),
              ("faux-rouge", [sys.executable, "-I", "-c", "import sys; print('rouge fabriqué exprès'); sys.exit(1)"], 30, False, "nuit")]
 bm = charger("bilan_matin", os.path.join(SCRIPTS, "bilan-matin.py"))
@@ -113,7 +115,7 @@ verifier("bilan : santé voit le rouge", s["tests"] and s["tests"][1] == 1 and s
 NEUTRE = {"sauvegarde_age_h": 1.0, "test_sauvegarde": "ok", "restaurations": [], "pool": (50, 1000.0), "trident": (50, 1000.0),
           "disques_veille": None, "controle": None, "preuve": None, "garde_espace": None, "liens_veille": None, "plafond_nuit": None,
           "box_absence": [], "unites_ko": [], "dv_perdu": None, "regles_qualite": None, "superviseur": None, "son_animation": None, "rattrapage": None,
-          "erreurs_unites": None, "sonarr_memoire": None}
+          "erreurs_unites": None, "sonarr_memoire": None, "signalements": None}
 verifier("bilan : santé neutre complète (aucune clé nouvelle de sante() oubliée)", not (set(s) - set(NEUTRE) - {"tests"}))
 b = bm.composer({"debut": debut, "fin": time.time(), "erreurs": [], "messages": msgs, "arr": None, "langue": {}, "sante": dict(NEUTRE, tests=s["tests"])})
 verifier("bilan : « tests 1/2 » dans la ligne de santé", "tests 1/2" in b["texte"])
@@ -129,6 +131,48 @@ MESSAGES.clear()
 tl.SERIES = tl.SERIES[:1]
 verifier("retour au vert : code 0", tl.lancer(False) == 0)
 verifier("retour au vert : un message « retour au vert »", len(MESSAGES) == 1 and "retour au vert" in MESSAGES[0]["title"].lower())
+
+# ---------------------------------------------------------------- 3. audits-20261227 : catégories, compte des vérifications, analyse statique
+tl_vrai = charger("tout_lancer_vrai", os.path.join(ICI, "tout-lancer.py"))
+verifier("catégories : chaque série du vrai lanceur a une catégorie connue, aucune catégorie pour une série absente",
+         all(tl_vrai.categorie(x[0]) in tl_vrai.CATEGORIES for x in tl_vrai.SERIES) and not set(tl_vrai._CATEGORIE) - {x[0] for x in tl_vrai.SERIES})
+verifier("catégories : restauration, sécurité, panne et contrat ont des séries (couverture §11)",
+         all(c in {tl_vrai.categorie(x[0]) for x in tl_vrai.SERIES} for c in ("restauration", "sécurité", "panne", "contrat")))
+verifier("essais inscrits : profil Enfants, sauvegardes, composition, Bazarr prioritaires, analyse statique",
+         {"pwa-enfants", "sauvegardes", "compose-config", "bazarr-prioritaires", "analyse-statique"} <= {x[0] for x in tl_vrai.SERIES})
+rap = open(os.path.join(tl.RAPPORTS, sorted(os.listdir(tl.RAPPORTS))[-1]), encoding="utf-8").read()
+verifier("rapport : colonne Catégorie et compte par catégorie", "| Série | Catégorie |" in rap and "Séries par catégorie : unitaire 1," in rap)
+verifier("compte : « (21 contrôles listés) » d'un sous-essai n'est pas le total (lignes ok comptées)",
+         tl_vrai.compter("ok    a\nok    b (21 contrôles listés)\nok    c (0 contrôles listés)\nÉCHECS : 0\n") == 3)
+verifier("compte : « 38 essais réussis » toujours lu", tl_vrai.compter("38 essais réussis, 0 en échec\n") == 38)
+bac = tmp + "/analyse"
+
+
+def analyse_muette(racine):         # sa sortie (« ÉCHEC casse.py » voulus) ne doit pas se mêler à celle de cette série
+    import contextlib, io
+    with contextlib.redirect_stdout(io.StringIO()):
+        return tl_vrai.analyse_statique(racine)
+
+
+def compte_analyse(racine):        # total lu par le lanceur dans la sortie de la série
+    import contextlib, io
+    f = io.StringIO()
+    with contextlib.redirect_stdout(f):
+        tl_vrai.analyse_statique(racine)
+    return tl_vrai.compter(f.getvalue())
+
+
+os.makedirs(bac + "/venv-x")
+open(bac + "/bon.py", "w").write("x = 1\n")
+open(bac + "/bon.sh", "w").write("echo ok\n")
+open(bac + "/venv-x/ignore.py", "w").write("def (\n")
+verifier("analyse statique : pile saine -> code 0 (venv ignoré)", analyse_muette(bac) == 0)
+open(bac + "/casse.py", "w").write("def f(:\n")
+open(bac + "/casse.sh", "w").write("if true; then\n")
+verifier("analyse statique : .py qui ne compile pas et .sh cassé -> code 1", analyse_muette(bac) == 1)
+verifier("analyse statique : une vérification par outil, pas une par fichier (audits-20261227, contre-vérification)",
+         compte_analyse(bac) == 2 + bool(tl_vrai.shutil.which("ruff")) + bool(tl_vrai.shutil.which("shellcheck")))
+verifier("analyse statique : aucun .pyc écrit", not [f for _, _, fs in os.walk(bac) for f in fs if f.endswith(".pyc")])
 
 srv.shutdown()
 print("%d vérifications, %d réussies, %d en échec" % (OK + KO, OK, KO))

@@ -1,4 +1,5 @@
 #!/bin/bash
+[[ -e /srv/media-stack/config/BOX-ABSENTE ]] && { echo "box en pause d'absence : rien envoyé" >&2; exit 255; }   # box-absence-20261224
 # usage: rssh.sh 'commande'   (stdin transmis)
 P=/srv/media-stack; T=$(mktemp -d /dev/shm/kb.XXXX); chmod 700 $T; trap 'rm -rf $T' EXIT
 grep -m1 '^COREELEC_PASSWORD=' $P/secrets/media.env | cut -d= -f2- | tr -d '\r\n' > $T/pw; chmod 600 $T/pw

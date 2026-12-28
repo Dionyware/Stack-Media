@@ -20,7 +20,7 @@ INTERDITS = ("10.0.0.20", "10.0.0.21", "10.0.0.30")
 DATA = "/srv/media-stack/config/demandes/data"
 
 # lectures autorisées vers le vrai serveur (chemins exacts) ; tout ce qui n'est pas ici est simulé ou bloqué
-LECTURES = {"/", "/index.html", "/manifest.webmanifest", "/sw.js", "/w/demandes", "/w/mediatheque", "/w/sante", "/w/serie/episodes", "/w/ce-soir", "/w/meme-realisateur", "/w/versions-ici", "/w/ensemble", "/w/mes-disques", "/w/accueil", "/w/notifications", "/w/nuit", "/w/push/etat", "/w/gouts", "/w/gouts/sujets", "/w/meme-saga", "/w/sorties", "/w/vitrine", "/w/vue", "/w/fiche", "/w/chercher", "/w/calendrier",
+LECTURES = {"/", "/index.html", "/manifest.webmanifest", "/sw.js", "/w/demandes", "/w/mediatheque", "/w/sante", "/w/serie/episodes", "/w/ce-soir", "/w/meme-realisateur", "/w/versions-ici", "/w/ensemble", "/w/mes-disques", "/w/accueil", "/w/notifications", "/w/nuit", "/w/push/etat", "/w/gouts", "/w/gouts/sujets", "/w/gouts/depart", "/w/meme-saga", "/w/sorties", "/w/vitrine", "/w/vue", "/w/fiche", "/w/chercher", "/w/calendrier",
             "/w/sagas", "/w/bilan", "/w/menage", "/w/options", "/w/fichiers", "/w/collections", "/w/collection", "/w/retro", "/w/integrite",
             "/w/pour-toi", "/w/a-noter", "/w/note", "/w/gardes-supprimes", "/w/vus/notes", "/w/vus/masques", "/w/garder-local/etat",
             "/w/profils", "/w/tv/profil", "/w/recap", "/w/medias/index", "/w/top-maison", "/w/une", "/w/home-cinema", "/w/regarder/versions", "/w/arte", "/w/a-choisir", "/w/retour", "/w/vient-de-sortir", "/w/intel/pourquoi", "/w/intel/suite", "/w/intel/etat", "/w/intel/journal", "/w/facon", "/w/serie/saisons", "/w/foyer/suivis", "/w/foyer/semaine", "/w/mobile/info", "/w/mobile/saison", "/w/mobile/diagnostic", "/w/profil", "/w/seance.json", "/health"}
@@ -284,6 +284,55 @@ def capture_fin(proc, fichier):
             "notifications_arrivee": expliques}
 
 
+def lignes_ajoutees(chemin, depuis):
+    """lot A 26/12 : lignes d'un journal JSONL écrites depuis `depuis` (epoch), d'après leur date (« quand » ISO local ou « t » epoch).
+    -> (lignes datées depuis, nombre de lignes non datées ou illisibles parmi les dernières). Rotation (fichier .1) : non suivie, voir trier_donnees."""
+    out, inconnues = [], 0
+    try:
+        with open(chemin, encoding="utf-8", errors="replace") as f:
+            dernieres = f.readlines()[-2000:]
+    except OSError:
+        return [], 1
+    for l in dernieres:
+        try:
+            d = json.loads(l)
+            if isinstance(d.get("t"), (int, float)):
+                t = float(d["t"])
+            else:
+                t = time.mktime(time.strptime(str(d.get("quand"))[:19], "%Y-%m-%dT%H:%M:%S"))
+        except (ValueError, TypeError, AttributeError, OverflowError):
+            inconnues += 1
+            continue
+        if t >= int(depuis):
+            out.append(d)
+    return out, inconnues
+
+
+def trier_donnees(out, depuis, data=None):
+    """lot A 26/12 : un journal JSONL changé pendant l'essai (versions/journal.jsonl, mobile/lectures.jsonl) dont TOUTES les lignes ajoutées
+    viennent d'un vrai client passe de « donnees_modifiees » (défaut grave) à « donnees_vrai_client » (information, lignes listées).
+    Une ligne vient de l'essai si elle porte « essai »: true (versions.py la pose quand la requête a l'en-tête X-Essai-Navigateur) ;
+    sans ligne datée de l'essai, ou avec une ligne illisible, ou si le serveur a vu une écriture non expliquée : le défaut reste grave."""
+    data = data or DATA
+    if out.get("ecritures_non_expliquees"):
+        return out
+    garde, vrai = [], []
+    for rel in out.get("donnees_modifiees") or []:
+        if not rel.endswith(".jsonl"):
+            garde.append(rel)
+            continue
+        L, inconnues = lignes_ajoutees(os.path.join(data, rel), depuis)
+        if L and not inconnues and not any(x.get("essai") is True for x in L):
+            vrai.append({"fichier": rel, "lignes": [{k: x.get(k) for k in ("quand", "t", "action", "ev", "cible", "qui", "titre", "source") if x.get(k) is not None} for x in L[:10]],
+                         "n": len(L)})
+        else:
+            garde.append(rel)
+    if vrai:
+        out["donnees_vrai_client"] = vrai
+        out["donnees_modifiees"] = garde
+    return out
+
+
 def journaux_serveur(depuis):
     """Lignes d'écriture vues par le serveur depuis l'instant `depuis` (epoch) : POST/PUT/DELETE de media-demandes (hors webhooks Radarr/Sonarr
     et /api de la TV), transferts de fichiers de media-porte, nouvelles lignes des journaux d'écriture (notes, vus, TV LG, IA TV)."""
@@ -326,4 +375,4 @@ def journaux_serveur(depuis):
     if modifies and out.get("autres_clients") and not out.get("ecritures_non_expliquees"):
         # pwa-suite-20261224 : écritures d'un autre client seulement (marquées par le serveur) : les fichiers changés sont les siens
         out["donnees_autre_client"], out["donnees_modifiees"] = out["donnees_modifiees"], []
-    return out
+    return trier_donnees(out, depuis)

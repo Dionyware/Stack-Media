@@ -3,7 +3,7 @@
 
 Les images en paysage, les logos des titres et les affiches (185 et 342 px) sont fabriqués par la station sous /data/fonctions/images/
 et décrits par /data/fonctions/images.json (contrat : plan/fonctions-20261225/FONCTIONS-DONNEES.md). Ce module :
-  - sert GET /w/img/<nom> : SEULS les noms « [a-z]+-<chiffres>(-logo|-affiche-185|-affiche-342).webp » sont acceptés (aucun autre caractère,
+  - sert GET /w/img/<nom> : SEULS les noms « [a-z]+-<chiffres>(-logo|-affiche-185|-affiche-342|-ep-<s>-<e>).webp » sont acceptés (aucun autre caractère,
     donc aucune traversée de chemin), fichier ordinaire du dossier d'images uniquement (jamais un lien), image/webp, cache long avec
     validation (ETag + If-None-Match -> 304) ;
   - réécrit les URL de images.json (« /data/fonctions/images/x.webp ») vers cette route, et donne à la page, pour un titre :
@@ -13,7 +13,7 @@ import json, os, re, stat, threading
 
 DOSSIER = os.environ.get("FONCTIONS_DOSSIER", "/data/fonctions")
 ROUTE = "/w/img/"
-NOM = re.compile(r"[a-z]+-\d+(-logo|-affiche-(185|342))?\.webp")
+NOM = re.compile(r"[a-z]+-\d+(-logo|-affiche-(185|342)|-ep-\d{1,4}-\d{1,4})?\.webp")   # finitions 26/12 : images d'épisode « serie-<tmdb>-ep-<s>-<e> »
 CACHE = "public, max-age=2592000, must-revalidate"     # 30 jours, puis validation par ETag (les fichiers sont refaits sur place par la station)
 _VERROU = threading.Lock()
 _MEMO = {"m": None, "d": {}}

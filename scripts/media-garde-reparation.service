@@ -1,0 +1,16 @@
+# auto-reparation-20261226 (lot M de l'audit du 26/12, reprise-20261227) : relance BORNÉE des conteneurs « unhealthy » de la liste blanche
+# (sans garde du montage AllDebrid : hors lot). Réglages : config/garde/auto-reparation.json (mode « simulation » par défaut : rien n'est relancé). État : /var/lib/media-garde.
+# Retour : systemctl disable --now media-garde-reparation.timer ; rm /etc/systemd/system/media-garde-reparation.{service,timer} ; daemon-reload
+#          (puis, si voulu : python3 -I scripts/garde/auto-reparation.py --retour)
+[Unit]
+Description=Relance bornée des conteneurs malades (liste blanche, mode simulation par défaut)
+OnFailure=media-notifier-echec@%n.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /srv/media-stack/scripts/garde/auto-reparation.py --appliquer
+StateDirectory=media-garde
+StateDirectoryMode=0700
+TimeoutStartSec=5min
+Nice=10

@@ -3,8 +3,9 @@
 profil de spectateur, écrans sans mesure retirés. Aucun réseau ; fichiers dans un dossier temporaire.
 Usage : python3 -I pwa-recap-20261224-tests.py [DOSSIER_APP]"""
 import importlib, io, os, sys, tempfile
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 
-APP = sys.argv[1] if len(sys.argv) > 1 else "/srv/media-stack/config/demandes/app"
+APP = sys.argv[1] if len(sys.argv) > 1 else PILE + "/config/demandes/app"
 TMP = tempfile.mkdtemp(prefix="recap-essai-")
 os.environ["BIBLIOTHEQUE"] = TMP
 os.makedirs(os.path.join(TMP, "trailers-trident", "Dune (2021) {tmdb-438631}"))

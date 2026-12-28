@@ -1,0 +1,17 @@
+# Correctifs B 26/12/2026 : copie hors station, chiffrée, des sauvegardes vers un dépôt GitHub privé (Releases). Voir scripts/sauvegarde-github.sh.
+# Retour : scripts/sauvegarde-github.sh --retour (désactive le minuteur) ; le dépôt reste (suppression manuelle).
+[Unit]
+Description=Copie hors station chiffrée des sauvegardes de la pile média (GitHub privé, Releases)
+Wants=network-online.target
+After=network-online.target media-sauvegarde.service
+RequiresMountsFor=/srv/media-stack /var/lib/media-sauvegardes
+OnFailure=media-notifier-echec@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/srv/media-stack/scripts/sauvegarde-github.sh --appliquer
+TimeoutStartSec=3h
+Nice=10
+IOSchedulingClass=idle
+# résumé de l'envoi gardé au journal malgré le journal sobre des media-* (niveau notice)
+SyslogLevel=notice

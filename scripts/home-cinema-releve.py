@@ -355,9 +355,37 @@ def verifier_image(d):
         if x not in (d.get("sources") or {}):
             err.append("image : preuve inconnue %r" % x)
     lib = {True: "oui", False: "non", "a_verifier": "à vérifier"}
-    return err, ["Chaîne image : %s (lignée %s), %s, FEL lue : %s, ajout CM v4.0 : %s, VS10 : %s, HDR10+ → DV : %s (relevé du %s)" % (
+    res = ["Chaîne image : %s (lignée %s), %s, FEL lue : %s, ajout CM v4.0 : %s, VS10 : %s, HDR10+ → DV : %s (relevé du %s)" % (
         img.get("build"), img.get("lignee"), img.get("mode_dv"), lib.get(img.get("fel_traitee"), "?"), img.get("cmv40_append"), img.get("vs10"),
         lib.get(img.get("hdr10plus_convert"), "?"), img.get("releve_du"))]
+    # audits-20261227 : profils Dolby Vision observés à l'écran (affichage seulement) : "a_verifier" ou date AAAA-MM-JJ, quatre profils attendus
+    pv = img.get("profils_vus")
+    if pv is not None:
+        if not isinstance(pv, dict):
+            err.append("image.profils_vus : section illisible")
+        else:
+            for k in PROFILS_DV:
+                v = pv.get(k)
+                if v != "a_verifier" and not (isinstance(v, str) and re.fullmatch(r"20\d\d-\d\d-\d\d", v)):
+                    err.append("image.profils_vus.%s : valeur %r (attendu \"a_verifier\" ou une date AAAA-MM-JJ)" % (k, v))
+            res.append("Profils Dolby Vision vus à l'écran : " + ", ".join(
+                "%s %s" % (PROFILS_DV[k], "le %s" % pv[k] if isinstance(pv.get(k), str) and pv[k] != "a_verifier" else "à vérifier") for k in PROFILS_DV))
+    # audits-20261227 : formats vidéo décodés par la box (lus par integrite-biblio.py, signalement en information seulement)
+    db = img.get("decodage_box")
+    if db is not None:
+        if not isinstance(db, dict):
+            err.append("image.decodage_box : section illisible")
+        else:
+            for k in ("av1", "h264_high10"):
+                if db.get(k) not in VALEURS:
+                    err.append("image.decodage_box.%s : valeur %r (attendu true, false ou \"a_verifier\")" % (k, db.get(k)))
+            if db.get("preuve") and db["preuve"] not in (d.get("sources") or {}):
+                err.append("image.decodage_box : preuve inconnue %r" % db["preuve"])
+            res.append("Décodeur matériel de la box : AV1 %s, H.264 10 bits %s" % (lib.get(db.get("av1"), "?"), lib.get(db.get("h264_high10"), "?")))
+    return err, res
+
+
+PROFILS_DV = {"p5": "P5", "p7_fel": "P7 FEL", "p7_mel": "P7 MEL", "p8_1": "P8.1"}
 
 
 ARCHIVES_BOX = os.environ.get("HOME_CINEMA_ARCHIVES_BOX", "/srv/media/library/.sauvegardes-box:/var/lib/media-sauvegardes/box")

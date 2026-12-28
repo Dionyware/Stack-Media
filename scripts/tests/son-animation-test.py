@@ -9,7 +9,7 @@ TMP = tempfile.mkdtemp(prefix='son-animation-test-')
 os.environ['SA_DONNEES'] = TMP + '/donnees'
 os.environ['SA_FILE'] = TMP + '/file.json'
 os.makedirs(TMP + '/donnees')
-PILE = '/srv/media-stack'
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 s = importlib.util.spec_from_file_location('sa', PILE + '/scripts/qualite/son-animation.py')
 SA = importlib.util.module_from_spec(s)
 s.loader.exec_module(SA)

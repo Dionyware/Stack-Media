@@ -22,8 +22,7 @@ def appliquer():
         v.maj_addons(['script.infos.techniques'])
         if v.repos():
             v.ssh('kodi-send --action="RunScript(script.skinvariables,action=buildtemplate,force=True)" >/dev/null 2>&1'); v.action(); time.sleep(40)
-            v.attendre(); v.repos()
-            v.ssh('kodi-send --action="ReloadSkin()" >/dev/null 2>&1'); v.action(); v.log('ReloadSkin unique demandé'); time.sleep(25)
+            v.attendre(); v.recharger_skin(); time.sleep(25)
         else: v.log('écran jamais au repos : buildtemplate / ReloadSkin NON faits')
         v.log('retour arrière : %s --retour %s' % (sys.argv[0], v.TS))
     finally:
@@ -35,7 +34,7 @@ def retour(ts):
     try:
         v.ssh('rm -rf %s/script.infos.techniques; cd / && tar xf %s/avant-lot7.tar' % (v.AD, d)); v.action()
         v.ssh('kodi-send --action="UpdateLocalAddons" >/dev/null 2>&1'); time.sleep(3)
-        if v.repos(): v.ssh('kodi-send --action="RunScript(script.skinvariables,action=buildtemplate,force=True)" >/dev/null 2>&1'); time.sleep(40); v.ssh('kodi-send --action="ReloadSkin()" >/dev/null 2>&1')
+        if v.repos(): v.ssh('kodi-send --action="RunScript(script.skinvariables,action=buildtemplate,force=True)" >/dev/null 2>&1'); time.sleep(40); v.recharger_skin()
     finally: os.remove(v.V)
 if __name__ == '__main__':
     m = sys.argv[1] if len(sys.argv) > 1 else ''

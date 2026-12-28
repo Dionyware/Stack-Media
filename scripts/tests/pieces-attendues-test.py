@@ -9,7 +9,7 @@ usage : python3 -I scripts/tests/pieces-attendues-test.py
 """
 import importlib.util, os, shutil, sqlite3, subprocess, sys, tempfile
 
-PILE = "/srv/media-stack"
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 SCRIPT = os.path.join(PILE, "scripts/sauvegarder-configs.sh")
 RESTAU = os.path.join(PILE, "scripts/config-restauration-test.py")
 DEFAUT = os.path.join(PILE, "plan/pieces-attendues.txt")

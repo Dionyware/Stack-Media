@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<!-- posé seulement avec l’option « avec-fel » du script -->
+<smartplaylist type="movies">
+    <name>Dolby Vision MEL</name>
+    <match>all</match>
+    <rule field="dvprofile" operator="is"><value>7.6 MEL</value></rule>
+    <group>none</group>
+    <order direction="descending">year</order>
+</smartplaylist>

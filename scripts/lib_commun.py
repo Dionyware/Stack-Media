@@ -119,7 +119,7 @@ FAMILLES = (
     (r"^(remux|meilleure (qualité|version))", None, "qualité", "meilleure", "pwa"),
     (r"^sous-titres", None, "sous-titres", "soustitres", "pwa"),
     (r"^épisode pas encore trouvé", None, "ajouts", "avoir", "pwa"),
-    (r"^(nouvel épisode|version mobile prête|résumé de la semaine|animés : saisons|la séance)", None, "ajouts", "ajout", "pwa"),
+    (r"^(nouvel épisode|prêt à regarder|.+ : (prêt à regarder|\d+ épisodes prêts à regarder)$|version mobile prête|résumé de la semaine|animés : saisons|la séance)", None, "ajouts", "ajout", "pwa"),
     (r"^trident : doublons", None, "trident", "avoir", "accueil"),
     (r"^(trident|corbeille doublons trident)", None, "trident", "auto", "accueil"),
     (r"^media\.slice", None, "système", "auto", "accueil"),
@@ -270,6 +270,9 @@ POLITIQUE = (
     ("certificat-expire", r"^certificat", r"\ba expiré\b|\bexpiré\b(?! dans)", "A", "sonne", "sonne"),
     ("alerte", r"^alerte\b", None, "A", "selon-lignes", "selon-lignes"),                     # alertes du matin : chaque ligne est classée (ALERTES_LIGNES)
     ("nouvel-episode", r"^nouvel épisode", None, "A") + _A_SONNE_NUIT_BILAN,
+    # notifs-20261227 (point 4) : « Prêt à regarder » (pret-a-regarder.py), même traitement qu'un nouvel épisode (jour : sonne ; nuit : bilan) ;
+    # un épisode déjà annoncé dans les 24 h (page, « Nouvel épisode ») n'est pas annoncé deux fois (objets())
+    ("pret-a-regarder", r"^(prêt à regarder : \d+ épisodes?|.+ : (prêt à regarder|\d+ épisodes prêts à regarder))$", None, "A") + _A_SONNE_NUIT_BILAN,
     ("disponible", r"^disponible$", None, "A") + _A_SONNE_NUIT_BILAN,                          # page Mes demandes (hors lib_commun : voir le rapport)
     ("version-allegee", r"^version mobile prête", None, "A") + _A_SONNE_NUIT_BILAN,            # conversion demandée depuis le téléphone
     # -- D : le bilan lui-même, visible sans son
@@ -291,6 +294,9 @@ POLITIQUE = (
                 r"|import en vf seule|langues\b|s[ée]ries : saisons)", None, "B", "bilan", "bilan"),
     ("repli", r"version de repli", None, "B", "bilan", "bilan"),
     ("pas-trouve", r"^épisode pas encore trouvé", None, "B", "bilan", "bilan"),
+    # notifs-20261227 (point 3) : bilan de 07:05 des traductions de la nuit (st-traduire-nuit.py --bilan) : UN message visible sur le téléphone,
+    # sans son ; avant la règle « sous-titres », qui l'enverrait au seul bilan de 07:30
+    ("soustitres-nuit", r"^sous-titres de la nuit\b", None, "B", "discret", "discret"),
     ("sous-titres", r"^sous-titres", None, "B", "bilan", "bilan"),
     ("fichiers", r"^santé des fichiers", None, "B", "bilan", "bilan"),
     ("copie-disque", r"^(sur le disque|garder sur le disque)", None, "B", "bilan", "bilan"),
@@ -328,8 +334,12 @@ ALERTES_LIGNES = (
 )
 # Contrôle de la nuit : contrôles qui ne sont pas une panne (même tri que controle-nuit.py : groupes Cohérence, Environnement hors espace et
 # conteneurs, Téléphone, erreur interne). Tout autre nom (ou un nom inconnu) = panne qui empêche de regarder : la notification sonne.
-CONTROLES_NON_URGENTS = (r"^(calendrier des minuteries|fichiers suivis|minuteries à date fixe|unités |budgets des indexeurs|fichiers du trident"
-                         r"|lecture vlc|(pages|chaine|environnement|coherence|lecture_telephone|calendrier|adresses_tailscale)$)")
+# audits-20261227 (reprise après contre-vérification) : erreur interne d'un contrôle « à voir » (noms de fonction de controle-nuit.py)
+# -> jamais de son la nuit : automatismes_sautes, essais_muets, secrets_journaux, corbeille_arr.
+# kodi-rattrapage-20261228 : « Titres absents de Kodi depuis plus de 3 jours » (controle-nuit.rattrapage_kodi) : dit dans la notification, sans sonnerie.
+CONTROLES_NON_URGENTS = (r"^(calendrier des minuteries|fichiers suivis|minuteries à date fixe|unités |budgets des indexeurs|fichiers du trident|titres absents de kodi"
+                         r"|lecture vlc|(pages|chaine|environnement|coherence|lecture_telephone|calendrier|adresses_tailscale"
+                         r"|automatismes_sautes|essais_muets|secrets_journaux|corbeille_arr)$)")
 # Contrôle de la nuit : nom du contrôle -> ce que ça change (texte d'une notification qui sonne).
 CONTROLES_SIMPLES = (
     (r"box kodi joignable", "la box de la TV ne répond pas"), (r"partage samba", "la box ne voit plus les fichiers de la station"),
@@ -342,7 +352,9 @@ CONTROLES_SIMPLES = (
 )
 # Mots d'outils -> mots de tous les jours (textes A et lignes du bilan).
 _MOTS_SIMPLES = (
-    (r"\s*\((journalctl|voir|detail|détail|journal)[^)]*\)", ""), (r"\s*\([^)]*[_*][^)]*\)", ""), (r"\s*;?\s*(voir|détail|detail|journal)\s*:?\s*(/|plan/|scripts/)\S+", ""),
+    (r"\s*\((journalctl|voir|detail|détail|journal)[^)]*\)", ""),
+    (r"(?i)\s*[.;]?\s*(?:détail|detail)\s*:\s*(?:journalctl|systemctl|docker)\b[^\n]*", "."),   # audits-20261227 (C27) : « Détail : journalctl -u … » de media-notifier.sh
+    (r"\s*\([^)]*[_*][^)]*\)", ""), (r"\s*;?\s*(voir|détail|detail|journal)\s*:?\s*(/|plan/|scripts/)\S+", ""),
     (r"(?<![\w/])(/srv|/var|/mnt|/dev|plan|scripts)/\S+", ""), (r"\bmedia-([\w@.:-]+?)\.service\b", r"\1"),
     (r"\bAllDebrid\b", "le service de streaming"), (r"\bRadarr\b", "le gestionnaire de films"), (r"\bSonarr\b", "le gestionnaire de séries"),
     (r"\bBazarr\b", "le gestionnaire de sous-titres"), (r"\bProwlarr\b", "la recherche"), (r"\bBox AM6B\+", "La box"), (r"\bKodi\b", "la box"),
@@ -465,7 +477,14 @@ def objets(titre, message=""):
     g = re.match(r"^nouvel épisode : (.+?) S(\d+)E(\d+)", t, re.I)
     if g:
         return {"e:%s:%d:%d" % (_nom_serie(g.group(1)), int(g.group(2)), int(g.group(3)))}
-    g = re.match(r"^(.+?) : (?:nouvel épisode|\d+ (?:nouveaux )?épisodes disponibles)$", t, re.I)
+    # notifs-20261227 (point 4) : « Prêt à regarder » (pret-a-regarder.py), une série (« X : prêt à regarder », « X : 3 épisodes prêts à regarder »)
+    # ou plusieurs (« Prêt à regarder : 5 épisodes », une ligne « • X : saison 1, épisodes 2 et 3 … » par série)
+    if re.match(r"^prêt à regarder : \d+ épisodes?$", t, re.I):
+        for nom, reste in re.findall(r"^• (.+?) : (saison .*)$", m, re.M | re.I):
+            for s, eps in re.findall(r"saison (\d+), épisodes? ([\d, et]+)", reste, re.I):
+                out |= {"e:%s:%d:%d" % (_nom_serie(nom), int(s), int(e)) for e in re.findall(r"\d+", eps)}
+        return out
+    g = re.match(r"^(.+?) : (?:nouvel épisode|\d+ (?:nouveaux )?épisodes disponibles|prêt à regarder|\d+ épisodes prêts à regarder)$", t, re.I)
     if g:
         for s, eps in re.findall(r"saison (\d+), épisodes? ([\d, et]+)", m, re.I):
             for e in re.findall(r"\d+", eps):
@@ -763,6 +782,15 @@ def entetes_sans_reveil(topic):
     return {"X-UnifiedPush": "1"} if topic in SANS_REVEIL else {}
 
 
+def _sujet_du_bilan(topic, url=None):
+    """notifs-bruit-20261226 : message destiné au seul bilan du matin (politique active). Deux règles :
+    - pas de fusion des rafales : chaque point part UNE fois, seul et entier. La fusion (« N points à voir ») republiait toute la liste à chaque
+      point ; or ntfy ne remplace un message de même suite que sur Android et le web (docs.ntfy.sh/publish, « Updating + deleting ») :
+      sur l'iPhone chaque version reste un message. Elle ne gardait aussi que 20 points et la 1re ligne de chacun ;
+    - jamais au-dessus de la priorité 2 : même un téléphone abonné à ce sujet ne sonne pas."""
+    return topic == SUJET_BILAN and politique_active(url)
+
+
 def ntfy(titre, message, priorite=None, tags=None, clic=None, topic=None, url=None, timeout=15, categorie=None,
          affiche=None, fiche=None, ouvrir=None, regrouper=True, cle=None, urgent=None, _sujet_tel=None, jeton=None):
     """Publie une notification ntfy (jeton Bearer lu dans secrets/). Renvoie True si envoyée (ou ignorée comme doublon), False sinon (jamais d'exception).
@@ -815,6 +843,8 @@ def ntfy(titre, message, priorite=None, tags=None, clic=None, topic=None, url=No
         corps = {"topic": topic, "title": titre, "message": message, "priority": priorite or 3}
         if au_tel and dec["mode"] in ("sonne", "discret"):   # notifs-20261223
             corps["priority"] = max(corps["priority"], 3) if dec["mode"] == "sonne" else 2
+        if _sujet_du_bilan(topic, url):                # notifs-bruit-20261226
+            corps["priority"] = min(corps["priority"], 2)
         if tags:
             corps["tags"] = list(tags)
         if clic:
@@ -836,12 +866,17 @@ def ntfy(titre, message, priorite=None, tags=None, clic=None, topic=None, url=No
         prio = max(priorite or 0, prio_def) if cat == "probleme" else (prio_def if priorite in (None, 3) else priorite)
     if au_tel and dec["mode"] in ("sonne", "discret"):   # notifs-20261223 : sonne = priorité 3 au moins ; discret = 2 (sans son)
         prio = max(prio, 3) if dec["mode"] == "sonne" else 2
+    pour_bilan = _sujet_du_bilan(topic, url)           # notifs-bruit-20261226
+    if pour_bilan:
+        prio = min(prio, 2)
     nom, message = titre.strip()[:80], message[:3600]
     defaut = {"pwa": PWA_PUBLIC + "/", "bilan": PWA_PUBLIC + "/#bilan", "accueil": HOMEPAGE_PUBLIC}.get(fam[2] if fam else "", "")
     lien = lien_public(ouvrir or lien_fiche(fiche) or clic or defaut)
     img = affiche_url(affiche)
     icone_url = img or ICONES_URL + icone                 # affiche du titre si on l'a, sinon l'icône de la catégorie
     seq = "%s-%d" % (cat, int(time.time()))
+    if pour_bilan:                                     # deux points de la même seconde auraient la même suite : le bilan n'en lirait qu'un
+        seq += "-" + os.urandom(4).hex()
     etiquette = ETIQUETTES[cat]
     sans = lambda x: re.sub(r"[^a-z]", "", x.replace("é", "e").replace("è", "e"))
     etiquettes = [etiquette] + ([fam[0]] if fam and not sans(fam[0]).startswith(sans(etiquette)[:5]) else [])
@@ -883,7 +918,7 @@ def ntfy(titre, message, priorite=None, tags=None, clic=None, topic=None, url=No
                any(("• " + titre.strip() + " : " + message.splitlines()[0]) in (m.get("message") or "") for m in recents if set(GROUPE) & set(m.get("tags") or [])):
                 return True                            # doublon : déjà notifié
             dernier = recents[-1] if recents else None
-            if dernier and pluriel and time.time() - dernier["time"] <= FENETRE_RAFALE_S:
+            if dernier and pluriel and not pour_bilan and time.time() - dernier["time"] <= FENETRE_RAFALE_S:
                 avant = dernier.get("message") or ""
                 deja_groupe = bool(set(GROUPE) & set(dernier.get("tags") or []))
                 if not deja_groupe:

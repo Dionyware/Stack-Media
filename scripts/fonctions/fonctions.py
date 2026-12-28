@@ -126,6 +126,7 @@ def main(a):
             for i, p in enumerate(D.adultes):
                 txt = calendrier.ics(C, p["id"])
                 sorties["calendrier-pour-toi.ics" if i == 0 else "calendrier-pour-toi-%s.ics" % p["id"]] = txt
+                sorties["calendrier-suivis.ics" if i == 0 else "calendrier-suivis-%s.ics" % p["id"]] = calendrier.ics(C, p["id"], True)   # moonlight-suivis-20261228
     if "demandes" in seul:            # point 4 du 25/12 soir
         r = faire("demandes", lambda: demandes.calculer(D, C))
         if r:

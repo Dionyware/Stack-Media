@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """lexique-equipes-20261225 : pastille d'équipe (affichage seulement) et nom d'origine. Hors ligne."""
 import importlib.util, json, os, sys, tempfile
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 T = tempfile.mkdtemp()
 def charger(n, p):
     s = importlib.util.spec_from_file_location(n, p); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); return m
-sys.path.insert(0, '/srv/media-stack/scripts/qualite')
-E = charger('eq', '/srv/media-stack/scripts/qualite/equipes-publier.py')
-N = charger('no', '/srv/media-stack/scripts/qualite/noms-origine.py')
+sys.path.insert(0, PILE + '/scripts/qualite')
+E = charger('eq', PILE + '/scripts/qualite/equipes-publier.py')
+N = charger('no', PILE + '/scripts/qualite/noms-origine.py')
 ok = ko = 0
 def v(m, c, i=''):
     global ok, ko
@@ -20,7 +21,7 @@ v('fiable à 3 titres (un titre compté une fois)', o['AAA'] == {'note': 'fiable
 v('à vérifier dès un écart', o['BBB']['note'] == 'à vérifier' and o['DDD']['note'] == 'à vérifier' and 'DTS-HD MA' in o['DDD']['explication'])
 v('sans promesse : pas compté ; inconnu non publié', 'CCC' not in o)
 v('rien d\'autre que note, explication, titres vérifiés', all(set(x) == {'note', 'explication', 'titres_verifies'} for x in o.values()))
-src = open('/srv/media-stack/scripts/qualite/qualite_lib.py').read()
+src = open(PILE + '/scripts/qualite/qualite_lib.py').read()
 v('jamais dans le classement (qualite_lib ne lit pas equipes.json)', 'equipes.json' not in src)
 v('équipe lue dans le nom', N.equipe_du_nom('Dune.2021.2160p.UHD.BluRay.REMUX-FraMeSToR.mkv') == 'FraMeSToR' and N.equipe_du_nom('Dune (2021) {tmdb-1}.mkv') is None)
 f = {'id': 5, 'sceneName': None, 'releaseGroup': None, 'originalFilePath': 'Films/Dune (2021) {tmdb-438631} [Remux-2160p].mkv'}

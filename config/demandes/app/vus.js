@@ -26,6 +26,9 @@ const css=`
 .vu-saison{display:flex;align-items:center;gap:8px;margin:-2px 0 8px;font-size:14px;color:var(--dim);min-height:44px}
 .vu-saison .vu-txt{flex:1;min-width:0}.vu-saison b{color:var(--txt);font-weight:600}
 .vu-saison button{flex:none;display:inline-grid;place-items:center;width:44px;height:36px;padding:0;border-radius:999px}
+.vu-saison .vu-rep{display:inline-flex;align-items:center;min-height:44px;margin:-12px 0;padding:0 2px;border:0;background:none;color:var(--txt);font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer;width:auto;height:auto;border-radius:6px}
+.ep.vu-repere{background:color-mix(in srgb,var(--accent) 18%,transparent);transition:background-color .6s ease-out}
+@media(prefers-reduced-motion:reduce){.ep.vu-repere{transition:none}}
 .vu-barre{height:3px;background:var(--line);border-radius:2px;overflow:hidden;margin-top:4px}.vu-barre i{display:block;height:100%;background:var(--accent)}
 .ep .no{display:flex;flex-direction:column;align-items:flex-start;gap:3px}
 .vu-ind{display:inline-grid;place-items:center;width:28px;height:28px;margin:-4px 0 -4px -4px;padding:0;border-radius:999px;color:var(--dim);cursor:pointer;-webkit-tap-highlight-color:transparent;position:relative}
@@ -66,14 +69,14 @@ dialog.vu-feuille:focus,dialog#mes-notes:focus{outline:none}
   background:#0d0d0ff7;color:var(--txt);border:1px solid #3a3a40;border-left:3px solid var(--accent);border-radius:12px;padding:8px 8px 8px 14px;width:min(92vw,480px);box-sizing:border-box;
   box-shadow:var(--ombre);font-size:14px;line-height:1.3;margin:0;inset:auto auto calc(var(--nav-h,60px) + 14px + env(safe-area-inset-bottom)) 50%}
 .vu-toast>span{flex:1;min-width:0}
-.vu-toast button{flex:none;min-height:40px;padding:6px 14px;border-radius:999px;font-weight:650;color:var(--accent);background:transparent;border:1px solid var(--accent);display:inline-flex;gap:6px;align-items:center}
+.vu-toast button{flex:none;min-height:44px;padding:6px 14px;border-radius:999px;font-weight:650;color:var(--accent);background:transparent;border:1px solid var(--accent);display:inline-flex;gap:6px;align-items:center}
 .vu-toast button svg{width:16px;height:16px}
 @media(min-width:900px){.vu-toast{bottom:24px;inset:auto auto 24px 50%}}
 .nt-etat{display:flex;flex-direction:column;gap:2px;font-size:14px}
 .nt-etat b{font-weight:650}.nt-etat .aime_pas{color:var(--orange)}.nt-etat .aime,.nt-etat .adore,.nt-etat .moyen{color:var(--accent)}
 .nt-etat small{color:var(--dim);font-size:12px}
 .nt-liens{display:flex;gap:4px 16px;flex-wrap:wrap}
-.nt-liens button{background:none;border:0;padding:6px 0;min-height:40px;color:var(--accent);font-size:14px;font-weight:600;display:inline-flex;gap:6px;align-items:center}
+.nt-liens button{background:none;border:0;padding:6px 0;min-height:44px;color:var(--accent);font-size:14px;font-weight:600;display:inline-flex;gap:6px;align-items:center}
 .nt-liens button svg{width:16px;height:16px}
 dialog#mes-notes{width:100%;max-width:760px;height:100dvh;max-height:100dvh;margin:0 auto;padding:0;border:0;background:var(--bg);color:var(--txt)}
 @media(min-width:800px){dialog#mes-notes{height:auto;max-height:88vh;margin:auto;border:1px solid #333338;border-radius:18px}}
@@ -84,7 +87,7 @@ dialog#mes-notes::backdrop{background:#000c}
 #mes-notes .mn-fermer{margin-left:auto;width:44px;height:44px;display:inline-grid;place-items:center;padding:0;border-radius:999px}
 #mes-notes .mn-sous{color:var(--dim);font-size:14px;margin:0 0 8px}
 #mes-notes .mn-f{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:4px}
-#mes-notes .mn-f button{flex:none;min-height:40px;padding:4px 12px;border-radius:999px;font-size:14px;display:inline-flex;align-items:center;gap:6px}
+#mes-notes .mn-f button{flex:none;min-height:44px;padding:4px 12px;border-radius:999px;font-size:14px;display:inline-flex;align-items:center;gap:6px}
 #mes-notes .mn-f button svg{width:15px;height:15px}
 #mes-notes .mn-f button[aria-pressed="true"]{background:var(--accent);color:var(--accent-txt);border-color:var(--accent)}
 #mes-notes .mn-outils{display:flex;gap:8px;margin-top:6px}
@@ -110,7 +113,7 @@ dialog#mes-notes::backdrop{background:#000c}
 .mn-vide{color:var(--dim);padding:30px 10px;text-align:center}
 .mn-masques h3{font-size:16px;margin:14px 0 6px}
 .mn-masques .mn-m{display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid var(--line);font-size:14px}
-.mn-masques .mn-m span{flex:1;min-width:0}.mn-masques .mn-m button{min-height:40px;padding:4px 12px;font-size:14px}
+.mn-masques .mn-m span{flex:1;min-width:0}.mn-masques .mn-m button{min-height:44px;padding:4px 12px;font-size:14px}
 `;
 const st=document.createElement("style");st.textContent=css;document.head.appendChild(st);
 
@@ -304,8 +307,11 @@ function decorerEpisodes(){
     const O=window.optFiche&&window.optFiche(),SO=O&&O.d&&(O.d.saisons||[]).find(x=>+x.n===+s);
     const chez=SO&&SO.fichiers||0,tot=chez||(S&&S.total)||0,nv=S?Math.min(S.vus,tot||S.vus):0,partiel=SO&&SO.episodes&&chez&&chez<SO.episodes;
     const pct=tot?Math.round(100*nv/tot):0;
-    sz.innerHTML=`<div class="vu-txt">${S?`<b>${nv} épisode${nv>1?"s":""} vu${nv>1?"s":""} sur ${tot}</b>${partiel?` · ${chez} sur ${SO.episodes} chez toi`:""}`:`Saison ${s} : pas dans la bibliothèque de la télé`}${p&&+p.s===+s?` · Reprendre à l'épisode ${+p.e}`:""}${S?`<div class="vu-barre"><i style="width:${pct}%"></i></div>`:""}</div>
+    /* L2 (27/12) : « Reprendre à l'épisode N » devient un lien qui amène à la ligne de l'épisode ; le bloc n'est réécrit que s'il change */
+    const rep=p&&+p.s===+s?` · <button type="button" class="vu-rep" data-vu-rep="${+p.e}" aria-label="Aller à l'épisode ${+p.e} dans la liste">Reprendre à l'épisode ${+p.e}</button>`:"";
+    const hz=`<div class="vu-txt">${S?`<b>${nv} épisode${nv>1?"s":""} vu${nv>1?"s":""} sur ${tot}</b>${partiel?` · ${chez} sur ${SO.episodes} chez toi`:""}`:`Saison ${s} : pas dans la bibliothèque de la télé`}${rep}${S?`<div class="vu-barre"><i style="width:${pct}%"></i></div>`:""}</div>
       <button type="button" data-vu="saison" aria-label="Actions de la saison ${s} : tout marquer vu ou non vu, toute la série" title="Saison : tout marquer vu / non vu">${ic("ellipsis")}</button>`;
+    if(sz.dataset.h!==hz){sz.dataset.h=hz;sz.innerHTML=hz}
   }else if(sz)sz.remove();
   let at=bloc.querySelector(".vu-attente");
   const A=(d&&d.attente)||[];
@@ -366,15 +372,25 @@ function menuEpisode(s,e,extra){
   const S=d&&d.saisons&&d.saisons[String(s)];
   feuille(`${o.titre||""} · ${tag}`,`${esc(x.titre||"")}${x.titre?" · ":""}${x.etat==="vu"?"vu"+(x.vu_le?" le "+esc(x.vu_le):""):x.etat==="encours"?"en cours ("+x.pct+" %)":"pas encore vu"}${S?` · saison ${s} : ${S.vus}/${S.total} vus`:""}`,items);
 }
+/* L2 (27/12) : seuls les épisodes que la télé connaît et pas encore vus sont envoyés (avant : 1 à N, un par un, absents compris),
+   par paquets de PAQUET envois en parallèle ; un seul message et un seul « Annuler » pour le lot */
+const PAQUET=8;
+async function parPaquets(liste,f){const out=[];for(let i=0;i<liste.length;i+=PAQUET)out.push(...await Promise.all(liste.slice(i,i+PAQUET).map(f)));return out}
+function aMarquerJusqua(S,e){
+  if(!S||!S.episodes)return [];
+  return Object.keys(S.episodes).map(Number).filter(i=>i>=1&&i<=e&&S.episodes[String(i)]&&S.episodes[String(i)].etat!=="vu").sort((a,b)=>a-b);
+}
 async function marquerJusqua(o,s,e){
-  /* plusieurs actions « épisode » : la station les applique dans l'ordre ; un seul « Annuler » pour le lot */
   const d=FI&&FI.d,S=d&&d.saisons&&d.saisons[String(s)];
-  const ids=[];
-  for(let i=1;i<=e;i++){const x=S&&S.episodes[String(i)];if(x&&x.etat==="vu")continue;
-    const r=await post("/w/vus/marquer",{type:o.type,tmdb:+o.tmdb,portee:"episode",action:"vu",saison:s,episode:i,titre:o.titre||""});if(r.ok)ids.push(r.id)}
-  if(!ids.length){msg("Déjà vus jusque-là.");return}
-  annulable(`S${ee(s)}E01 à E${ee(e)} : marqués vus · envoyé à la télé dès qu'elle est libre.`,async()=>{
-    for(const i of ids)await post("/w/vus/annuler",{id:i});
+  if(!S){msg("Cette saison n'est pas dans la bibliothèque de la télé.");return}
+  const L=aMarquerJusqua(S,e);
+  if(!L.length){msg("Déjà vus jusque-là.");return}
+  const R=await parPaquets(L,i=>post("/w/vus/marquer",{type:o.type,tmdb:+o.tmdb,portee:"episode",action:"vu",saison:s,episode:i,titre:o.titre||""}));
+  const ids=R.filter(r=>r&&r.ok).map(r=>r.id);
+  if(!ids.length){msg((R[0]&&R[0].message)||"Refusé.","err");return}
+  const n=ids.length,rate=L.length-n;
+  annulable(`${n} épisode${n>1?"s":""} marqué${n>1?"s":""} vu${n>1?"s":""} jusqu'à l'épisode ${e}${rate?` (${rate} non envoyé${rate>1?"s":""})`:""} · envoyé à la télé dès qu'elle est libre.`,async()=>{
+    await parPaquets(ids,i=>post("/w/vus/annuler",{id:i}));
     msg("Annulé.","ok");if(FI){FI.d=await lireEtat(o,true);majLigne();decorerEpisodes();suivre()}
   });
   if(FI){FI.d=await lireEtat(o,true);majLigne();decorerEpisodes();suivre()}
@@ -429,10 +445,22 @@ async function masquer(o,ou,retirer){
   else msg(r.message,"ok");
 }
 
+/* L2 (27/12) : « Reprendre à l'épisode N » : la liste défile jusqu'à la ligne, mise en valeur un instant par une classe (la ligne n'est pas réécrite) */
+let REPERE=null;
+function allerEpisode(n){
+  const r=document.querySelector(`#f-options .ep[data-ep="${+n}"]`);if(!r){msg(`Épisode ${+n} : pas dans la liste de cette saison.`);return}
+  const doux=!matchMedia("(prefers-reduced-motion: reduce)").matches;
+  r.scrollIntoView({behavior:doux?"smooth":"auto",block:"center"});
+  const tt=r.querySelector(".tt");if(tt)tt.focus({preventScroll:true});
+  if(REPERE){clearTimeout(REPERE.t);REPERE.r.classList.remove("vu-repere")}
+  r.classList.add("vu-repere");REPERE={r,t:setTimeout(()=>{r.classList.remove("vu-repere");REPERE=null},1600)};
+}
+
 /* clics, clavier et appui long */
 let avaler=false;
 document.addEventListener("click",e=>{
   if(avaler){avaler=false;e.preventDefault();e.stopPropagation();return}
+  const rp=e.target.closest("[data-vu-rep]");if(rp){e.preventDefault();allerEpisode(+rp.dataset.vuRep);return}   /* L2 (27/12) */
   const t=e.target.closest("[data-vu]");
   if(t){
     const a=t.dataset.vu;
@@ -463,7 +491,7 @@ const finLp=e=>{if(lp&&(e.type!=="pointermove"||Math.hypot(e.clientX-lp.x0,e.cli
 appuiLong("#fiche .ep[data-ep]",el=>{if(!enfants()&&FI&&FI.d&&FI.d.connu)menuEpisode(saisonCourante(),+el.dataset.ep)});
 appuiLong("#l-reprendre .ac-c",el=>{   /* lot Accueil : tuiles en paysage (accueil.js) */
   const b=el,o=b&&CARTES.get(b.dataset.k);if(!o||enfants())return;
-  const m=/S(\d+) · É(\d+)/.exec(o.sous||""),prochain=!!o.suite;
+  const m=/S(\d+)(?:E| · É)(\d+)/.exec(o.sous||""),prochain=!!o.suite;   /* vague 3 lot 12 : « S1 · É2 » et « S01E02 » */
   const items=[{ic:"eye-off",l:"Retirer de « Reprendre »",sous:"sur cette page seulement ; revient s'il est relu",fn:()=>masquer(o,"reprendre")}];
   if(o.type==="movie")items.push({ic:"rotate-ccw",l:"Reprendre du début",sous:"efface le point de reprise sur la télé",fn:()=>marquer(o,"film","debut",null,null,"Point de reprise effacé")},
     {ic:"circle-check",l:"Marquer vu",fn:()=>marquer(o,"film","vu",null,null,"Marqué vu")});
@@ -611,4 +639,8 @@ new MutationObserver(lienVues).observe(document.querySelector("main")||document.
 lienVues();
 chargerMasques();
 document.querySelectorAll(".profils button").forEach(b=>b.addEventListener("click",()=>setTimeout(()=>{ST.clear();chargerMasques()},500)));
+
+/* vague 3, lot 9 (« Où en es-tu ? ») : dans ou_en_es.js, au second paquet (intégration du 27/12 : premier paquet sous 170 Ko compressés) ;
+   il reprend ces fonctions de vus.js telles quelles. */
+window.vusInterne={post,enfants,annulable,feuille,saisonCourante,rafraichirReprendre};
 })();

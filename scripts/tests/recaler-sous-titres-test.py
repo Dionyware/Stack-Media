@@ -6,10 +6,11 @@ refusée ; répliques perdues ou chevauchées refusées ; v2 : coupure à faible
 retiré, fichier double (épisodes bout à bout, épisode absent refusé), accord de parole, SRT neuf ; lecture/écriture SRT et ASS sans rien changer d'autre que les temps ;
 --appliquer n'écrase jamais ; --retour ne retire que ce qui est au journal et inchangé."""
 import importlib.util, json, os, sys, tempfile
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 import numpy as np
 T = tempfile.mkdtemp()
 os.environ['RECALER_SAUV'] = T + '/sauv'
-s = importlib.util.spec_from_file_location('rs', '/srv/media-stack/scripts/qualite/recaler-sous-titres.py')
+s = importlib.util.spec_from_file_location('rs', PILE + '/scripts/qualite/recaler-sous-titres.py')
 RS = importlib.util.module_from_spec(s); s.loader.exec_module(RS)
 ok = ko = 0
 def verif(nom, c):

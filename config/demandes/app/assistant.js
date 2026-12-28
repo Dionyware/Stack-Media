@@ -11,6 +11,12 @@ const css=`
 .micro[aria-pressed="true"]{background:var(--bad);color:#fff;border-color:var(--bad);animation:as-puls 1.1s infinite}
 @keyframes as-puls{50%{box-shadow:0 0 0 8px #ff727233}}
 #as-barre .sous{margin:6px 2px 0;font-size:12px;color:var(--dim)}
+#d-panneau #as-barre .as-dicter,#as-barre .as-dicter{display:flex!important;align-items:center;gap:6px;font-size:14px;color:var(--t2,var(--dim));margin:8px 2px 0}
+#as-barre .as-dicter>svg{width:16px;height:16px;flex:none}#as-barre .as-dicter .d-aide{margin:-12px 0 -12px -8px;flex:none;width:44px;height:44px}
+#d-panneau #as-barre .as-dicter-i[hidden]{display:none!important}#as-barre .as-dicter-i{font-size:14px;line-height:1.45;color:var(--t2,var(--dim));margin:4px 2px 0}
+#as-barre .micro[hidden],#as-dlg .micro[hidden],#d-micro[hidden]{display:none!important}
+#d-micro{flex:none;width:44px;min-width:44px;height:44px;min-height:44px;border-radius:999px;padding:0;display:grid;place-items:center;background:var(--s2,var(--card));color:var(--t1,var(--txt));border:0}
+#d-micro svg{width:22px;height:22px}#d-micro[aria-pressed="true"]{background:var(--bad);color:#fff;animation:as-puls 1.1s infinite}
 dialog#as-dlg{width:min(680px,100%);max-width:100%;height:min(92dvh,900px);max-height:100dvh;margin:auto auto 0;border:1px solid var(--line);border-radius:18px 18px 0 0;background:var(--bg);color:var(--txt);padding:0;overflow:hidden}
 dialog#as-dlg[open]{display:flex;flex-direction:column}
 dialog#as-dlg::backdrop{background:#000a}
@@ -81,7 +87,20 @@ function notePied(){
   document.querySelectorAll("#as-barre .micro,#as-dlg .micro").forEach(b=>{if(!VOIX)b.title="Dicter avec la touche micro du clavier"});
 }
 notePied();
-if(!SECURE){const p=document.createElement("p");p.className="sous";p.innerHTML=`Micro : page en HTTP, le navigateur le bloque. <a href="${lienPage(true)}" rel="noopener">Ouvrir en HTTPS</a>${parTailscale()?"":` · <a href="/ca-maison.crt">installer le certificat (une fois)</a>`}`;barre.appendChild(p)}
+/* idees-vague2-a (26/12) : recherche à la voix dans la loupe. Micro intégré seulement s'il marche (reconnaissance vocale du navigateur ET adresse
+   sécurisée) ; sinon aucun bouton micro inopérant : une ligne discrète renvoie au micro du clavier (dictée de l'iPhone, marche partout), le
+   pourquoi derrière (i). La phrase dictée suit le même chemin qu'une phrase tapée : recherche de titres, ou l'assistant pour une envie. */
+const IOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+if(!VOIX){
+  barre.querySelectorAll(".micro").forEach(b=>b.hidden=true);dlg.querySelectorAll(".micro").forEach(b=>b.hidden=true);
+  const p=document.createElement("p");p.className="sous as-dicter";
+  p.innerHTML=`${ic("mic")}<span>Pour parler : touche le micro du clavier${IOS?" de l'iPhone":""}</span><button type="button" class="d-aide" aria-expanded="false" aria-controls="as-dicter-i" aria-label="Explication : parler au lieu d'écrire">${ic("info")}</button>`;
+  const i=document.createElement("p");i.id="as-dicter-i";i.className="sous as-dicter-i";i.hidden=true;
+  i.textContent=SECURE?"Ce navigateur ne sait pas écouter lui-même. Le micro du clavier écrit ce que tu dis dans le champ, puis touche Envoyer."
+    :"Le micro de la page ne marche qu'avec l'adresse sécurisée de l'application. Le micro du clavier, lui, marche partout : il écrit ce que tu dis dans le champ, puis touche Envoyer.";
+  p.querySelector("button").addEventListener("click",ev=>{i.hidden=!i.hidden;ev.currentTarget.setAttribute("aria-expanded",String(!i.hidden))});
+  barre.appendChild(p);barre.appendChild(i);
+}
 
 const hm=m=>m;
 function ajouterMoi(t){const d=document.createElement("div");d.className="as-moi";d.textContent=t;fil.appendChild(d);defiler()}
@@ -100,7 +119,7 @@ function carteHtml(o,rep){
   else if(o.ou==="a_venir")bt+=`<button type="button" data-a="prevenir" data-k="${k}">${ic("bell")} Me prévenir</button>`;
   bt+=o.dans_liste?`<button type="button" data-a="liste_retirer" data-k="${k}">${ic("check","l")} Dans ma liste</button>`:`<button type="button" data-a="liste_ajouter" data-k="${k}">${ic("plus")} Ma liste</button>`;
   return `<article class="as-carte">${img}<div><h4>${esc(o.titre)}${o.annee?` <span>(${+o.annee})</span>`:""}</h4>
-    <div class="ou">${esc(o.ou_txt||"")}${o.statut_txt?" · "+esc(o.statut_txt):""}${o.duree_txt?" · "+esc(o.duree_txt):""}${o.ta_note?" · "+esc(o.ta_note):""} ${tech}</div><p class="rs">${esc(o.raison||"")}</p><div class="as-btn">${bt}</div></div><div class="as-lec" id="lec-${k.replace(/[^a-z0-9]/gi,"_")}"></div></article>`;
+    <div class="ou">${esc(o.ou_txt||"")}${o.statut_txt?" · "+esc(o.statut_txt):""}${o.duree_txt?" · "+esc(o.duree_txt):""}${o.ta_note?" · "+esc(o.ta_note):""} ${tech}</div>${o.raison&&o.raison!==o.ou_txt?`<p class="rs">${esc(o.raison)}</p>`:""}<div class="as-btn">${bt}</div></div><div class="as-lec" id="lec-${k.replace(/[^a-z0-9]/gi,"_")}"></div></article>`;
 }
 function rendreFinal(f,rep){
   rep.innerHTML="";
@@ -178,7 +197,7 @@ function dicter(btn,champ){
   reco=new SR();reco.lang="fr-FR";reco.interimResults=true;reco.maxAlternatives=1;reco.continuous=false;
   btn.setAttribute("aria-pressed","true");let dernier="";
   reco.onresult=ev=>{dernier="";for(const r of ev.results)dernier+=r[0].transcript;champ.value=dernier.slice(0,300)};
-  reco.onerror=ev=>{if(ev.error==="not-allowed"||ev.error==="service-not-allowed")msg("Micro refusé : autorise-le dans les réglages du site.");else if(ev.error!=="no-speech"&&ev.error!=="aborted")msg("Dictée interrompue ("+ev.error+").")};
+  reco.onerror=ev=>{if(ev.error==="service-not-allowed")msg("Le micro de la page ne marche pas ici : touche le micro du clavier"+(IOS?" de l'iPhone":"")+".");else if(ev.error==="not-allowed")msg("Micro refusé : autorise-le dans les réglages du site.");else if(ev.error!=="no-speech"&&ev.error!=="aborted")msg("Dictée interrompue ("+ev.error+").")};
   reco.onend=()=>{btn.setAttribute("aria-pressed","false");const r=reco;reco=null;if(champ.value.trim()&&r&&dernier){champ.form.requestSubmit()}};
   try{reco.start()}catch(e){btn.setAttribute("aria-pressed","false");reco=null}
 }
@@ -190,6 +209,24 @@ barre.querySelector("#as-f0").addEventListener("submit",e=>{e.preventDefault();c
 dlg.querySelector("#as-f1").addEventListener("submit",e=>{e.preventDefault();const t=q1.value;q1.value="";envoyer(t)});
 barre.querySelector("#as-mic0").addEventListener("click",e=>{if(!VOIX&&!SECURE){dicter(e.currentTarget,q0);return}dicter(e.currentTarget,q0)});
 dlg.querySelector("#as-mic1").addEventListener("click",e=>dicter(e.currentTarget,q1));
+/* idees-vague2-a : micro dans la loupe (seulement si la voix marche). Une envie (« un film court en 4K que je n'ai pas vu ») va à l'assistant ;
+   un titre (« Astérix ») va à la recherche de titres. Rien d'autre : chercher et proposer, aucune action nouvelle. */
+const ENVIE=/^(?:un|une|des|du|quelque|je|j'|on|propose|trouve|montre|cherche|mets|donne|recommande|conseille|qu'est|quoi)(?![\p{L}])|(?<![\p{L}])(?:films?|séries?|dessins? animés?|documentaires?|pas vu|déjà vu|4k|courte?|ce soir|drôle|à regarder|comme)(?![\p{L}])/iu;
+function versLoupe(t){
+  t=String(t||"").trim().slice(0,300);if(!t)return;
+  const q=document.getElementById("q");
+  if(ENVIE.test(t)&&t.split(/\s+/).length>=2||!q){q0.value=t;barre.querySelector("#as-f0").requestSubmit();return}
+  q.value=t;window._immediat=true;q.dispatchEvent(new Event("input"));window._immediat=false;q.blur();
+}
+window.assistantVersLoupe=versLoupe;
+if(VOIX){const rech=document.querySelector(".recherche"),q=document.getElementById("q");
+  if(rech&&q&&!document.getElementById("d-micro")){
+    barre.querySelectorAll("#as-mic0").forEach(b=>b.hidden=true);   /* un seul micro dans la loupe */
+    const b=document.createElement("button");b.type="button";b.id="d-micro";b.setAttribute("aria-label","Chercher à la voix");b.setAttribute("aria-pressed","false");b.innerHTML=ic("mic");
+    const an=document.getElementById("d-annuler");rech.insertBefore(b,an||null);
+    const tampon={value:"",form:{requestSubmit(){versLoupe(tampon.value)}},focus(){}};
+    b.addEventListener("click",()=>{tampon.value="";dicter(b,tampon)});
+  }}
 dlg.querySelector("#as-fermer").addEventListener("click",()=>dlg.close());
 dlg.addEventListener("click",e=>{if(e.target===dlg)dlg.close()});
 dlg.addEventListener("close",()=>{if(reco){try{reco.abort()}catch(e){}}});

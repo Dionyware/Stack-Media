@@ -11,7 +11,10 @@ Rayons, remplis dans cet ordre, sans doublon d'un rayon à l'autre (un rayon de 
   compléments, seulement s'il y a moins de 4 rayons : « Arrivés ce mois-ci » (arrivées réelles de nouveau.json, 30 jours) et
   « Les mieux notés, jamais vus » (note publique d'au moins 7,5 sur 10, 500 votes au moins).
 Toujours : titres chez toi seulement, jamais un titre vu par le profil, ni refusé (« Pas pour moi », note de 1 ou 2 étoiles) ;
-profil Enfants : seulement des titres dont la classification est connue et adaptée (règle de la page). Chaque titre a sa raison."""
+profil Enfants : seulement des titres dont la classification est connue et adaptée (règle de la page). Chaque titre a sa raison.
+À part (vague 3, lot 16) : « depart », les 20 titres les plus connus de la médiathèque (nombre de votes publics), variés par genre, communs à
+tous les profils : la page les propose à noter au démarrage d'un profil adulte (« Note dix titres que tu connais ») ; elle retire elle-même
+ce que le profil a déjà noté ou écarté."""
 import datetime
 
 import fonctions_commun as F
@@ -20,6 +23,8 @@ PAR_RAYON = 12
 MIN_RAYON = 4
 MAX_RAYONS = 6
 GENRES_NOM = {"Science-Fiction": "science-fiction", "Familial": "film familial", "Animation": "animation"}
+DEPART = 20               # vague 3, lot 16 : titres proposés à noter au démarrage d'un profil
+DEPART_PAR_GENRE = 3      # au plus 3 titres du même genre principal : une grille variée
 
 
 def _g(x):
@@ -29,6 +34,23 @@ def _g(x):
 def _carte(c, raison):
     return {"cle": c["cle"], "genre": c["genre"], "tmdb": c["tmdb"], "titre": c["titre"], "annee": c.get("annee"), "affiche": c["affiche"],
             "duree_min": c.get("duree_min"), "raison": raison}
+
+
+def depart(cat):
+    """Les titres les plus connus de la médiathèque (votes publics, puis note), au plus DEPART_PAR_GENRE par genre principal, DEPART en tout.
+    Un titre sans vote n'y entre pas. Ordre stable (votes, note, clé) : deux calculs sur les mêmes données donnent la même liste."""
+    l = sorted((c for c in cat if (c.get("votes") or 0) > 0 and c.get("titre")),
+               key=lambda c: (-(c.get("votes") or 0), -(c.get("note") or 0), c["cle"]))
+    out, par = [], {}
+    for c in l:
+        g = (c.get("genres") or ["?"])[0]
+        if par.get(g, 0) >= DEPART_PAR_GENRE:
+            continue
+        par[g] = par.get(g, 0) + 1
+        out.append(_carte(c, "%s%s." % (g, ", %s" % c["annee"] if c.get("annee") else "")))
+        if len(out) >= DEPART:
+            break
+    return out
 
 
 def catalogue(D):
@@ -241,8 +263,10 @@ def calculer(D, sagas_res=None, nouveau_res=None):
                      "un rayon de moins de %d titres n'est pas montré ; profil Enfants : titres adaptés seulement. Exception : le rayon "
                      "« Annoncés pour toi » (a_venir true), toujours le dernier, ne porte que des titres pas encore chez toi." % MIN_RAYON,
             "annonces_liees": lies,
+            "depart": depart(cat),
             "forme": "profils{profil: {rayons[{id, titre, raison, titres[{cle, genre movie|tv, tmdb, titre, annee, affiche, duree_min, raison}]}]}} "
                      "(rayons dans l'ordre d'affichage, %d titres au plus par rayon) ; rayon « annonces-pour-toi » (seulement s'il a au moins %d titres liés à ce que "
                       "le profil a vu ou noté) : a_venir true, titres[{… + a_venir true, t (epoch de la prochaine date)|null, estimee, quand (phrase), "
-                      "saga (id de sagas.json)|null, saison|null, dans_radarr}] ; annonces_liees{profil: nombre de titres annoncés liés}" % (PAR_RAYON, MIN_RAYON),
+                      "saga (id de sagas.json)|null, saison|null, dans_radarr}] ; annonces_liees{profil: nombre de titres annoncés liés} ; "
+                      "depart[{cle, genre, tmdb, titre, annee, affiche, duree_min, raison}] (au plus %d titres connus, variés par genre, communs aux profils)" % (PAR_RAYON, MIN_RAYON, DEPART),
             "profils": profils}

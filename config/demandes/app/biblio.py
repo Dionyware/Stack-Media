@@ -8,7 +8,7 @@ existante media-kodi-biblio (ligne « Delete » dans data/biblio-file.jsonl, fic
 
 Suppression (« Vu, à supprimer ? ») : uniquement sur appui explicite, titre par titre (ou sélection + confirmation), revalidée côté serveur :
   - le titre doit figurer dans la proposition du moment (vu, terminé depuis N jours, non gardé) ;
-  - Radarr/Sonarr DELETE avec deleteFiles=true : les fichiers vont dans la CORBEILLE de l'Arr (corbeille.JOURS = 14 jours depuis le 25/12, /data/library/.corbeille/*),
+  - Radarr/Sonarr DELETE avec deleteFiles=true : les fichiers vont dans la CORBEILLE de l'Arr (délai : corbeille.JOURS, seule valeur à lire, réduit le 26/12 ; audits-20261227 : nombre jamais recopié ici, /data/library/.corbeille/*),
     jamais de suppression directe de fichier ici ;
   - chemins admis : pool WD (/data/library/movies|tv) ; Trident (/data/trident/films|series) seulement si le réglage « trident » est activé ;
     jamais « Dossier privé 1 », « Photos », disque USB, chemin avec « .. ».
@@ -17,7 +17,7 @@ Séries en pause : série commencée, sans lecture depuis 60 j -> « Reprendre �
 (Sonarr monitored=false, rien supprimé, « Reprendre le suivi » remet monitored=true). Jamais automatique.
 Réglages : data/biblio-reglages.json (jours_film, jours_serie, jours_abandon, trident)."""
 import datetime, json, os, re, sys, threading, time
-try:   # pwa-suite-20261224 : délai de la corbeille (14 jours), lu à un seul endroit (corbeille.py)
+try:   # pwa-suite-20261224 : délai de la corbeille (corbeille.JOURS ; audits-20261227 : nombre jamais recopié ici), lu à un seul endroit (corbeille.py)
     import corbeille
 except ImportError:   # module chargé par son chemin (essais) : corbeille.py est à côté
     import importlib.util as _iu, os as _os
@@ -324,7 +324,7 @@ def series_pause():
             continue
         se, ep = eps.get(s["id"], (0, 0))
         sortie.append({"type": "tv", "tmdb": tmdb, "titre": s["titre"], "vus": s["vus"], "total": s["total"], "der": court(d), "jours": (a - d).days,
-                       "dernier": "S%02dE%02d" % (se, ep) if se or ep else "", "poster": CTX["portail"]._affiche_arr(t) if t else ""})
+                       "dernier": "S%d · É%d" % (se, ep) if se or ep else "", "poster": CTX["portail"]._affiche_arr(t) if t else ""})
     sortie.sort(key=lambda x: -x["jours"])
     return sortie, arretees
 
@@ -478,7 +478,7 @@ def action(c, profil):
             msg = "Protégé du ménage : ce titre ne sera plus proposé à la suppression."   # pwa-bugs-20261222 : vocabulaire du lot 7
         elif a in ("pause_reprendre", "pause_plus_tard"):
             ch["masque"][cle] = int(time.time() + (14 if a == "pause_reprendre" else 30) * 86400)
-            msg = "Bon visionnage : la série est à reprendre sur la télé." if a == "pause_reprendre" else "D'accord, rappel dans 30 jours."
+            msg = "C'est noté : elle n'est plus rappelée ici pendant 14 jours. Pour la regarder, ouvre sa fiche." if a == "pause_reprendre" else "D'accord, rappel dans 30 jours."
         elif a in ("pause_arreter", "pause_resuivre"):
             t = next((x for x in CTX["dispo"].titres_arr("tv") if x.get("tmdbId") == tmdb), None)
             if not t:

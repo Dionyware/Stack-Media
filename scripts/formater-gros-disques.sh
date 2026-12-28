@@ -8,8 +8,8 @@
 set -euo pipefail
 
 MODE="${1:-}"
-WD=/dev/disk/by-id/ata-WDC_WD63PURZ-85B4VY0_WD-WX72D22F81X4
-ST=/dev/disk/by-id/ata-ST8000DM004-2U9188_ZR15NRB0
+WD=/dev/disk/by-id/ata-MODELE_NUMERO-DE-SERIE
+ST=/dev/disk/by-id/ata-MODELE_NUMERO-DE-SERIE
 SAUV=/var/lib/autre-service/sauvegardes/media-disques-20261212
 MARQ="# --- médiathèque (formater-gros-disques.sh) ---"
 

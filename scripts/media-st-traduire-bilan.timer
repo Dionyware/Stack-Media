@@ -1,0 +1,11 @@
+# notifs-20261227 (point 3) : copié dans /etc/systemd/system/ après la fusion. Retour : systemctl disable --now media-st-traduire-bilan.timer
+[Unit]
+Description=Bilan des traductions de sous-titres de la nuit (07:05, apres l'arret de 07:00)
+
+[Timer]
+OnCalendar=*-*-* 07:05:00
+RandomizedDelaySec=2min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

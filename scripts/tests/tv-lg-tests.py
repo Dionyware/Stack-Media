@@ -4,6 +4,7 @@
 réveil par paquet magique UDP), faux Kodi (JSON-RPC), dossiers temporaires, faux secrets. Ne joint ni la vraie TV, ni la box, ni ntfy.
 Lancer : /srv/media-stack/outils/venv-tv-lg/bin/python -I scripts/tests/tv-lg-tests.py   (code 0 = tout vert)"""
 import asyncio, importlib.util, json, os, socket, stat, sys, tempfile, threading, time
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import websockets
@@ -151,7 +152,7 @@ os.environ.update(TV_LG_CLE=CLE, TV_LG_URL=f"ws://127.0.0.1:{tv.port}", TV_LG_IP
                   TV_LG_DONNEES=TMP + "/donnees", TV_LG_ETAT_HOTE=TMP + "/hote", TV_LG_VERROU=TMP + "/KODI-VERROU", TV_LG_ESSAI_SYSTEMD="1",
                   TV_LG_UID=str(os.getuid()), TV_LG_GID=str(os.getgid()),
                   MEDIA_STACK_RACINE=TMP + "/racine", KODI_RPC_HOTE="127.0.0.1:%d" % kodi_srv.server_address[1])
-spec = importlib.util.spec_from_file_location("tvlg", "/srv/media-stack/scripts/tv-lg.py")
+spec = importlib.util.spec_from_file_location("tvlg", PILE + "/scripts/tv-lg.py")
 T = importlib.util.module_from_spec(spec); spec.loader.exec_module(T)
 import lib_commun  # noqa: E402  (chargé par tv-lg.py depuis scripts/)
 NTFY = []
@@ -343,7 +344,7 @@ t0 = time.time(); c = T.appairer(2)
 verifier("personne n'accepte -> code 4 après le délai", c == 4 and time.time() - t0 < 6, c)
 
 print("== garde du chien de garde « écran noir »")
-spec2 = importlib.util.spec_from_file_location("ecran_noir", "/srv/media-stack/scripts/kodi-ecran-noir.py")
+spec2 = importlib.util.spec_from_file_location("ecran_noir", PILE + "/scripts/kodi-ecran-noir.py")
 EN = importlib.util.module_from_spec(spec2); spec2.loader.exec_module(EN)
 if hasattr(EN, "tv_eteinte_volontairement"):
     EN.TV_DRAPEAU = TMP + "/hote/eteinte-volontaire.json"

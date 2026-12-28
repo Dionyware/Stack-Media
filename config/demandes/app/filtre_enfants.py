@@ -20,7 +20,7 @@ VIDES = {"/w/foyer/semaine": {"ok": True, "semaine": "", "profils": {}}, "/w/foy
          "/w/retour": {"ok": False, "disponible": False}, "/w/a-choisir": {"ok": False, "films": [], "message": "Réservé aux profils adultes."},
          "/w/ensemble": {"ok": False, "message": "Réservé aux profils adultes."}}
 # type absent : ces routes ne parlent que d'une série, ou que d'un film
-SEUL = {"/w/serie/saisons": "tv", "/w/serie/episodes": "tv", "/w/mobile/saison": "tv", "/w/meme-saga": "movie"}
+SEUL = {"/w/serie/saisons": "tv", "/w/serie/episodes": "tv", "/w/serie/fr": "tv", "/w/serie/prochains": "tv", "/w/mobile/saison": "tv", "/w/meme-saga": "movie"}
 _MEMO, _V, _IDX = {}, threading.Lock(), {"src": None, "v": {}}
 
 

@@ -36,9 +36,20 @@
   ],
   "shortcuts": [
     {
-      "name": "Rechercher un titre",
-      "short_name": "Rechercher",
-      "url": "/#chercher",
+      "name": "Que regarder ce soir ?",
+      "short_name": "Ce soir",
+      "url": "/#ce-soir",
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Reprendre",
+      "short_name": "Reprendre",
+      "url": "/#reprendre",
       "icons": [
         {
           "src": "/icon-192.png",
@@ -50,6 +61,28 @@
       "name": "Télécommande",
       "short_name": "Télécommande",
       "url": "/#telecommande",
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Rechercher un titre",
+      "short_name": "Rechercher",
+      "url": "/#chercher",
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Télécommande en grand (salon)",
+      "short_name": "Salon",
+      "url": "/#salon",
       "icons": [
         {
           "src": "/icon-192.png",

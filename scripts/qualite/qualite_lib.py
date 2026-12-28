@@ -593,7 +593,9 @@ def rang_audio(codecs, sans_dts=None):
         elif re.search(r'dts[ .:_-]?x\b', t): r = 3 if sans_dts else 5
         elif 'truehd' in t: r = 4
         elif 'dts-hd ma' in t or 'dts hd ma' in t or 'dts-hd' in t and 'hra' not in t: r = 3
-        elif re.search(r'\b(l?pcm|flac)\b', t): r = 3          # qualite-preuve-20261223 : sans perte (avant : compte avec le reste, 1)
+        elif re.search(r'(?<![a-z0-9])(l?pcm(?!_(?:mu|a)law)|flac|alac)(?![a-z0-9])', t): r = 3   # qualite-preuve-20261223 : sans perte (avant : compte avec le reste, 1)
+            # vague1-20261226 : noms ffprobe compris (pcm_s24le, pcm_s16le : « _ » coupait \b, piste mesurée rangée 1) et ALAC sans perte comme
+            # dans dv-cm ; pcm_mulaw / pcm_alaw (compressés) restent dans le reste
         elif ('eac3' in t or 'dd+' in t or 'e-ac-3' in t or 'ddp' in t) and 'atmos' in t: r = 2
         elif t: r = 1
         else: r = 0
@@ -974,6 +976,22 @@ def sonder_si_besoin(db, f, film_id, force=False):
     db.commit()
     return dict(fichier_id=f['id'], film_id=film_id, chemin=f['path'], taille=f['size'], dv=r['dv'], hdr=r['hdr'], hauteur=r['hauteur'], codec=r['codec'], erreur=r['erreur'])
 
+def codec_box(mi):
+    """vague1-20261226 : codec vidéo d'un fichier POSSÉDÉ que la box (S922X) lit mal, d'après mediaInfo de Radarr : 'AV1' (pas de décodage
+    matériel) | 'AVC 10 bits' (décodé sans aide matérielle) | None. SIGNALEMENT SEULEMENT : le classement (tier) et les remplacements n'en
+    dépendent pas (décision de jmorin à prendre) ; même règle que versions_lib.compat_box côté page."""
+    vc = str((mi or {}).get('videoCodec') or '').upper().replace('.', '').replace('-', '')
+    try:
+        bits = int(float((mi or {}).get('videoBitDepth') or 0))
+    except (TypeError, ValueError):
+        bits = 0
+    if 'AV1' in vc:
+        return 'AV1'
+    dr = str((mi or {}).get('videoDynamicRangeType') or '')
+    if bits == 10 and ('264' in vc or 'AVC' in vc) and not dr:
+        return 'AVC 10 bits'
+    return None
+
 def etat_film(db, film, sonder=True):
     """Qualite REELLE du fichier actuel : dict(tier, audio, dv, hdr, res, qualite, langues, taille...) ou None si pas de fichier."""
     f = film.get('movieFile')
@@ -998,6 +1016,9 @@ def etat_film(db, film, sonder=True):
          'langues': codes_fichier(mi.get('audioLanguages')), 'taille': f['size'], 'fichier_id': f['id'], 'chemin': f['path'],
          'annonce': annonce_fichier(f), 'erreur': erreur, 'dr_radarr': dr,
          'edition': edition_fine(' '.join(x for x in (f.get('relativePath'), f.get('sceneName'), f.get('edition')) if x))}
+    cb = codec_box(mi)
+    if cb:                               # vague1-20261226 : champ ajouté seulement quand la box lit mal le fichier (sans effet sur le rang)
+        e['codec_box'] = cb
     try:
         regles_v2_fichier(e, f)
     except Exception as ex:              # une source illisible ne doit jamais casser l'etat d'un film : regles sans effet
@@ -1487,6 +1508,8 @@ def cadre_variable(cadres):
     c = [x for x in cadres or [] if x]
     return bool(c) and min(c) <= 2.0 and max(c) >= 2.2
 
+SEUIL_REMUX_MESURE = {2160: 30.0, 1080: 15.0}   # vague1-20261226 : copie de dv-cm.SEUIL_REMUX_MBITS (Mb/s vidéo) pour juger_mesure
+
 def juger_mesure(film, c, m, etat, duree_possede=0, pistes_possede=None):
     """Décision sur la version MESURÉE chez le débrideur (lot 2). m = {duree, w, h, cadence, debit_video, dv, hdr, pistes, cadres}.
     -> (verdict 'remplace' | 'a-choisir' | 'non', motif, c mesuré). Le nom ne compte plus : palier et son recalculés sur la mesure."""
@@ -1497,6 +1520,14 @@ def juger_mesure(film, c, m, etat, duree_possede=0, pistes_possede=None):
     if abs((m.get('cadence') or 24) - 25.0) < 0.01 and not re.search(r'(?i)\b(pal|25fps)\b', c['rel']['title']):
         return 'non', 'cadence 25 i/s (film accéléré de 4 %)', c
     sans_perte = any(rang_piste(p) >= 3 for p in m.get('pistes') or [])
+    # vague1-20261226 : « Remux » au nom mais débit MESURÉ trop bas pour un disque (même seuil que dv-cm : 30 Mb/s en 2160p, 15 en 1080p) :
+    # palier d'un encode Blu-ray, comme b2 actif. Borne haute prudente : débit vidéo estimé + 1,5 Mb/s par piste (= débit total du fichier) ;
+    # sous le seuil même ainsi, ce n'est pas un remux. Ne peut que RETIRER un remplacement (le candidat descend, rien n'est déclenché).
+    dv_mes, h_mes = m.get('debit_video') or 0, m.get('h') or 0
+    seuil = SEUIL_REMUX_MESURE.get(2160 if h_mes >= 1600 else 1080 if h_mes >= 1000 else 0)
+    if 'remux' in q.lower() and seuil and dv_mes > 0 and dv_mes + 1.5 * len(m.get('pistes') or []) < seuil:
+        q = re.sub(r'(?i)remux', 'Bluray', q)
+        c['faux_remux_mesure'] = True
     if 'web' in q.lower() and (m.get('h') or 0) >= 1600 and (m.get('debit_video') or 0) >= 60 and sans_perte:
         q = 'Remux-2160p'                 # WEB-DL à plus de 60 Mb/s avec piste sans perte : niveau disque (les deux Spider-Man IMAX)
     c['tier'] = tier_fichier(m.get('h') or 0, q, m.get('dv') or 'aucun', m.get('hdr') or 'SDR')

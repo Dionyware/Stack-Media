@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """naruto-absolu-20261225 : essais hors ligne des fonctions pures de scripts/qualite/ranger-absolu.py (numéro absolu, règle des animés,
 pertes, corbeille). Aucun réseau, aucun fichier de la médiathèque touché."""
-import importlib.util, sys
-s = importlib.util.spec_from_file_location('ra', '/srv/media-stack/scripts/qualite/ranger-absolu.py')
+import importlib.util, os, sys
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
+s = importlib.util.spec_from_file_location('ra', PILE + '/scripts/qualite/ranger-absolu.py')
 R = importlib.util.module_from_spec(s); s.loader.exec_module(R)
 ok = ko = 0
 def v(m, c, i=''):
@@ -42,7 +43,7 @@ v('chemins conteneur -> hôte', R.hote('/data/trident/series/N/a.mkv') == '/srv/
   and R.hote('/mnt/debrid/alldebrid/__all__/P/a.mkv') == '/srv/media/debrid/alldebrid/__all__/P/a.mkv')
 # image-origine-20261225 : contrôle de l'image AVANT de ranger (format d'origine, bandes, étirement, cadrage)
 import os, json, tempfile
-sys.path.insert(0, '/srv/media-stack/scripts/qualite')
+sys.path.insert(0, PILE + '/scripts/qualite')
 import image_origine as IO
 REG = [{'sonarr_id': 91, 'plages': [{'de': 1, 'a': 53, 'format': '4:3'}, {'de': 54, 'a': 500, 'format': '16:9'}]}]
 IO.regles = lambda chemin=None: REG

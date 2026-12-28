@@ -55,7 +55,7 @@ button.icone,.btn-icone{min-width:48px;padding:0 12px}
 /* repères : petits, neutres ; A / H en gris (l'orange de la TV n'est plus un code couleur sur la page) */
 .bd{font-size:12px;font-weight:600;letter-spacing:0;padding:2px 6px;border-radius:var(--r-s);border:0!important;line-height:1.35}
 .bd.tech,.bd.fel{background:rgba(0,0,0,.72);color:var(--t1)}
-.bd.bib,.bd.suivi,.bd.lang{background:var(--s3);color:var(--t1)}
+.bd.bib,.bd.suivi,.bd.lang,.bd.verif{background:var(--s3);color:var(--t1)}
 .bd.dispo{background:var(--bd-ok-fond);color:var(--bd-ok-txt)}
 .bd.encours{background:var(--bd-laiton-fond);color:var(--bd-laiton-txt)}
 .bd.bientot,.bd.cinema{background:rgba(0,0,0,.72);color:var(--t1)}
@@ -68,6 +68,7 @@ input::placeholder,textarea::placeholder{color:var(--t3);opacity:1}
 /* pastilles de filtre : pilule, 44 px */
 .puce{min-height:44px;border-radius:999px;border:0!important;background:var(--s2);color:var(--t1);font-size:14px;font-weight:600;padding:0 16px}
 .puce[aria-pressed="true"]{background:var(--t1);color:var(--sur-t1)}
+html body .puce[aria-pressed="true"] .n{color:inherit}
 .filtres select{min-height:44px;border-radius:999px!important;font-size:14px;padding:0 14px}
 /* fenêtres : panneau s1, rayon 20, une seule ombre */
 dialog{background:var(--s1);border:0!important;border-radius:var(--r-l);box-shadow:var(--ombre)}
@@ -92,6 +93,7 @@ dialog::backdrop{background:var(--voile);backdrop-filter:none}
 .d-bulle{display:block;max-width:560px;margin:4px 0 8px;padding:12px 14px;border-radius:var(--r);background:var(--s2);color:var(--t2);font-size:14px;font-weight:400;line-height:1.45;letter-spacing:0}
 .d-bulle[hidden]{display:none}
 /* repli (« details ») : résumé à droite, chevron */
+main>.vue>section:first-child,main>.vue>section:first-child>h2:first-child{margin-top:0}   /* lot A 26/12 (constat 14) : pas de marge haute en plus sous l'en-tête */
 details.d-repli{background:var(--s1);border-radius:var(--r);margin:8px 0}
 details.d-repli>summary{list-style:none;display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 16px;cursor:pointer;font-weight:600;color:var(--t1)}
 details.d-repli>summary::-webkit-details-marker{display:none}
@@ -195,12 +197,12 @@ dialog.d-feuille,dialog.vu-feuille{padding:0;width:100%;max-width:560px;max-heig
 @media(max-width:899px){
   nav.vues{height:auto;min-height:var(--nav-h);background:color-mix(in srgb,var(--s0) 96%,transparent)!important;border-top:0!important;box-shadow:0 -1px 0 var(--s3)}
   nav.vues a[data-v="collections"]{display:none!important}
-  nav.vues a[data-v="accueil"]{order:1}nav.vues a[data-v="ma-liste"]{order:2}nav.vues a[data-v="calendrier"]{order:3}
-  nav.vues #tv-pastille{order:4}nav.vues .onglet-plus{order:5}
+  /* audits-20261227 : plus de « order » ici : l'ordre affiché est celui du document (navigation.js range les liens), pour Tab et le lecteur d'écran.
+     Nettoyage sans effet visible : navigation.js imposait déjà order:0!important aux entrées de #nav5, ces règles ne servaient plus (reprise après contre-vérification) */
   nav.vues a,nav.vues .onglet-plus,nav.vues #tv-pastille{flex:1 1 0!important;min-width:0!important;font-size:12px!important;font-weight:400!important;color:var(--t2)}
   nav.vues a[aria-current="page"],nav.vues .onglet-plus.actif,nav.vues .onglet-plus[aria-expanded="true"]{color:var(--laiton)!important;font-weight:600!important}
   nav.vues a[aria-current="page"]::before,.onglet-plus.actif::before{display:none!important}
-  nav.vues #tv-pastille{all:unset;order:4;flex:1 1 0;display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:52px;
+  nav.vues #tv-pastille{all:unset;flex:1 1 0;display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:52px;
     font-size:12px;color:var(--t2);position:relative;cursor:pointer;-webkit-tap-highlight-color:transparent}
   nav.vues #tv-pastille .tv-txt{display:inline!important;font-size:12px}
   nav.vues #tv-pastille .ic{width:24px!important;height:24px!important}
@@ -262,7 +264,7 @@ dialog.d-feuille,dialog.vu-feuille{padding:0;width:100%;max-width:560px;max-heig
 @media(min-width:700px){#l-recents.rangee{grid-auto-columns:150px!important}}
 .rangee .tuile .act,.grille .tuile .act{display:none!important}
 .tuile .txt{padding:6px 2px 0!important}
-.tuile .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px!important}
+.tuile .t{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:break-word;white-space:normal;font-size:14px!important}
 .tuile .t .m{display:none}
 .rangee .tuile .m{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tuile .r{font-size:12px;color:var(--t2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -441,14 +443,18 @@ document.body.insertAdjacentHTML("afterbegin",`<svg xmlns="http://www.w3.org/200
 <symbol id="i-user-round" viewBox="0 0 24 24"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></symbol>
 <symbol id="i-smile" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" x2="9.01" y1="9" y2="9"/><line x1="15" x2="15.01" y1="9" y2="9"/></symbol>
 <symbol id="i-sliders-horizontal" viewBox="0 0 24 24"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></symbol>
+<symbol id="i-disc-3" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M6 12c0-1.7.7-3.2 1.8-4.2"/><circle cx="12" cy="12" r="2"/><path d="M18 12c0 1.7-.7 3.2-1.8 4.2"/></symbol>
 </svg>`);
 
 /* ---------- en-tête : titre de l'écran, loupe, profil ---------- */
 const haut=$("header .haut"),h1=$("header h1");
-const NOMS={accueil:"Médiathèque",calendrier:"Sorties",mediatheque:"Médiathèque",demandes:"Demandes",notifications:"Notifications",nuit:"Cette nuit",gouts:"Tes goûts","ma-liste":"Ma liste",collections:"Collections",gardes:"Gardés",bilan:"Bilan"};
+const NOMS={accueil:"Médiathèque",calendrier:"Sorties",mediatheque:"Médiathèque",demandes:"Demandes",notifications:"Notifications",nuit:"Cette nuit",gouts:"Tes goûts","ma-liste":"Ma liste",collections:"Collections",gardes:"Gardés",bilan:"Bilan",disques:"Mes disques"};   /* L3-navigation (27/12) : Mes disques avait le titre « Médiathèque » (« Pour toi » : plus bas, NOMS["pour-toi"]) */
 if(h1&&!h1.querySelector(".d-ecran"))h1.insertAdjacentHTML("afterbegin",`<span class="d-ecran">Médiathèque</span>`);
+/* L3-navigation (27/12) : chez les Enfants, l'onglet « Bientôt » ouvre un écran titré « Bientôt » ; le texte n'est réécrit que s'il change */
 function titreEcran(){const e=h1&&h1.querySelector(".d-ecran");if(!e)return;
-  e.textContent=document.body.classList.contains("d-cherche")?"Rechercher":(document.body.classList.contains("enfants")&&(document.body.dataset.vue||"accueil")==="accueil"?"Enfants":NOMS[document.body.dataset.vue]||"Médiathèque")}
+  const B=document.body,v=B.dataset.vue||"accueil",en=B.classList.contains("enfants");
+  const t=B.classList.contains("d-cherche")?"Rechercher":en&&v==="accueil"?"Enfants":en&&v==="calendrier"?"Bientôt":NOMS[v]||"Médiathèque";
+  if(e.textContent!==t)e.textContent=t}
 new MutationObserver(titreEcran).observe(document.body,{attributes:true,attributeFilter:["data-vue","class"]});titreEcran();
 let replie=false;
 addEventListener("scroll",()=>{const r=scrollY>24;if(r!==replie){replie=r;document.body.classList.toggle("d-replie",r)}},{passive:true});
@@ -476,7 +482,7 @@ $("#d-avatar").addEventListener("click",()=>{majAvatar();fProfil.showModal()});
 
 /* ---------- « Plus » : feuille groupée ; Médiathèque, Séance, Aide y sont rangées ---------- */
 const mp=$("#menu-plus"),bp=$("#onglet-plus");
-if(bp){bp.innerHTML=`${ico("ellipsis")}<span>Plus</span>`;bp.setAttribute("aria-label","Plus : Collections, Mes notes, Gardés, Bilan, Séance, Médiathèque, Aide")}
+if(bp){bp.innerHTML=`${ico("ellipsis")}<span>Plus</span>`;bp.setAttribute("aria-label","Plus : Demandes, Pour toi, Mes notes, Gardés, Bilan, Santé, Réglages, Aide")   /* decisions-20261226 : Collections, Séance et Médiathèque ne sont plus dans Plus (25/12) */}
 function rangerPlus(){
   if(!mp||mp.dataset.d)return;mp.dataset.d="1";
   const coll=document.createElement("a");coll.href="#collections";coll.dataset.mv="collections";
@@ -543,6 +549,8 @@ if(q)q.addEventListener("focus",()=>{if(!document.body.classList.contains("d-che
 const enfants=()=>document.body.classList.contains("enfants");
 const allerVue=v=>()=>{fermerRecherche();const a=document.querySelector(`nav.vues a[data-v="${v}"]`);if(a)a.click()};
 const allerPlus=v=>()=>{const a=document.querySelector(`#menu-plus [data-mv="${v}"]`);fermerRecherche();if(a)a.click()};   /* même geste que l'entrée de « Plus » */
+/* L3-navigation (27/12) : feuille ouverte après la fermeture de la recherche (même délai que Réglages), si son script est chargé */
+const apresRech=(nom,...a)=>()=>{fermerRecherche();setTimeout(()=>{const f=window[nom];if(typeof f==="function")f(...a);else msg("Pas encore prêt : réessaie dans un instant.")},60)};
 /* j : absent du profil Enfants (cet écran n'existe pas chez lui) ; te : nom de l'onglet chez les enfants */
 const FONCTIONS=[
   {m:"mediatheque bibliotheque films series animes chez toi catalogue",t:"Médiathèque",s:"Tout ce qui est chez toi",i:"library",f:allerVue("mediatheque"),j:1},
@@ -554,7 +562,13 @@ const FONCTIONS=[
   {m:"nuit cette resume matin",t:"Cette nuit",s:"Ce que la station a fait pendant que tu dormais",i:"moon",f:allerPlus("nuit"),j:1},
   {m:"gouts ecarte pas pour moi",t:"Tes goûts",s:"Ce que tu as écarté ou demandé en plus",i:"thumbs-up",f:allerPlus("gouts"),j:1},
   {m:"notes noter note aime adore etoiles mes notes corriger",t:"Mes notes",s:"Changer ou retirer une note",i:"star",f:()=>{fermerRecherche();if(window.ouvrirMesNotes)window.ouvrirMesNotes();else location.hash="#mes-notes"}}   /* pwa-qualite-20261223 : sans entrée d'historique */,
-  {m:"telecommande tv tele pause volume langue audio sous titres lecture salon",t:"Télécommande",s:"Pause, volume, langue, sous-titres",i:"tv",f:()=>{fermerRecherche();const b=$("#tv-pastille");if(b)b.click()}},
+  {m:"telecommande tv tele pause volume langue audio sous titres lecture allumer eteindre",t:"Télécommande",s:"Pause, volume, langue, sous-titres",i:"tv",f:()=>{fermerRecherche();const b=$("#tv-pastille");if(b)b.click()}},
+  /* L3-navigation (27/12) : écrans que la loupe ne trouvait pas (« ce soir » menait à l'assistant, « salon » à la télécommande) ; j:1 = absent chez les Enfants */
+  {m:"salon tablette grand ecran plein",t:"Mode salon",s:"La télécommande en grand, pour une tablette",i:"tv",f:apresRech("ouvrirSalon")},
+  {m:"ce soir soiree quoi regarder",t:"Que regarder ce soir\u00a0?",s:"Trois idées parmi tes titres",i:"moon",f:apresRech("ceSoirOuvrir","")},
+  {m:"ensemble deux couple proposer voter",t:"À voir ensemble",s:"Les titres à regarder à deux",i:"users",f:apresRech("ensembleOuvrir"),j:1},
+  {m:"voyage vacances partir emporter",t:"Pour le voyage",s:"Trois films à télécharger avant de partir",i:"smartphone",f:apresRech("voyageOuvrir"),j:1},
+  {m:"disques disque dvd bluray blu ray copies ranger",t:"Mes disques",s:"Ranger les copies de tes disques",i:"disc-3",f:()=>{fermerRecherche();if(typeof window.disquesOuvrir==="function")window.disquesOuvrir();else msg("Pas encore prêt : réessaie dans un instant.")},j:1},
   {m:"collections sagas realisateurs vitrines",t:"Collections",s:"Sagas, réalisateurs, vitrines",i:"layout-grid",f:allerVue("collections")},
   {m:"telecharger telephone hors ligne train avion vlc infuse",t:"Télécharger sur ce téléphone",s:"Ouvre la fiche du titre puis « Télécharger »",i:"download",f:()=>{q.value="";q.focus();msg("Tape le titre à télécharger, puis touche « Télécharger » dans sa fiche.")},j:1},
   {m:"demander ajouter film serie nouveau",t:"Demander un titre",s:"Tape son nom ici, puis « Demander » dans la fiche",i:"plus",f:()=>{q.value="";q.focus()},j:1},
@@ -563,7 +577,13 @@ const FONCTIONS=[
   {m:"enfants profil parent changer",t:"Changer de profil",s:"Qui regarde ?",i:"user-round",f:()=>{fermerRecherche();$("#d-avatar").click()}},
   {m:"seance bandes annonces cinema semaine",t:"Séance de la semaine",s:"Bandes-annonces des sorties",i:"clapperboard",f:()=>{fermerRecherche();location.href="/w/seance"}},
   {m:"aide comment faire nouveautes quoi de neuf",t:"Aide",s:"Comment faire… et quoi de neuf",i:"circle-help",f:()=>{fermerRecherche();if(window.ouvrirAide)window.ouvrirAide("pas")}},
-  {m:"assistant envie idee conseil ce soir",t:"Demander à l'assistant",s:"« un thriller court en 4K »",i:"mic",f:()=>{const i=$("#as-barre input");if(i)i.focus()}},
+  /* remise-en-etat-20261226 : mots que la loupe ne trouvait pas (« version », « garder », « protéger », « vu », « prévenir », « streaming ») : la marche à suivre */
+  {m:"version versions choisir autre qualite 4k dolby vision prendre",t:"Choisir la version",s:"Fiche du film › Version et pistes (pas encore chez toi : Plus d'options)",i:"layers",f:()=>{q.value="";q.focus();msg("Tape le titre, puis dans sa fiche : « Plus d'options » › « Choisir la version ».")},j:1},
+  {m:"garder disque copie proteger protege menage",t:"Garder sur le disque, protéger du ménage",s:"Plus d'options et Gérer ce titre dans la fiche ; la liste : Gardés",i:"hard-drive",f:allerVue("gardes"),j:1},
+  {m:"vu non vu marquer vus deja vu",t:"Marquer vu ou non vu",s:"Fiche : la ligne sous le titre ; épisode : le rond devant son numéro",i:"circle-check",f:()=>{q.value="";q.focus();msg("Tape le titre, puis dans sa fiche touche la ligne « vu » sous le titre.")},j:1},
+  {m:"prevenir surveiller sortie pas encore sorti alerte",t:"Me prévenir à la sortie",s:"Fiche d'un titre à venir › « Me prévenir »",i:"bell",f:allerVue("calendrier"),j:1},
+  {m:"streaming regarder maintenant tout de suite",t:"Regarder en streaming",s:"Fiche › Plus d'options › Regarder en streaming ; épisode : « … »",i:"play",f:()=>{q.value="";q.focus();msg("Tape le titre, puis dans sa fiche : « Plus d'options » › « Regarder en streaming ».")},j:1},
+  {m:"assistant envie idee conseil",t:"Demander à l'assistant",s:"« un thriller court en 4K »",i:"mic",f:()=>{const i=$("#as-barre input");if(i)i.focus()}},
 ];
 const nrm=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
 function raccourcis(){
@@ -617,7 +637,7 @@ function chargerUne(){
     try{localStorage.setItem(uneCopie(),JSON.stringify({calcule:d.calcule,items:d.items}))}catch(e){}
     if(avant===apres)return;UNE_SRV=d.items;uneI=0;uneCle="";rendreUne()}).catch(()=>{});
 }
-document.addEventListener("visibilitychange",()=>{if(!document.hidden)chargerUne()});
+document.addEventListener("retour-app",()=>chargerUne());   /* lot A 26/12 : retour au premier plan limité (page.html) */
 document.addEventListener("click",e=>{const b=e.target.closest("[data-une-i]");if(b){uneI=+b.dataset.uneI;unePause=Date.now();rendreUne(true)}
   const f=e.target.closest("[data-une-dir]");if(f){uneI+=+f.dataset.uneDir;unePause=Date.now();rendreUne(true)}});
 une.addEventListener("pointerenter",e=>{if(e.pointerType==="mouse")une.dataset.survol="1"});
@@ -716,7 +736,7 @@ function detailDemande(k){
   const E=libelleEtat(d),mauvais=d.code==="echec"||d.code==="bloque";
   const etapes=(d.etapes||[]).map((n,i)=>{const cl=i<d.etape?"fait":(i===d.etape?"en"+(mauvais?" mauvais":""):"");
     return `<div class="etape ${cl}">${esc((i===1&&d.code==="attente")?"Attente meilleure version":n)}</div>`}).join("");
-  const det=d.code==="telechargement"?[d.vitesse>0?d.vitesse.toFixed(1)+" Mo/s":null,d.reste_s!=null?"reste "+dur(d.reste_s):null].filter(Boolean).join(" · "):"";
+  const det=d.code==="telechargement"?[d.vitesse>0?d.vitesse.toFixed(1).replace(".",",")+" Mo/s":null,d.reste_s!=null?"reste "+dur(d.reste_s):null].filter(Boolean).join(" · "):"";
   let pourquoi="";
   if(E.t==="À venir")pourquoi=`${esc(E.s||"")}. Le titre se télécharge tout seul à sa sortie en vidéo ; une notification arrive alors sur le téléphone.`;
   else if(d.code==="introuvable")pourquoi=d.type==="movie"?AIDE_INTROUVABLE_FILM:"Pas encore trouvé : une nouvelle recherche est faite automatiquement et régulièrement ; rien à faire de ton côté.";
@@ -743,7 +763,7 @@ document.addEventListener("click",e=>{
   const a=e.target.closest("dialog.d-feuille [data-a]");if(a){const dl=a.closest("dialog");setTimeout(()=>{if(dl.open&&!["relancer","annuler"].includes(a.dataset.a))dl.close()},0)}
 },true);
 /* repères techniques compacts : « Dolby Vision » -> « DV » (libellé complet au survol) */
-window.badgesTech=l=>(l||[]).map(b=>`<span class="bd ${b==="DV FEL"?"fel":"tech"}" title="${esc(b)}">${esc(b==="Dolby Vision"||b==="DV FEL"?"DV":b)}</span>`).join("");
+window.badgesTech=l=>(l||[]).map(b=>{const fel=b==="DV FEL"||b==="Dolby Vision FEL";return `<span class="bd ${fel?"fel":"tech"}" title="${esc(b)}">${esc(fel||b==="Dolby Vision"?"DV":b)}</span>`}).join("");   /* lot A 26/12 : « Dolby Vision FEL » (Collections) comme « DV FEL » */
 {const prev=window.rendreVue;if(typeof prev==="function")window.rendreVue=function(){const r=prev.apply(this,arguments);try{rendreUne()}catch(e){}return r}}
 try{if(VUE&&VUE.demandes&&VUE.demandes.length){rendreVue()}}catch(e){}
 
@@ -827,7 +847,7 @@ function ficheReplis(){
   blocs.forEach(b=>{
     const h=b.querySelector(":scope>h4"),t=h?h.textContent.trim():"";
     if(b.classList.contains("gerer"))return;
-    if(t==="Qualité et langue"){const q=[...b.querySelectorAll(".bd")].map(x=>x.textContent).slice(0,3).join(" · ");repli(b,"Version et pistes",esc(q))}
+    if(t==="Qualité et langue"){const q=[...b.querySelectorAll(".bd")].map(x=>x.textContent).slice(0,3).join(" · ")||b.dataset.res||"";repli(b,"Version et pistes",esc(q))}   /* correctif-sintel : sans badge, la langue mesurée */
     else if(t==="Sorties"){const p=b.querySelector(".bonne");repli(b,"Sorties",p?esc(p.textContent.slice(0,40)):"")}
     else if(/^(De |Avec)/.test(t)){const n=[...b.querySelectorAll(".casting>span")].slice(0,2).map(x=>x.firstChild.textContent).join(", ");repli(b,"Équipe",esc(n))}
   });
@@ -916,7 +936,8 @@ CSS.push(`
 `);
 const MEP={"tvb":{ic:"tv",l:"Lire sur la TV"},"regarder-ep":{ic:"play",l:"Regarder en streaming",s:"Tout de suite, sans rien garder"},
   "tel":{ic:"smartphone",l:"Sur ce téléphone",s:"Regarder ici ou télécharger"},"telecharger-ep":{ic:"plus",l:"Demander l'épisode",s:"Ajouté à la médiathèque"},
-  "surveiller":{ic:"bell",l:"Me prévenir à la diffusion",s:"Demandé tout seul à sa sortie"},"garder-ep":{ic:"hard-drive",l:"Garder sur le disque",s:"Copie sur le disque de la station"}};
+  "surveiller":{ic:"bell",l:"Me prévenir à la diffusion",s:"Demandé tout seul à sa sortie"},"garder-ep":{ic:"hard-drive",l:"Garder sur le disque",s:"Copie sur le disque de la station"},
+  "retirer-ep":{ic:"x",l:"Ne plus attendre",s:"Il ne sera plus téléchargé ; ce qui est là reste"}};   /* remédiation 27/12 : épisode encore attendu (options.js) */
 function cleBouton(b){if(b.classList.contains("tvb"))return "tvb";if(b.dataset.telEp)return "tel";if(b.dataset.g==="garder-ep")return "garder-ep";
   if(b.dataset.o==="telecharger-ep")return b.querySelector('use[href="#i-bell"]')?"surveiller":"telecharger-ep";return b.dataset.o||""}
 function episodes(){
@@ -941,6 +962,7 @@ function menuEp(r){
   const items=bs.map(b=>{const k=cleBouton(b),m=MEP[k];if(!m)return null;return {ic:m.ic,l:m.l,sous:m.s||"",fn:()=>b.click()}}).filter(Boolean);
   items.push({ic:"info",l:"Détails de l'épisode",sous:"Résumé, langues, fichier",fn:()=>{const d=r.querySelector("[data-detail]"),p=document.getElementById("det-"+e);if(d&&p&&p.hidden)d.click()}});
   const sp=$('#f-options .saisons [aria-pressed="true"]'),s=sp?+sp.dataset.saison:null;
+  if(window.signalerEp&&s!=null)window.signalerEp({saison:s,episode:e,titre,ligne:r},items);   /* idees-vague2-a : « Signaler un problème » (signaler.js) */
   /* un seul menu : actions de l'épisode, puis vu / non vu (vus.js) */
   if(window.vusMenuEpisode&&s!=null&&!enfants()&&window.vusMenuEpisode(s,e,items))return;
   const f=feuille("d-ep-menu","E"+String(e).padStart(2,"0")+" · "+titre);f.classList.add("d-ep-menu");
@@ -1034,7 +1056,7 @@ dialog>.fermer:focus-visible,dialog .fermer:focus-visible{outline:2px solid var(
 /* aide : « Comment faire… » */
 #aide{background:var(--s1)!important}
 #aide .aide-onglets{display:flex;gap:4px;background:var(--s2);border-radius:999px;padding:4px;margin:8px 0 16px}
-#aide .aide-onglets button{flex:1;min-height:40px;border-radius:999px;background:transparent;color:var(--t2);font-size:14px;position:relative}
+#aide .aide-onglets button{flex:1;min-height:44px;border-radius:999px;background:transparent;color:var(--t2);font-size:14px;position:relative}
 #aide .aide-onglets button::after{content:"";position:absolute;inset:-2px 0}
 #aide .aide-onglets button[aria-pressed="true"]{background:var(--s3);color:var(--t1)}
 .d-cf details{border-radius:0;margin:0}
@@ -1048,29 +1070,9 @@ dialog>.fermer:focus-visible,dialog .fermer:focus-visible{outline:2px solid var(
 .d-cf .d-cf-bt{padding:0 16px 16px 50px}
 .d-cf .d-cf-bt button{min-height:44px;font-size:14px;padding:0 16px}
 `);
-const CF=[
- {i:"plus",q:"Demander un film ou une série",p:["Touche la loupe en haut et tape le titre (les fautes sont tolérées).","Ouvre la fiche, puis « Demander ». Pas encore sorti : « Me prévenir », il sera demandé tout seul à sa sortie.","Le suivi est dans Accueil › En cours ; une notification arrive quand c'est prêt."],b:"Rechercher",f:()=>designRecherche.ouvrir()},
- {i:"tv",q:"Reprendre ma série sur la TV",p:["Accueil › Reprendre : touche l'affiche, puis « Lire sur la TV ».","Ou ouvre la fiche de la série : chaque épisode a son bouton TV."],b:"Ouvrir la télécommande",f:()=>{const b=document.getElementById("tv-pastille");if(b)b.click()}},
- {i:"download",q:"Télécharger un épisode pour le train",p:["Ouvre la fiche de la série, choisis la saison.","Sur la ligne de l'épisode, touche l'icône de téléchargement (Sur ce téléphone).","« Télécharger dans VLC » (fichier MKV) ou « Télécharger » (MP4) : le fichier original, en pleine qualité, se lit ensuite sans connexion."]}   /* pwa-qualite-20261223 : original d'abord */,
- {i:"folder-down",q:"Télécharger une saison entière",p:["Fiche de la série › choisis la saison.","« Plus d'options » (sous la fiche) › « Saison sur ce téléphone » : chaque épisode en pleine qualité (fichier original), un toucher par épisode."]},
- {i:"star",q:"Noter, corriger ou retirer une note",p:["Sur la fiche : touche la ligne « Pas encore noté / Ta note » sous le titre.","Toutes tes notes : Plus › Mes notes (ou tape « notes » dans la recherche)."],b:"Ouvrir Mes notes",f:()=>{if(window.ouvrirMesNotes)window.ouvrirMesNotes();else location.hash="#mes-notes"}},
- {i:"list-checks",q:"Marquer une saison comme vue",p:["Fiche de la série › choisis la saison.","Ligne « Saison N : x/y vus » › « … » › « Saison N : tout marquer vu ».","Un épisode seul : « … » sur sa ligne, ou le rond devant son numéro."]},
- {i:"bookmark",q:"Retrouver ce que j'ai gardé pour plus tard",p:["Onglet Ma liste (barre du bas).","Sur une fiche : « Ma liste » ajoute ou retire le titre."],b:"Ouvrir Ma liste",f:()=>{const a=document.querySelector('nav.vues a[data-v="ma-liste"]');if(a)a.click()}},
- {i:"hourglass",q:"Savoir pourquoi une demande n'arrive pas",p:["Accueil › En cours : touche la ligne de la demande.","La feuille dit l'étape, la raison (« À venir », « Pas encore trouvé »…) et ce que la station fait seule.","« Relancer la recherche » essaie de nouveau tout de suite."]},
- {i:"captions",q:"Changer la langue ou les sous-titres pendant la lecture",p:["Touche TV en haut de l'écran, à côté de la loupe.","Rubriques « Langue » et « Sous-titres » : touche le choix voulu."],b:"Ouvrir la télécommande",f:()=>{const b=document.getElementById("tv-pastille");if(b)b.click()}},
- {i:"user-round",q:"Passer en profil Enfants (et revenir)",p:["Touche le rond du profil en haut à droite.","Choisis Enfants ; revenir à Parent se fait de la même façon, sans code."],b:"Changer de profil",f:()=>{const b=document.getElementById("d-avatar");if(b)b.click()}},
- {i:"hard-drive",q:"Garder un titre sur le disque ou le protéger du ménage",p:["Fiche du titre › « Garder sur le disque » copie le fichier sur la station.","« Gérer ce titre » › « Protéger du ménage » : il ne sera jamais proposé à la suppression."]},
-];
-function aideCommentFaire(){
-  const AC=document.getElementById("aide-corps");if(!AC)return;
-  AC.innerHTML=`<div class="d-liste d-cf">${CF.map((x,i)=>`<details><summary>${ico(x.i)}<span>${esc(x.q)}</span></summary><ol>${x.p.map(p=>`<li>${esc(p)}</li>`).join("")}</ol>${x.b?`<div class="d-cf-bt"><button type="button" data-cf="${i}">${esc(x.b)}</button></div>`:""}</details>`).join("")}</div>
-  <p class="sous">Profil Enfants : dessins animés et films familiaux seulement ; rien ne se supprime depuis ce profil. Taper un mot comme « notes » ou « télécharger » dans la recherche mène aussi à la bonne fonction.</p>`;
-}
-{const aideB=document.querySelector('#aide [data-ao="pas"]');if(aideB)aideB.textContent="Comment faire…";
- const prev=window.ouvrirAide;if(typeof prev==="function")window.ouvrirAide=function(o){prev.apply(this,arguments);if(o!=="neuf")aideCommentFaire()};
- const A=document.getElementById("aide");
- if(A)A.addEventListener("click",e=>{const b=e.target.closest("[data-cf]");if(b){const x=CF[+b.dataset.cf];A.close();setTimeout(()=>x&&x.f(),50);return}
-   const o=e.target.closest('[data-ao="pas"]');if(o)setTimeout(aideCommentFaire,0)},true);}
+/* « Comment faire… » (contenu de l'aide) : dans design_suite.js, au second paquet (28/12, premier paquet sous 165 Ko compressés) ; même code,
+   avec ces fonctions de design.js : */
+window.designInterne={$,ico,feuille};
 /* états vides : l'action suivante */
 function videsActifs(){
   const L=document.querySelector("#l-liste>.vide");
@@ -1105,6 +1107,7 @@ html[data-theme="clair"] dialog.vu-feuille,html[data-theme="clair"] dialog#mes-n
 html[data-theme="clair"] dialog.vu-feuille *{border-color:var(--s3)}
 html[data-theme="clair"] .vu-feuille .vf-notes button[aria-pressed="true"][data-vn="aime_pas"],html[data-theme="clair"] .mn-ligne .nt-rang button[aria-pressed="true"][data-vn="aime_pas"]{color:#7A3A00}
 html[data-theme="clair"] .nt-stat.garde,html[data-theme="clair"] .nt-stat.partiel{color:#1E5B37}
+html[data-theme="clair"] .garde{color:#1E5B37}   /* vague3-audit : « Protégé du ménage » / « Gardé » en clair : 4,26:1 -> 6,9:1 */
 html[data-theme="clair"] .nt-stat.supprime{color:#7A3A00}
 html[data-theme="clair"] .nt-stat.streaming{color:var(--laiton)}
 html[data-theme="clair"] .bloc .bd.tech,html[data-theme="clair"] .d-repli .bd.tech,html[data-theme="clair"] .opt .bd.tech{background:var(--s2);color:var(--t1)}
@@ -1168,6 +1171,7 @@ function ouvrirReglages(){
   c.innerHTML=`<h3 class="d-groupe">Apparence</h3>
     <div class="d-seg" role="radiogroup" aria-label="Apparence">${THEMES.map(x=>`<button type="button" role="radio" data-theme-v="${x.v}" aria-checked="${x.v===v}">${ico(x.i)}${x.l}</button>`).join("")}</div>
     <p class="d-note">Automatique suit le réglage clair ou sombre de l'appareil. Le choix est gardé sur cet appareil seulement.</p>
+    ${window.lisibleSeg?window.lisibleSeg():""}
     <h3 class="d-groupe">À la une</h3>
     <div class="d-seg" role="radiogroup" aria-label="Défilement de « À la une »">${[["1","Défile tout seul"],["0","Fixe"]].map(([x,l])=>`<button type="button" role="radio" data-une-auto="${x}" aria-checked="${(uneAuto()?"1":"0")===x}">${l}</button>`).join("")}</div>
     <p class="d-note">« Fixe » : les propositions ne changent qu'au doigt, avec les flèches ou les points.</p>
@@ -1175,7 +1179,8 @@ function ouvrirReglages(){
     <div class="d-liste"><button type="button" class="d-ligne" data-d-reg="profil">${ico("user-round")}<span class="d-lib">Changer de profil<small>Qui regarde ?</small></span></button>${document.body.classList.contains("enfants")?"":`<button type="button" class="d-ligne d-chev" data-d-reg="profils">${ico("sliders-horizontal")}<span class="d-lib">Profils<small>Créer, renommer, couleur, profil enfant ; la TV</small></span></button>`}</div>
     <h3 class="d-groupe">Aide</h3>
     <div class="d-liste"><button type="button" class="d-ligne" data-d-reg="aide">${ico("circle-help")}<span class="d-lib">Comment faire…<small>Les tâches courantes pas à pas</small></span></button></div>`;
-  c.onclick=e=>{const u=e.target.closest("[data-une-auto]");if(u){try{localStorage.setItem("une-auto",u.dataset.uneAuto)}catch(x){}c.querySelectorAll("[data-une-auto]").forEach(x=>x.setAttribute("aria-checked",String(x===u)));if(u.dataset.uneAuto==="1")uneSuivante();else clearTimeout(uneMin);return}
+  c.onclick=e=>{if(window.lisibleClic&&window.lisibleClic(e,c))return;   /* vague 3, lot 11 : taille du texte (lisible.js) */
+    const u=e.target.closest("[data-une-auto]");if(u){try{localStorage.setItem("une-auto",u.dataset.uneAuto)}catch(x){}c.querySelectorAll("[data-une-auto]").forEach(x=>x.setAttribute("aria-checked",String(x===u)));if(u.dataset.uneAuto==="1")uneSuivante();else clearTimeout(uneMin);return}
     const b=e.target.closest("[data-theme-v]");if(b){window.designTheme.choisir(b.dataset.themeV);c.querySelectorAll("[data-theme-v]").forEach(x=>x.setAttribute("aria-checked",String(x===b)));return}
     const r=e.target.closest("[data-d-reg]");if(!r)return;f.close();
     setTimeout(()=>{if(r.dataset.dReg==="profil"){const a=$("#d-avatar");if(a)a.click()}else if(r.dataset.dReg==="profils"){if(window.profilsGerer)window.profilsGerer()}else{const a=$("#b-aide");if(a)a.click()}},60)};
@@ -1238,6 +1243,10 @@ CSS.push(`
   .d-fl svg{width:28px;height:28px}
   .d-rang:hover .d-fl:not([disabled]){opacity:1}
   .d-fl[disabled]{visibility:hidden}
+  /* fleche-20261226 : rien d'interactif sous la flèche → : en fin de rangée, la dernière carte s'arrête avant la flèche (48 px + la marge de 16 px
+     que la rangée déborde de son cadre) ; le défilement au clavier la laisse aussi hors de cette zone (avant : les boutons de note de « À noter »
+     sous la flèche dès que la rangée dépasse l'écran) */
+  html body .d-rang>.rangee{padding-right:64px!important;scroll-padding-right:64px}
 }
 /* fiche : fenêtre large en deux colonnes ; épisodes et options à droite */
 @media(min-width:1100px){
@@ -1276,19 +1285,17 @@ document.addEventListener("keydown",e=>{
   if(e.key==="?"&&!document.querySelector("dialog[open]")){e.preventDefault();ouvrirTouches();return}
   /* flèches dans une rangée d'affiches */
   if(e.key==="ArrowRight"||e.key==="ArrowLeft"){
+    /* remise-en-etat-20261226 : rails de l'accueil (accueil.js, 25/12) : même geste que les anciennes rangées */
+    const a=e.target.closest&&e.target.closest(".ac-rail .ac-c");
+    if(a){const L=[...a.closest(".ac-rail").querySelectorAll(".ac-c")],n=L[L.indexOf(a)+(e.key==="ArrowRight"?1:-1)];
+      if(n){e.preventDefault();n.focus({preventScroll:true});n.scrollIntoView({block:"nearest",inline:"nearest",behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth"})}return}
     const v=e.target.closest&&e.target.closest(".rangee .tuile");if(!v)return;
     const L=[...v.parentElement.querySelectorAll(":scope>.tuile")],i=L.indexOf(v),n=L[i+(e.key==="ArrowRight"?1:-1)];
     if(n){e.preventDefault();const b=n.querySelector(".vis")||n;b.focus({preventScroll:true});n.scrollIntoView({block:"nearest",inline:"nearest",behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth"})}
   }
 });
-function ouvrirTouches(){
-  const f=feuille("d-touches","Raccourcis clavier");const c=f.querySelector(".d-feuille-c")||f;
-  c.innerHTML=`<div class="d-touches"><kbd>/</kbd><span>Chercher un titre ou une fonction</span><kbd>Ctrl K</kbd><span>Chercher (Cmd K sur Mac)</span>
-    <kbd>Échap</kbd><span>Fermer la fiche, la fenêtre ou la recherche</span><kbd>← →</kbd><span>Passer d'une affiche à l'autre dans une rangée</span>
-    <kbd>Entrée</kbd><span>Ouvrir l'affiche sélectionnée</span><kbd>Clic droit</kbd><span>Menu du titre (vu, note, Ma liste…)</span><kbd>?</kbd><span>Cette aide</span></div>`;
-  if(!f.open)f.showModal();
-}
-window.designTouches=ouvrirTouches;
+/* feuille « Raccourcis clavier » : dans design_suite.js (28/12) ; « ? » tapé avant son arrivée l'ouvre dès qu'elle est là (bouchons.js). */
+function ouvrirTouches(){return window.designTouches()}
 FONCTIONS.push({m:"raccourcis clavier touches ordinateur pc mac",t:"Raccourcis clavier",s:"Sur ordinateur : /, Ctrl K, Échap, flèches",i:"keyboard",f:()=>{fermerRecherche();setTimeout(ouvrirTouches,60)}});
 /* rangées : flèches de défilement au survol (souris) ; la molette verticale fait défiler la rangée quand Maj est tenue (comportement du navigateur) */
 function flechesRangees(){
@@ -1306,7 +1313,10 @@ flechesRangees();
 /* clic droit sur une affiche : ouvre la fiche puis le menu du titre (vu / non vu, note, Ma liste… de vus.js) */
 document.addEventListener("contextmenu",e=>{
   if(!matchMedia("(pointer:fine)").matches)return;
-  const t=e.target.closest(".tuile");if(!t)return;const v=t.querySelector(".vis[data-a='fiche']");if(!v)return;
+  /* remise-en-etat-20261226 : aussi les affiches de l'accueil (accueil.js), de la Médiathèque et du Top (le clic droit n'y faisait plus rien depuis le 25/12) ;
+     « Reprendre » garde son propre menu (vus.js) */
+  const t=e.target.closest(".tuile,#ac-rayons .ac-c,#s-nouveau .ac-c,.md-t,.af-t");if(!t||t.closest("#l-reprendre"))return;
+  const v=t.matches("[data-a='fiche']")?t:t.querySelector(".vis[data-a='fiche']");if(!v)return;
   e.preventDefault();v.click();
   let n=0;const att=setInterval(()=>{n++;const pret=document.querySelector("#fiche[open] #f-titre");
     if(document.querySelector("dialog.vu-feuille[open]")||n>40||!document.querySelector("#fiche[open]")){clearInterval(att);return}
@@ -1434,7 +1444,7 @@ new MutationObserver(ms=>{for(const m of ms)m.addedNodes.forEach(n=>{if(n.nodeTy
   .observe($("main")||document.body,{childList:true,subtree:true});
 
 /* ---------- B3 : fiche : ligne « Version » en mots simples ---------- */
-const MOTS_V={"DV":"Dolby Vision","DV FEL":"Dolby Vision","Dolby Vision":"Dolby Vision","Atmos":"Dolby Atmos","TrueHD":"Dolby TrueHD","DTS-X":"DTS:X"};
+const MOTS_V={"DV":"Dolby Vision","DV FEL":"Dolby Vision","Dolby Vision FEL":"Dolby Vision","Dolby Vision":"Dolby Vision","Atmos":"Dolby Atmos","TrueHD":"Dolby TrueHD","DTS-X":"DTS:X"};
 /* [pur] badges techniques + lignes de détail du bloc « Qualité et langue » -> {chez, texte} ou null */
 function motsVersion(badges,det){
   const vus=new Set(),mots=[];
@@ -1623,7 +1633,7 @@ if((location.hash||"")==="#chercher")setTimeout(()=>{history.replaceState(null,"
 function suiviColis(d,pourquoi){
   const code=d.code||"",E=libelleEtat(d),avenir=E.t==="À venir",mauvais=code==="echec"||code==="bloque";
   const ici=(code==="disponible"||code==="partiel")?4:(code==="telechargement"||code==="import"||mauvais)?3:code==="attente"?2:1;
-  const dl=code==="telechargement"?[(+d.progres||0)+" %",d.vitesse>0?(+d.vitesse).toFixed(1)+" Mo/s":"",d.reste_s!=null?"reste "+dur(d.reste_s):""].filter(Boolean).join(" · "):"";
+  const dl=code==="telechargement"?[(+d.progres||0)+" %",d.vitesse>0?(+d.vitesse).toFixed(1).replace(".",",")+" Mo/s":"",d.reste_s!=null?"reste "+dur(d.reste_s):""].filter(Boolean).join(" · "):"";
   const sortie=avenir?String(E.s||"").replace(/^Pas encore sorti\s*/,"").replace(/^\(|\)$/g,"").replace(/^le /,"sortie le "):"";
   const E5=[
     {t:"Demandé",s:d.demande_le?"le "+d.demande_le:""},
@@ -1659,10 +1669,15 @@ function suiviColis(d,pourquoi){
 CSS.push(`
 #d-principal{padding:12px 16px 0;display:flex;flex-direction:column;gap:8px}
 #d-principal:empty{display:none}
+#d-principal .d-pr-reserve{height:52px}
+#d-principal .d-pr-rg{display:flex;flex-direction:column;justify-content:center;gap:2px;min-height:52px;margin:8px 0 0;padding:10px 14px;border:1px solid transparent}
+#d-principal .d-pr-rg>i{display:block;height:1.45em;font-size:16px}
+#d-principal .d-pr-rg>i+i{font-size:14px}
+#d-principal:has(>.rg-entree)>.d-pr-rg{display:none}
 #d-principal .d-pr-bt{width:100%;min-height:52px;border-radius:var(--r);background:var(--laiton-fond)!important;color:var(--sur-laiton)!important;border:0!important;font-weight:600;font-size:16px;display:inline-flex;align-items:center;justify-content:center;gap:8px}
 #d-principal .d-pr-bt:disabled{opacity:.6}
 #d-principal .d-pr-sec{width:100%;min-height:48px;border-radius:var(--r);background:var(--s2)!important;color:var(--t1)!important;border:0!important;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:8px}
-#d-principal .d-pr-sous{margin:0;font-size:14px;color:var(--t2);text-align:center}
+#d-principal .d-pr-sous{margin:0;font-size:14px;min-height:1.45em;color:var(--t2);text-align:center}
 #d-principal .d-pr-etat{margin:0;display:flex;gap:10px;align-items:flex-start;font-size:16px;line-height:1.45;color:var(--t1);background:var(--s1);border-radius:var(--r);padding:12px 14px}
 #d-principal .d-pr-etat svg{flex:none;width:20px;height:20px;margin-top:1px;color:var(--laiton-txt)}
 #d-principal .d-pr-etat b{font-weight:600}
@@ -1732,16 +1747,17 @@ async function demanderSerie(o,d,b){
   if(!S.length)return;
   const nom=o.titre||d.titre||"";
   if(!await confirmerFeuille("Demander la série",`« ${nom} » : ${S.length} saison${S.length>1?"s":""} ajoutée${S.length>1?"s":""} à la médiathèque de la maison.${d.langue_prevue?"\nLangue prévue : "+d.langue_prevue:""}`,"Demander la série"))return;
-  b.disabled=true;let ok=0,dern="";
+  b.disabled=true;let ok=0,dern="";const faites=[];
   for(const s of S){
     b.querySelector("span").textContent=`Demande de la saison ${s.n}…`;
     try{const r=await fetch("/w/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","X-Requested-With":"demandes"},
-      body:JSON.stringify({profil,action:"telecharger",type:"tv",tmdb:+o.tmdb,saison:s.n})});const x=await r.json();if(x.ok)ok++;else dern=x.message||"";
+      body:JSON.stringify({profil,action:"telecharger",type:"tv",tmdb:+o.tmdb,saison:s.n})});const x=await r.json();if(x.ok){ok++;faites.push(s.n)}else dern=x.message||"";
       if(x.refuse)break}catch(e){dern="service injoignable";break}
   }
-  msg(ok?`${ok} saison${ok>1?"s":""} demandée${ok>1?"s":""} : suivi dans « En cours ».`:(dern||"Demande impossible pour l'instant."));
+  msg(ok?`${ok} saison${ok>1?"s":""} demandée${ok>1?"s":""} : suivi dans Plus › Demandes.`:(dern||"Demande impossible pour l'instant."));
   b.querySelector("span").textContent=ok?"Série demandée":"Demander la série";
   try{chargerVue()}catch(e){}
+  if(ok&&window.progressionDemande)window.progressionDemande(o,faites);   /* 26/12 : « Demandé › Recherche des épisodes… » tout de suite (progression.js) */
   if(ok&&window.blocOptions)setTimeout(()=>window.blocOptions(o,d.saison),2500);
 }
 /* pwa-suite-20261224 : « Plus d'options » est rangé DANS #f-options (en dernier) : quand un module redessine le bloc, le repli part avec lui et
@@ -1776,8 +1792,55 @@ function phraseVersion(qualite,langue,secours){
   if(!parts.length)return lg?lg[0].toUpperCase()+lg.slice(1):"";
   return "En "+parts.join(" ")+(lg?", "+lg:"");
 }
+/* L1-fiche-film (27/12, v3 du 28/12) : place du bouton principal gardée dès l'ouverture, seulement quand un bouton est presque sûr : film chez toi
+   (« Lire sur la TV ») ou disponible (« Demander », hors profil Enfants et hors demande en cours). Ailleurs (séries, films sans action) rien n'est posé.
+   v3 : la place a la hauteur de ce qui la remplace : un bouton fantôme (52 px), l'écart, puis une ligne du dessous vide de même métrique (p.d-pr-sous,
+   une ligne de 14 px) ; pour un film chez toi hors Enfants, aussi la place de « Versions et qualité » (regarder.js, posée avec les options : le
+   fantôme .d-pr-rg s'efface par CSS dès que la vraie entrée est là, sans écriture). Rien n'est posé hors ligne. La place est retirée quand on sait
+   que rien ne viendra (titre refusé, /w/options en échec : ficheSansOptions). Une écriture à la pose, une au remplacement ; aucune minuterie. */
+/* v4 : une fois la place retirée (options refusées ou en échec), elle n'est plus reposée pour cette fiche (PR_NON, par fiche ouverte et titre) :
+   sinon le retrait, qui est une mutation, relançait ficheEssentiel par ficheReplis (60 ms) et la place revenait (boucle d'écritures ou place vide à demeure) */
+let PR_NON="";
+const ficheCarte=()=>{const b=$("#f-corps .fiche-act [data-k]");return b&&typeof CARTES!=="undefined"?CARTES.get(b.dataset.k)||null:null};
+const ficheRef=F=>window.ficheN+":"+(F&&F.tmdb||"");
+function reservePrincipale(O){
+  if(!$("#fiche").open||!$("#f-titre")||$("#d-principal")||typeof navigator!=="undefined"&&navigator.onLine===false||O&&O.d&&O.d.refuse)return;
+  const F=ficheCarte();
+  if(!F||PR_NON===ficheRef(F)||F.type!=="movie"||!(F.code==="bib"||F.code==="dispo"&&!enfants()&&!$("#f-corps .fiche-in .bd.encours")))return;
+  const z=zonePrincipale();if(!z)return;
+  z.innerHTML='<div class="d-pr-reserve" aria-hidden="true"></div><p class="d-pr-sous" aria-hidden="true"></p>'+(F.code==="bib"&&!enfants()?'<div class="d-pr-rg" aria-hidden="true"><i></i><i></i></div>':"");
+}
+/* L1 v3 : options en échec (hors ligne, serveur muet) : rien ne remplacera la place gardée, elle est retirée (options.js) */
+window.ficheSansOptions=()=>{PR_NON=ficheRef(ficheCarte());const z=$("#d-principal");if(z&&z.querySelector(":scope>.d-pr-reserve"))z.remove()};
+/* L1-fiche-film (27/12, v3 du 28/12) : film chez toi lu sur la TV : « Reprendre sur la TV » dès que la box a un point de reprise pour ce film
+   dans sa bibliothèque (reprise_tele, vus.py : c'est le seul cas où tv.py ouvre avec resume), même si la station le dit vu ; le temps qui reste
+   est celui de la box (reste_tele), sinon aucune heure. « Revoir sur la TV » si déjà vu et sans point de reprise ; sinon « Lire sur la TV » (en
+   cours d'après la station seulement : la box repart du début, l'heure se calcule sur la durée entière) ; dessous, le temps qui reste et l'heure
+   de fin, calculée une fois par fiche (aucune minuterie).
+   Profil Enfants (état vu non lu) : seulement « Se termine après 20 h » quand des heures de télé sont réglées et que le film les dépasse. */
+let FIN_K="",FIN_T="",PR_FTV="";
+const heureTxt=ms=>{const x=new Date(ms),m=x.getMinutes();return x.getHours()+" h"+(m?" "+String(m).padStart(2,"0"):"")};
+const dureeTxt=n=>n<60?n+" min":Math.floor(n/60)+" h "+String(n%60).padStart(2,"0");
+function finPlageEnfants(){try{const V=JSON.parse(localStorage.getItem("he-etat")||"null"),p=V&&V.plage;return p&&p.actif&&/^\d\d:\d\d$/.test(p.fin||"")?p.fin:""}catch(e){return ""}}
+function filmTV(o,FI,enf){
+  const f=!enf&&FI&&FI.o&&FI.o.type==="movie"&&+FI.o.tmdb===+o.tmdb&&FI.d&&FI.d.connu&&FI.d.film&&!FI.d.film.attente?FI.d.film:null;
+  const rep=!!f&&f.reprise_tele===true,rb=rep?Math.round(+f.reste_tele||(f.etat==="encours"?+f.reste_min:0)||0):0,enc=rep&&rb>0,vu=!!f&&f.etat==="vu"&&!rep;
+  const reste=rep?rb:+o.duree>0?Math.round(+o.duree):0,pf=enf?finPlageEnfants():"";
+  let fin="";
+  if(reste&&(f||pf)){
+    const k=window.ficheN+":"+o.tmdb+":"+(enc?"e":"")+reste+":"+pf;
+    if(FIN_K!==k){const t=Date.now()+reste*60000;FIN_K=k;FIN_T="";
+      if(!enf)FIN_T="fini vers "+heureTxt(t);
+      else{const L=new Date();L.setHours(+pf.slice(0,2),+pf.slice(3),0,0);if(Date.now()<+L&&t>+L)FIN_T="se termine après "+heureTxt(+L)}}
+    fin=FIN_T;
+  }
+  const sous=[enc?"reste "+dureeTxt(reste):"",fin].filter(Boolean).join(" · ");
+  return {lib:rep?"Reprendre sur la TV":vu?"Revoir sur la TV":"Lire sur la TV",sous:sous?sous.charAt(0).toUpperCase()+sous.slice(1):""};
+}
 function ficheEssentiel(){
   const el=$("#f-options"),O=window.optFiche&&window.optFiche();
+  reservePrincipale(O);   /* L1 v4 : jamais posée quand les options sont refusées */
+  if(O&&O.d&&O.d.refuse)window.ficheSansOptions();   /* L1 : refusé, rien ne viendra (retrait au plus une fois : la place n'est plus reposée ; sans place, aucune écriture) */
   if(!el||!O||!O.d||!$("#f-titre")||O.d.refuse)return;
   const {o,d}=O,z=zonePrincipale();if(!z)return;
   const c=$("#f-corps"),fa=c.querySelector(".fiche-act"),su=z.nextElementSibling,ap=su&&su.id==="se-suite"?su:z;if(fa&&ap.nextElementSibling!==fa)ap.after(fa);   /* lot Télé (26/12) : « Épisode suivant » (serie.js) reste juste sous le bouton ; les deux scripts se renvoyaient la place sans fin */
@@ -1829,7 +1892,9 @@ function ficheEssentiel(){
   else if(st)$$("*",st).forEach(x=>{if(!x.children.length&&/Radarr|Sonarr|AllDebrid/.test(x.textContent))x.textContent=nomPropre(x.textContent)});
   const rel=(cle.split(":")[0]==="demande")?(el.querySelector('.opt [data-o="telecharger"]')||null):null;
   if(rel)rel.dataset.dGarde="1";
-  const vxF=$$("#f-corps .vx-entree",c).find(x=>x.parentNode&&x.parentNode.classList&&x.parentNode.classList.contains("fiche-txt"));   /* film pas encore chez toi : sinon dans « Version et pistes » */
+  const vxF=$$("#f-corps .vx-entree",c).find(x=>x.parentNode&&x.parentNode.classList&&(x.parentNode.classList.contains("fiche-txt")||!!x.parentNode.closest("#d-plus-opt")));   /* film pas encore chez toi : sinon dans « Version et pistes » ;
+     decisions-20261226 : une entrée déjà rangée dans « Plus d'options » compte encore comme un élément : sinon, seule dans le repli, elle partait avec lui
+     (p.remove()) puis versions.js la reposait : boucle d'écritures (film en route, essai « repos » de la progression). Déjà à sa place : aucune écriture. */
   const items=[el.querySelector("#o-garder"),vxF,$("#tel-saison"),rel];
   /* pwa-suite-20261224 (A1) : film à demander : sous le bouton doré, une phrase (« En 4K Dolby Vision, VO sous-titrée en français ») ;
      la version disponible, la pastille « Dispo » et la phrase d'état (redites) masquées ; « Regarder en streaming » et « Lire sur la TV »
@@ -1854,9 +1919,15 @@ function ficheEssentiel(){
   const vise=q=>()=>{const b=$("#f-options "+q);if(b)b.click()};
   const telB=tel&&tel.querySelector('[data-t="ici-orig"],[data-t="vlc"]');
   const VG=o.type==="movie"&&d.versions_gardees&&(d.versions_gardees.versions||[]).length?d.versions_gardees:null;   /* lot E : deux versions gardées */
-  const cle2=cle+"|"+(tv?"t":"")+(telB?"p":"")+(el.querySelector('[data-o="telecharger"]')?"d":"")+(el.querySelector('[data-o="prevenir"]')?"m":"")+(VG?"|"+VG.principale+VG.versions.map(v=>v.id).join(","):"");
+  const FTV=o.type==="movie"&&cle.startsWith("lire")&&tv&&!VG?filmTV(o,FI,enf):null;   /* L1-fiche-film : libellé et ligne du dessous font partie de la clé */
+  const cleB=cle+"|"+(tv?"t":"")+(telB?"p":"")+(el.querySelector('[data-o="telecharger"]')?"d":"")+(el.querySelector('[data-o="prevenir"]')?"m":"")+(VG?"|"+VG.principale+VG.versions.map(v=>v.id).join(","):""),cle2=cleB+(FTV?"|"+FTV.lib+"|"+FTV.sous:"");
   if(z.dataset.k===cle2)return;
-  z.dataset.k=cle2;z.innerHTML="";
+  if(FTV&&PR_FTV===cleB&&(z.dataset.k||"").startsWith(cleB+"|")){   /* L1 v3 : l'état vu arrive après le bouton : seuls les textes changent, la ligne du dessous garde sa place */
+    const b=z.querySelector(":scope>.d-pr-bt"),s=b&&b.querySelector("span"),p=b&&b.nextElementSibling;
+    if(s&&p&&p.classList.contains("d-pr-sous")){z.dataset.k=cle2;if(s.textContent!==FTV.lib)s.textContent=FTV.lib;if(p.textContent!==FTV.sous)p.textContent=FTV.sous;return}
+  }
+  if(cle.startsWith("lire")&&!tv&&z.querySelector(":scope>.d-pr-reserve")&&(el.querySelector('[data-o="regarder"]')||/Dans ta médiathèque/.test(el.textContent)))return;   /* L1 v2 : le bouton TV (tv.js, même condition) arrive dans 120 ms : la place reste gardée */
+  z.dataset.k=cle2;z.innerHTML="";PR_FTV=FTV?cleB:"";
   if(cle.startsWith("lire")){
     /* lot E : Enfants ou règle de langue VF : la version avec piste française devient le bouton principal ; l'autre passe en seconde entrée */
     const P=VG&&VG.principale?VG.versions.find(v=>v.id===VG.principale):null,vg=v=>()=>{if(window.versionGardee)window.versionGardee(o,v)};
@@ -1864,9 +1935,11 @@ function ficheEssentiel(){
       if(tv)prBouton(z,"tv","Lire sur la TV",P.libelle,b=>{if(window.lireTV)window.lireTV(Object.assign({},o,{version:P.id}),null,null,b)});
       else prBouton(z,"play","Regarder",P.libelle,vg(P));
       if(tv||telB)prBouton(z,"film","Meilleure version","Image et son les meilleurs ; langue selon le fichier",tv?vise(".tv-bt.tv-lire"):vise('#tel-film [data-t="ici-orig"],#tel-film [data-t="vlc"]'),true);
-    }else if(tv)prBouton(z,"tv","Lire sur la TV",VG?"Meilleure version":"",vise(".tv-bt.tv-lire"));
+    }else if(FTV){prBouton(z,"tv",FTV.lib,FTV.sous,vise(".tv-bt.tv-lire"));if(!FTV.sous)z.insertAdjacentHTML("beforeend",'<p class="d-pr-sous"></p>')}   /* L1 v3 : la ligne du dessous est toujours là (vide, même hauteur) */
+    else if(tv)prBouton(z,"tv","Lire sur la TV",VG?"Meilleure version":"",vise(".tv-bt.tv-lire"));
     else if(!enf&&telB)prBouton(z,"play","Regarder",VG?"Meilleure version · sur ce téléphone, fichier original":"Sur ce téléphone, fichier original",vise('#tel-film [data-t="ici-orig"],#tel-film [data-t="vlc"]'));
     if(VG)VG.versions.filter(v=>v!==P).forEach(v=>prBouton(z,"film",v.libelle,"Gardée à côté : lire cette version",vg(v),true));
+    if(o.type==="movie"&&T.present&&!enf)z.insertAdjacentHTML("beforeend",'<div class="d-pr-rg" aria-hidden="true"><i></i><i></i></div>');   /* L1 v4 : place de « Versions et qualité » (regarder.js, même condition), masquée par CSS dès qu'elle est là */
   }else if(cle.startsWith("demander")){
     const x=(T.options||[])[0];
     const dv=$("#f-corps .fiche-in .d-version");
@@ -1880,7 +1953,9 @@ function ficheEssentiel(){
   }else if(cle.startsWith("avenir")){
     prEtat(z,"calendar-days",`<b>À venir</b> · ${esc(nomPropre(String(T.message||"").replace(/^Surveillé\s*:\s*/,"")))}<br>Il arrivera tout seul ; tu seras prévenu.`);
   }else if((cle.split(":")[0]==="demande")){
-    prEtat(z,"hourglass",`<b>Demandé</b> · ${esc(nomPropre(T.message||""))}${T.progres?` · ${+T.progres} %`:""}`);
+    /* 26/12 : l'avancée (étape, pourcentage, temps restant) est suivie en direct par progression.js juste en dessous : ici, plus de chiffre figé */
+    const vif=window.progressionApres&&/^(Téléchargement|Import|Attente|Bloqué|Client|En recherche)/.test(T.message||"");   /* 26/12 : « En recherche » aussi (ligne « Demandé › Recherche d'une version… ») */
+    prEtat(z,"hourglass",vif?"<b>Demandé</b> · son arrivée est suivie en direct plus bas":`<b>Demandé</b> · ${esc(nomPropre(T.message||""))}${T.progres?` · ${+T.progres} %`:""}`);
   }else if(cle.startsWith("reprendre")){
     const s=FI.d.serie,ent=p.entame||s.vus>0;
     prBouton(z,"tv",`${ent?"Reprendre":"Lire"} S${p.s} É${p.e} sur la TV`,p.entame&&p.pct?`Épisode commencé (${p.pct} %)`:"",b=>{if(window.lireTV)window.lireTV(o,+p.s,+p.e,b)});
@@ -1890,6 +1965,7 @@ function ficheEssentiel(){
   }
 }
 {const prev=window.ficheReplisApres;window.ficheReplisApres=function(){if(prev)prev();try{ficheEssentiel()}catch(e){}}}
+window.ficheEssentiel=ficheEssentiel;   /* 26/12 (progression des demandes) : options.js redessine le bouton principal juste après « Demander » (sans attendre la relecture) */
 $("#fiche")&&$("#fiche").addEventListener("close",()=>{const z=$("#d-principal");if(z){z.remove()}});
 
 /* ---------- F5 : bandeau Enfants d'une ligne ---------- */
@@ -1930,7 +2006,7 @@ function bilanSansEssai(){
   const v=$("#vue-bilan");if(!v)return;
   $$("li, .ligne, .carte, tr, .d-ligne",v).forEach(x=>{if(ESSAI.test(x.textContent)&&!x.classList.contains("d-masque-essai")){x.classList.add("d-masque-essai");x.style.display="none"}});
   const w=document.createTreeWalker(v,NodeFilter.SHOW_TEXT);let n;
-  while((n=w.nextNode()))if(ESSAI.test(n.textContent))n.textContent=n.textContent.replace(/\s*·?\s*ZZ Essai[^·\n]*?(\(test[^)]*\))?(\s*S\d+E\d+)?/g,"").replace(/^\s*·\s*/,"");
+  while((n=w.nextNode()))if(ESSAI.test(n.textContent))n.textContent=n.textContent.replace(/\s*·?\s*ZZ Essai[^·\n]*?(\(test[^)]*\))?(\s*S\d+(?:E| · É)\d+)?/g,"").replace(/^\s*·\s*/,"");
 }
 {const m=$("main");if(m)new MutationObserver(()=>{clearTimeout(titresDoubles.t);titresDoubles.t=setTimeout(()=>{titresDoubles();bilanSansEssai()},120)}).observe(m,{childList:true,subtree:true})}
 function appareil(){
@@ -2068,6 +2144,23 @@ function videsLotC(){
 new MutationObserver(()=>{clearTimeout(videsLotC.t);videsLotC.t=setTimeout(videsLotC,60)}).observe(document.querySelector("main")||document.body,{childList:true,subtree:true});
 {const fh=()=>{const el=document.querySelector("#f-corps .fiche-haut:not([data-m-t])");if(el){const t=document.querySelector("#f-titre, #f-corps .fiche-in h3");teinter(el,t&&t.textContent)}};
  new MutationObserver(fh).observe(document.getElementById("fiche")||document.body,{childList:true,subtree:true})}
+/* correctif-sintel (27/12) : film présent : la langue MESURÉE sur le fichier (/w/fiche : langue_fichier, sous_titres_fichier) remplace « Langue prévue »
+   (règle d'avant la prise) dans « Qualité et langue » ; non mesurée : dit en mots, « prévu : … ». Une écriture par ouverture de fiche (data-lf). */
+function langueFichier(f){   /* [pur] -> {html, res} ou null (titre absent ou série : rien ne change) */
+  if(!f||typeof f.prevu!=="string")return null;
+  if(f.langue_fichier)return {html:`Langue du fichier : <strong>${esc(f.langue_fichier)}</strong>`+(f.sous_titres_fichier?`<br>Sous-titres : <strong>${esc(f.sous_titres_fichier)}</strong>`:""),
+    res:[f.langue_fichier,f.sous_titres_fichier?"sous-titres français":""].filter(Boolean).join(" · ")};
+  return {html:"Langue : pas encore mesurée sur ton fichier"+(f.prevu?` (prévu : ${esc(f.prevu)})`:""),res:""};
+}
+function poserLangueFichier(f){
+  const L=langueFichier(f),c=$("#f-corps");if(!L||!c)return;
+  const bloc=$$(".bloc",c).find(b=>{const h=b.querySelector(":scope>h4");return h&&h.textContent.trim()==="Qualité et langue"});if(!bloc||bloc.dataset.lf)return;
+  let d=$$(":scope>.detail",bloc).find(x=>/^Langue( prévue)?\s*:/.test(x.textContent.trim()));
+  if(!d){d=document.createElement("div");d.className="detail";bloc.appendChild(d)}
+  bloc.dataset.lf="1";if(L.res)bloc.dataset.res=L.res;d.innerHTML=L.html;
+}
+{const prevLF=window.apresFiche;window.apresFiche=o=>{try{poserLangueFichier(o)}catch(e){}if(prevLF)prevLF(o)}}
+window.langueFichier=langueFichier;
 /* n° 18 : le repli « Version et pistes » ouvre la même feuille que la ligne « Versions et qualité » (une seule façon de voir la qualité) */
 document.addEventListener("click",e=>{const sm=e.target.closest("#f-corps details.d-repli>summary");if(!sm||!/^Version et pistes/.test(sm.textContent.trim()))return;
   const b=document.querySelector("#f-corps .rg-entree");if(!b)return;e.preventDefault();e.stopPropagation();b.click()},true);

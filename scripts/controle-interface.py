@@ -18,7 +18,9 @@ import lib_commun as lc
 SORTIE = os.environ.get('CONTROLE_SORTIE') or PILE + '/plan/produit-20261218/mesures'      # variables d'essai (CONTROLE_*) : jamais posées en production
 JOURNAL = os.environ.get('CONTROLE_JOURNAL') or PILE + '/sauvegardes/controle-interface'
 BRUIT = re.compile(r'connman\.|xkb\]|UPower|Kodi is not playing any file|non-fanart images|image results will be trimmed|Unable to find plugin plugin.program.autocompletion')
-RANGEES_VIDES_PERMISES = {'En cours de téléchargement', 'Sur disque USB', 'Ma liste'}
+# Rangées vides normales, reconnues à leur CHEMIN et non à leur nom : le 22/12, « En cours de téléchargement » est devenue « Mes demandes » et la liste
+# par nom l'a signalée à tort chaque matin. action=widget : vide = aucune demande en cours, rangée masquée (box-erreurs-20261226).
+VIDES_PERMISES = ('plugin.video.mes.demandes/?action=widget', 'plugin.video.mes.suggestions/?action=maliste', 'usb-films.xsp')
 
 
 def env(f):
@@ -155,7 +157,7 @@ def controle(a, r):
                 f = None
             d = round(time.time() - t, 2)
             r['accueil'].append({'rangee': x['label'], 'elements': None if f is None else len(f), 'secondes': d})
-            if d > 3 or (f is not None and not f and x['label'] not in RANGEES_VIDES_PERMISES) or f is None:
+            if d > 3 or (f is not None and not f and not any(v in x['path'] for v in VIDES_PERMISES)) or f is None:
                 lent.append('%s (%s s, %s élément(s))' % (x['label'], d, 'erreur' if f is None else len(f)))
         r['accueil_total_s'] = round(sum(y['secondes'] for y in r['accueil']), 2)
         if lent:

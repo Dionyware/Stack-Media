@@ -1,8 +1,8 @@
 [Unit]
-Description=Rattrapage Kodi chaque nuit a 06:10 (V3-02)
+Description=Rattrapage Kodi toutes les heures (releve complet au premier passage apres 06:00 ; sinon seuls les absents dus) (V3-02, kodi-rattrapage-20261228)
 
 [Timer]
-OnCalendar=*-*-* 06:10:00
+OnCalendar=*-*-* *:10:00
 RandomizedDelaySec=5min
 Persistent=true
 

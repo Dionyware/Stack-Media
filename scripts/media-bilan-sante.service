@@ -1,0 +1,13 @@
+# bilan-sante-20261227 : bilan de santé de toute la pile (une ligne par sujet), page statique sombre pour le téléphone.
+# Retour : systemctl disable --now media-bilan-sante.timer media-bilan-sante-page.service ; rm des trois unités ; daemon-reload ;
+# scripts/bilan-sante.py --retour
+[Unit]
+Description=Bilan de santé de la pile média : relevé des contrôles existants, page et JSON, notification si une ligne passe au rouge
+After=docker.service
+# Pas d'OnFailure : un échec du bilan ne doit pas lui-même sonner ; la page signale un relevé de plus de 45 min.
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /srv/media-stack/scripts/bilan-sante.py --appliquer
+TimeoutStartSec=240
+Nice=10

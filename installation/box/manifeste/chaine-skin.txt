@@ -3,6 +3,7 @@
 # (plan/am6b/kit/ du dépôt d'origine, box/kit/ de la copie publique), jamais copiés ni modifiés par le kit box.
 # Format : nom|type|script (relatif au dossier du kit)|fichiers du dossier 1080i[|si:ÉTAPE (joué seulement si ÉTAPE a été jouée)]
 #          [|opt:OPTION (joué seulement si OPTION n'est pas à « non » dans box.env)]
+# « A.xml/B.xml » : le premier qui existe (fichier déplacé d'une version d'AF3 à l'autre).
 # types : box (script prévu pour la box, chemin remplacé), francais, fichiers, dossier (argument = dossier 1080i),
 #         polices (sautée, avec ses dépendantes, si le dossier n'a aucune police : les .ttf ne sont pas dans la copie publique)
 demandes|box|skin-demandes/patch-skin.py|
@@ -23,7 +24,7 @@ infos-techniques|fichiers|af3-patchs/patch-infos-techniques.py|Custom_1148_OSD_V
 date-sortie|fichiers|af3-patchs/patch-sortie.py|Includes_InfoLine.xml
 ligne-technique|fichiers|af3-patchs/patch-ligne-tech.py|Includes_DialogInfo.xml
 repli-cjk|fichiers|af3-patchs/patch-cjk.py|Includes_Font.xml|si:polices-cjk
-classification-fr|fichiers|af3-patchs/patch-classification.py|Includes_Maps_MPAA.xml
+classification-fr|fichiers|af3-patchs/patch-classification.py|Includes_Maps_MPAA.xml/Includes_Info.xml
 osd-suivant|fichiers|af3-patchs/patch-osd-suivant.py|Includes_Actions.xml
 pastille-dispo|fichiers|af3-patchs/patch-pastille.py|Includes_Layouts.xml,DialogVideoInfo.xml
 vague-2212|fichiers|skin-vague-2212/patch-vague-2212.py|Includes_Labels.xml,Includes_Info.xml

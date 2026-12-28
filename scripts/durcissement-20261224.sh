@@ -6,8 +6,10 @@
 #                                                         sur une copie), n'écrit rien
 #         durcissement-20261224.sh --appliquer [unité…]  copie d'avant, pose, systemd-analyze verify, daemon-reload (drop-in retiré si verify échoue)
 #         durcissement-20261224.sh --retour   [unité…]   copie d'avant, retire les drop-in, daemon-reload
-#         durcissement-20261224.sh --verifier            lecture seule : drop-in posés = dépôt, verify sans erreur (code 1 sinon)
-# Sans liste d'unités : toutes celles de UNITES ci-dessous. Les unités sont nommées sans « .service ».
+#         durcissement-20261224.sh --verifier            lecture seule : drop-in posés = dépôt, verify sans erreur (code 1 sinon ; une unité de
+#                                                         A_PROUVER pas encore posée est dite « À POSER », sans échec)
+# Sans liste d'unités : toutes celles de UNITES ci-dessous. Les unités sont nommées sans « .service ». Exception (audits-20261227) :
+# --appliquer sans liste ne pose pas une unité de A_PROUVER encore absente de /etc ; elle se pose seulement en la nommant.
 # Source des drop-in : scripts/<unité>.service.d/50-durcissement-20261224.conf (copie fidèle de /etc/systemd/system/<unité>.service.d/).
 # Copies d'avant : /var/lib/autre-service/sauvegardes/durcissement-20261224/<horodatage>/.
 # Un drop-in ne prend effet qu'au prochain démarrage de la tâche (aucune tâche n'est lancée ni redémarrée par ce script).
@@ -19,7 +21,8 @@ NOM=50-durcissement-20261224.conf
 ETC=/etc/systemd/system
 SAUV=/var/lib/autre-service/sauvegardes/durcissement-20261224
 
-# Unités durcies ET prouvées le 24/12/2026 (exécution réelle en mode sans effet, ou passage normal relu) — voir le rapport.
+# Unités durcies ET prouvées le 24/12/2026 (exécution réelle en mode sans effet, ou passage normal relu) — voir le rapport —, puis celles
+# proposées le 27/12 (A_PROUVER ci-dessous).
 UNITES=(
   media-ata5-veille
   media-box-restauration
@@ -35,10 +38,25 @@ UNITES=(
   media-rapatriement-surveiller
   media-trident-corbeille
   media-trident-hebdo
+  # audits-20261227 : huit tâches encore en root sans bac à sable (audit 23/12 M9, AUDIT-SECURITE I-3). Drop-in écrits et contrôlés par --simuler
+  # (systemd-analyze verify sur copie) seulement ; pose réelle (--appliquer) et preuve au passage normal suivant : jmorin (retrait : --retour).
+  media-box-sauvegarde
+  media-controle-interface
+  media-controle-nuit
+  media-kodi-nettoyage
+  media-kodi-rattrapage
+  media-sauvegarde
+  media-trailarr-kodi
+  media-trident-kodi
 )
+# audits-20261227 : unités de UNITES pas encore posées ni prouvées. --verifier les dit « À POSER » sans échec tant que leur drop-in est absent
+# de /etc ; une fois posées, elles sont contrôlées comme les autres. Retirer un nom de cette liste quand la preuve du premier passage est faite.
+A_PROUVER=(media-box-sauvegarde media-controle-interface media-controle-nuit media-kodi-nettoyage media-kodi-rattrapage media-sauvegarde
+           media-trailarr-kodi media-trident-kodi)
 
 MODE=${1:-}
 case "$MODE" in --simuler|--appliquer|--retour|--verifier) shift ;; *) echo "usage : $0 --simuler | --appliquer | --retour | --verifier [unité…]" >&2; exit 2 ;; esac
+NOMMEES=$#   # audits-20261227 (contre-vérification) : unités nommées sur la ligne de commande (0 = toutes celles de UNITES)
 if (($#)); then
   for u in "$@"; do
     [[ " ${UNITES[*]} " == *" ${u%.service} "* ]] || { echo "unité hors de la liste du durcissement : $u" >&2; exit 2; }
@@ -91,6 +109,11 @@ case "$MODE" in
       s=$(source_de "$u"); p=$(pose_de "$u")
       [[ -f $s && -f $ETC/$u.service ]] || { echo "$u : drop-in du dépôt ou unité absent : ignoré"; ko=1; continue; }
       if [[ -f $p ]] && cmp -s "$s" "$p"; then echo "$u : déjà posé"; continue; fi
+      # audits-20261227 (contre-vérification) : sans unité nommée, une unité de A_PROUVER jamais posée n'est PAS posée en lot (consigne :
+      # une ou plusieurs, le soir, puis relire le passage suivant). Elle se pose en la nommant : --appliquer <unité>.
+      if ((NOMMEES == 0)) && [[ ! -f $p && " ${A_PROUVER[*]} " == *" $u "* ]]; then
+        echo "$u : à prouver, non posée en lot (la nommer : $0 --appliquer $u)"; continue
+      fi
       copie_avant "$ts" "$u"
       install -D -m 644 "$s" "$p"
       if verifier_pose "$u"; then echo "$u : posé"; n=$((n + 1))
@@ -114,7 +137,8 @@ case "$MODE" in
   --verifier)
     for u in "${LISTE[@]}"; do
       s=$(source_de "$u"); p=$(pose_de "$u")
-      if [[ ! -f $p ]]; then echo "$u : NON POSÉ"; ko=1
+      if [[ ! -f $p && " ${A_PROUVER[*]} " == *" $u "* ]]; then echo "$u : À POSER (proposé le 27/12, pose et preuve : jmorin)"
+      elif [[ ! -f $p ]]; then echo "$u : NON POSÉ"; ko=1
       elif ! cmp -s "$s" "$p"; then echo "$u : posé DIFFÉRENT du dépôt"; ko=1
       elif ! verifier_pose "$u"; then ko=1
       else echo "$u : OK"; fi

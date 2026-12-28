@@ -100,6 +100,7 @@ class Moteur(xbmc.Player):
         self.menu_demande = False
         self.film_atteint = False
         self.verif = 0.0
+        self.a_reprendre = None      # (fichier, position, date) : reprise à vérifier une fois le film atteint
 
     # ------------------------------------------------------------ rappels de Kodi
     def onPlayBackStarted(self):
@@ -107,6 +108,9 @@ class Moteur(xbmc.Player):
             if self.etat:
                 return self.suivre()
             mode = FENETRE_HOME.getProperty(C.PROP + "Mode")
+            if mode == "film" and time.time() - float(FENETRE_HOME.getProperty(C.PROP + "Pose") or 0) > 90:
+                FENETRE_HOME.clearProperty(C.PROP + "Mode")      # séance annoncée mais jamais partie (coupure) : ne pas l'appliquer à une autre lecture
+                mode = ""
             if mode == "film":                        # séance construite AU DÉPART du film (action=film) : le film n'a pas commencé
                 import json
                 FENETRE_HOME.clearProperty(C.PROP + "Mode")
@@ -214,6 +218,8 @@ class Moteur(xbmc.Player):
         if self.position() >= self.n_avant and self.etat == "seance":
             C.log("film atteint : fin de la séance")
             self.film_atteint = True
+            if (self.film or {}).get("reprise"):
+                self.a_reprendre = (self.film["file"], self.film["reprise"], time.time())
             self.fin()
         elif self.etat == "libre" and self.position() >= self.n_avant:
             self.fin()
@@ -294,7 +300,7 @@ class Moteur(xbmc.Player):
         self.ignorer_jusqua = time.time() + 4
         self.film_atteint = True
         try:
-            C.rpc("Player.Open", {"item": {"episodeid": film["episodeid"]} if film.get("episodeid") else {"movieid": film["movieid"]}, "options": {"resume": False}})
+            C.rpc("Player.Open", {"item": {"episodeid": film["episodeid"]} if film.get("episodeid") else {"movieid": film["movieid"]}, "options": {"resume": bool(film.get("reprise"))}})
         except Exception as e:
             C.log("relance du film impossible : %s" % e, xbmc.LOGERROR)
 
@@ -331,7 +337,22 @@ class Moteur(xbmc.Player):
             self.pause()
 
     # ------------------------------------------------------------ boucle
+    def verifier_reprise(self):
+        """Filet : le film devait reprendre à une position ; s'il est reparti du début, on y va (une seule fois)."""
+        fichier, position, depuis = self.a_reprendre
+        if time.time() - depuis < 3:
+            return
+        if self.isPlayingVideo() and self.getPlayingFile() == fichier and self.getTotalTime() > 0:
+            self.a_reprendre = None
+            if self.getTime() < position - 60:
+                C.log("reprise : saut à %d s" % position)
+                self.seekTime(position)
+        elif time.time() - depuis > 30:
+            self.a_reprendre = None
+
     def surveiller(self, mon):
+        if self.a_reprendre:
+            self.verifier_reprise()
         b = getattr(self, "bouton", None)
         if b is not None and b.visible() and time.time() - b.vu_le > 5:
             b.cacher()

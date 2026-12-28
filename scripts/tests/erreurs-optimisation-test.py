@@ -2,9 +2,10 @@
 """erreurs-optimisation-20261225 (zone qualité) : F4 (clé de Prowlarr hors du journal de Sonarr), prise d'une version (trois essais,
 correspondance de la sortie, cas réel : un épisode de Hanna). Hors ligne."""
 import importlib.util, json, os, sys, tempfile
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 D = tempfile.mkdtemp()
 os.environ.setdefault('QUALITE_DONNEES', D); os.environ['VERSIONS_DONNEES'] = D
-sys.path.insert(0, '/srv/media-stack/scripts/qualite'); sys.path.insert(0, '/srv/media-stack/scripts')
+sys.path.insert(0, PILE + '/scripts/qualite'); sys.path.insert(0, PILE + '/scripts')
 ok = ko = 0
 def v(m, c, i=''):
     global ok, ko
@@ -13,7 +14,7 @@ def v(m, c, i=''):
 import ameliorer as A
 l = A.lien_sans_cle('ABCDEF0123456789ABCDEF0123456789ABCDEF01', 'Hanna.S01.2160p-G')
 v('F4 : lien poussé = aimant sur le hash, sans adresse ni clé', l.startswith('magnet:?xt=urn:btih:abcdef01') and 'apikey' not in l and 'http' not in l, l)
-src = open('/srv/media-stack/scripts/qualite/ameliorer.py').read()
+src = open(PILE + '/scripts/qualite/ameliorer.py').read()
 v('F4 : plus d\'adresse Prowlarr dans la poussée', "replace('http://127.0.0.1:9696', 'http://prowlarr:9696')" not in src and "lien_sans_cle(h, x['title'])" in src)
 envoye = []
 class Faux:
@@ -23,7 +24,7 @@ class Faux:
 r = {'infoHash': 'ab' * 20, '_push': {'title': 'X.S01-G', 'downloadUrl': 'http://prowlarr:9696/2/download?apikey=SECRET&link=z', 'protocol': 'torrent'}}
 A.pousser_release(Faux(), {'id': 1}, 1, r)
 v('F4 : garde finale, une adresse avec clé n\'est jamais poussée', envoye and 'SECRET' not in json.dumps(envoye) and envoye[0]['downloadUrl'].startswith('magnet:'), envoye)
-s = importlib.util.spec_from_file_location('vp', '/srv/media-stack/scripts/versions-prendre.py'); VP = importlib.util.module_from_spec(s)
+s = importlib.util.spec_from_file_location('vp', PILE + '/scripts/versions-prendre.py'); VP = importlib.util.module_from_spec(s)
 sys.argv = ['x']; s.loader.exec_module(VP)
 VP.FILE = D; VP.notifier = lambda *a, **k: None
 hanna = {'id': 't1', 'action': 'prendre', 'genre': 'tv', 'arr_id': 16, 's': 1, 'e': 8, 'tmdb': '54155', 'titre': 'Hanna'}

@@ -13,6 +13,12 @@ const T=x=>typeof x==="string"?x:"",L_=x=>Array.isArray(x)?x.filter(y=>y&&typeof
 const U=u=>/^(https:\/\/|\/w\/img\/)/.test(T(u))?u:"";
 const enf=()=>typeof profil!=="undefined"&&profil==="enfants";
 const lire=async u=>{try{const r=await fetch(u,{credentials:"same-origin"});const d=r.ok?await r.json():null;return d&&typeof d==="object"?d:null}catch(e){return null}};
+/* lot A 26/12 (constat 12) : la dernière réponse de « Ce soir » est gardée sur l'appareil, par profil, et montrée hors ligne */
+const CS=u=>"c:"+(localStorage.getItem("qui")||"parent")+":cs:"+u;
+const lireGarde=async u=>{let ok=true,d=null;try{const r=await fetch(u,{credentials:"same-origin"});d=r.ok?await r.json():null}catch(e){ok=false}
+  if(d&&typeof d==="object"){const v=JSON.stringify(d);try{if(typeof garderCopie==="function")garderCopie(CS(u),v);else localStorage.setItem(CS(u),v)}catch(e){}return d}
+  if(!ok)try{const c=JSON.parse(localStorage.getItem(CS(u))||"null");if(c&&typeof c==="object")return c}catch(e){}
+  return null};
 const st=document.createElement("style");st.id="ce-soir-style";st.textContent=`
 #s-cesoir{margin:12px 0 0}
 #s-cesoir button{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:8px 16px;border:0;border-radius:var(--r,12px);background:var(--s1);color:var(--t1);font:inherit;text-align:left;cursor:pointer}
@@ -64,7 +70,7 @@ async function ouvrir(){
   c.innerHTML=`<p class="md-sr">Chargement…</p><div class="cs-p">${'<span class="cs-sq"></span>'.repeat(3)}</div>`;c.onclick=toucher;
   if(!f.open)f.showModal();
   const p=typeof profil==="undefined"?"parent":profil;
-  D=await lire("/w/ce-soir?profil="+encodeURIComponent(p));TOUR=0;
+  D=await lireGarde("/w/ce-soir?profil="+encodeURIComponent(p));TOUR=0;
   if(!f.open)return;
   const G=L_(D&&D.groupes);
   if(!G.length||!L_(D.creneaux).length){c.innerHTML=`<div class="cs-v"><b>${D?"Pas d'idées prêtes pour l'instant":"Pas lisible pour l'instant"}</b>${D?"Elles sont préparées deux fois par jour. Reviens un peu plus tard.":"Réessaie dans un moment."}</div>`;return}

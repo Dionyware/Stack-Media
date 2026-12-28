@@ -47,8 +47,8 @@ with tempfile.TemporaryDirectory() as d:
     verifier("A1 : phrase « chez toi » des fonctions reprise sans « Chez toi : » ; absente ou illisible : rien",
              R.chez_toi_fonctions(7) == "Son décodé par la box puis envoyé à ta barre." and R.chez_toi_fonctions(8) == "" and R.chez_toi_fonctions(9) == "")
 rp = lire("regarder.py")
-verifier("A1 : le jargon (couche, Content Mapping, mode TV-led) passe sous « Tout le détail »", 'l["chaine_detail"]' in rp and "chaine_detail" in lire("regarder.js")
-         and "Chaîne d'image" in lire("regarder.js"))
+verifier("A1 : le jargon (couche, Content Mapping, mode TV-led) passe sous « Tout le détail »", 'l["chaine_detail"]' in rp and "chaine_detail" in (lire("regarder.js") + lire("regarder_feuille.js"))
+         and "Chaîne d'image" in lire("regarder.js") + lire("regarder_feuille.js"))
 ecran = [s for n in ("versions.py", "vlc.py", "regarder.py", "versions_lib.py", "serie.py") for s in chaines(n)]
 verifier("A2 : aucun nom d'outil dans les textes du serveur (Bazarr, débrideur, Sonarr, Radarr)",
          not [s for s in ecran if re.search(r"Bazarr|débrideur|AllDebrid", s)])
@@ -56,7 +56,7 @@ js = {n: lire(n) for n in os.listdir(APP) if n.endswith(".js")}
 sans_com = {n: re.sub(r"/\*.*?\*/", "", s, flags=re.S) for n, s in js.items()}
 verifier("A2 : aucun « Bazarr » ni « débrideur » hors commentaires dans les scripts de la page",
          not [n for n, s in sans_com.items() if re.search(r"Bazarr|débrideur", s)])
-rj = js["regarder.js"]
+rj = js["regarder.js"] + js["regarder_feuille.js"]   # 28/12 : la feuille « Versions et qualité » est dans regarder_feuille.js (second paquet)
 verifier("A3 : une version déjà gardée n'est pas redite « existe ailleurs » ; « relevé pas disponible » seulement sans aucune carte",
          "const ailF=ail.filter" in rj and "connue===false&&!ailF.length&&!ch&&!(v.gardees||[]).length" in rj and "Gardée à côté de ta meilleure version${x.depuis?`, depuis le" in rj)
 verifier("A4 : verdict avec icône et saut vers la version", 'class="rg-vt">${IC(' in rj and '#rg-ail0' in rj)

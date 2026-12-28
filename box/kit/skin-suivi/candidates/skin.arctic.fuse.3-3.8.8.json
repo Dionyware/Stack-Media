@@ -1,0 +1,27 @@
+{
+ "id": "skin.arctic.fuse.3",
+ "version": "3.8.8",
+ "url": "https://raw.githubusercontent.com/jurialmunkey/repository.jurialmunkey/8d9dd603f278a417d6b3c29d15350339c9f8376b/omega/zips/skin.arctic.fuse.3/skin.arctic.fuse.3-3.8.8.zip",
+ "sha256": "fd4740d2243468c770fa337ec11cb9792c25949be828a65dcbb15a1c8339d4a3",
+ "chaines": [
+  "installation/box/manifeste/chaine-skin.txt",
+  "installation/box/manifeste/chaine-skin-complement.txt"
+ ],
+ "dossier_xml": "1080i",
+ "lint": "scripts/af3-lint.py",
+ "marqueurs": "plan/am6b/kit/skin-suivi/marqueurs-skin.arctic.fuse.3.json",
+ "dependances_a_mettre_a_jour": {
+  "script.skinvariables": {
+   "version": "2.3.25",
+   "url": "https://raw.githubusercontent.com/jurialmunkey/repository.jurialmunkey/21b0a0d816966915377cd33358a317aa7643fb0b/repo/zips/script.skinvariables/script.skinvariables-2.3.25.zip",
+   "sha256": "3595716e44fafca511304e72c733a7bf46b5831699bb50f1b5c35fa56f911bb1"
+  },
+  "resource.images.arctic.splash": {
+   "version": "1.2.0",
+   "url": "https://raw.githubusercontent.com/jurialmunkey/repository.jurialmunkey/66be34f1cb5ed7318d8a8fd3e912652572c91ea9/repo/zips/resource.images.arctic.splash/resource.images.arctic.splash-1.2.0.zip",
+   "sha256": "9a5d3d9cbcebe7e2544da1d7ad61c60f62b8f8af5e7edc5bd088f473dfded3aa"
+  }
+ },
+ "prete": true,
+ "echecs": []
+}

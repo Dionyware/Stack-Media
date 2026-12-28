@@ -128,7 +128,7 @@ print("5. politique : types, heures calmes, priorités")
 PR = json.loads(json.dumps(P.PREFS_DEFAUT))
 JOUR, NUIT = t(14), t(2)
 verifier("heures calmes : 23:00 à 07:30", P.heures_calmes(PR, t(23, 0)) and P.heures_calmes(PR, t(7, 29)) and not P.heures_calmes(PR, t(7, 30)) and not P.heures_calmes(PR, t(22, 59)))
-verifier("défauts = contrat du centre (§ 4 et § 6)", PR["sonner"] == {"sortie": True, "episode": True, "arrivee": False, "montee": False, "probleme": True, "info": False, "date": False, "annonce": False, "nuit": False} and PR["types"]["nuit"] is True and PR["types"]["montee"] is True and PR["types"]["date"] is True and PR["types"]["annonce"] is True)
+verifier("défauts = contrat du centre (§ 4 et § 6)", PR["sonner"] == {"sortie": True, "episode": True, "arrivee": False, "montee": False, "probleme": True, "info": False, "date": False, "annonce": False, "nuit": False, "ensemble": True, "pas_pret": False} and PR["types"]["nuit"] is True and PR["types"]["montee"] is True and PR["types"]["date"] is True and PR["types"]["annonce"] is True)
 for typ, jour, nuit in (("sortie", "pousser", "resume"), ("episode", "pousser", "resume"), ("arrivee", "resume", "resume"), ("montee", "resume", "resume"), ("date", "resume", "resume"), ("annonce", "resume", "resume"),
                         ("probleme", "pousser", "pousser"), ("info", "rien", "rien"), ("inconnu", "rien", "rien")):
     verifier("défauts, %s : %s le jour, %s la nuit" % (typ, jour, nuit), P.decider({"type": typ}, PR, JOUR) == jour and P.decider({"type": typ}, PR, NUIT) == nuit)
@@ -492,8 +492,12 @@ if ch:
     code, _ = M.essai("parent", False, rep["appareil"], maintenant=200)
     d = P.lire_json(bac + "/data/push/essais/" + os.listdir(bac + "/data/push/essais")[0], {})
     verifier("demande d'essai déposée au format attendu par l'envoi", code == 200 and d == {"profil": "parent", "appareil": rep["appareil"], "quand": 200})
-    verifier("une seule demande d'essai par minute et par appareil", M.essai("parent", False, rep["appareil"], maintenant=210)[0] == 429)
-    verifier("essai refusé pour un appareil non abonné", M.essai("parent", False, "0" * 16, maintenant=400)[0] == 404)
+    verifier("une seule demande d'essai par minute et par profil", M.essai("parent", False, rep["appareil"], maintenant=210)[0] == 429 and M.essai("parent", False, "", maintenant=230)[0] == 429)
+    verifier("essai simulé (en-tête d'essai) : rien n'est écrit", M.essai("parent", False, "", maintenant=500, simuler=True)[1].get("simule") is True and len(os.listdir(bac + "/data/push/essais")) == 1)
+    shutil.rmtree(bac + "/data/push/essais")
+    code, r2 = M.essai("parent", False, "0" * 16, maintenant=400)   # idees-vague2-a : cet appareil n'est pas abonné : vers les appareils abonnés du profil
+    verifier("« M'envoyer un essai » depuis un appareil non abonné : vers les appareils du profil", code == 200 and os.listdir(bac + "/data/push/essais") == ["parent--%s.json" % rep["appareil"]])
+    verifier("essai refusé pour un profil sans appareil abonné", M.essai("camille", False, "", maintenant=400)[0] == 404 and M.essai("enfants", True, "", maintenant=400)[0] == 400)
     code, _ = M.desabonner("parent", rep["appareil"])
     verifier("désabonnement : fichier retiré, l'envoi ne voit plus rien", code == 200 and P.abonnements(bac + "/data/push", P.profils(bac + "/profils.json"))[0] == {})
     verifier("identifiant d'appareil piégé refusé", M.desabonner("parent", "../../etat")[0] == 400)

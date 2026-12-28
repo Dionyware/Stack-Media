@@ -7,14 +7,15 @@ scripts/durcissement-20261224.sh :
      (NoNewPrivileges, ProtectSystem strict ou full, ProtectHome, station IA inaccessible, filtre réseau, capacités bornées) ;
   2. ReadWritePaths ne rouvre jamais un dossier sensible (/, /etc, /root, /home, /usr, station IA) ;
   3. systemd-analyze verify de l'unité avec ce drop-in (copie dans un dossier prioritaire, SYSTEMD_UNIT_PATH) ne signale rien ;
-  4. le drop-in posé dans /etc/systemd/system est identique au dépôt (s'il est posé : un drop-in absent est signalé comme retiré) ;
+  4. le drop-in posé dans /etc/systemd/system est identique au dépôt (s'il est posé : un drop-in absent est signalé comme retiré,
+     sauf pour une unité de A_PROUVER, proposée et pas encore posée par jmorin : « à poser », sans rouge ; audits-20261227) ;
   5. contrôle du contrôleur : un drop-in volontairement faux est bien refusé par la même vérification ;
   6. bash -n du script de pose.
 usage : python3 -I scripts/tests/durcissement-20261224-test.py    (code 0 = vert, 1 = rouge)
 """
 import os, re, shutil, subprocess, sys, tempfile
 
-PILE = "/srv/media-stack"
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 SCRIPT = PILE + "/scripts/durcissement-20261224.sh"
 NOM = "50-durcissement-20261224.conf"
 ETC = "/etc/systemd/system"
@@ -39,6 +40,12 @@ def unites():
     texte = open(SCRIPT, encoding="utf-8").read()
     bloc = re.search(r"^UNITES=\((.*?)^\)", texte, re.S | re.M).group(1)
     return [l.strip() for l in bloc.splitlines() if l.strip() and not l.strip().startswith("#")]
+
+
+def a_prouver():
+    """audits-20261227 : unités proposées, pas encore posées (liste A_PROUVER du script de pose)."""
+    m = re.search(r"^A_PROUVER=\((.*?)\)", open(SCRIPT, encoding="utf-8").read(), re.S | re.M)
+    return set(m.group(1).split()) if m else set()
 
 
 def lire(chemin):
@@ -104,7 +111,9 @@ def controler(unite):
     if remarques:
         rouge("%s : systemd-analyze verify : %s" % (unite, remarques[:300]))
     pose = "%s/%s.service.d/%s" % (ETC, unite, NOM)
-    if not os.path.exists(pose):
+    if not os.path.exists(pose) and unite in a_prouver():
+        print("note  %s : proposé, pas encore posé (pose et preuve : jmorin)" % unite)
+    elif not os.path.exists(pose):
         rouge("%s : drop-in non posé dans %s (retiré ? relancer durcissement-20261224.sh --appliquer %s)" % (unite, ETC, unite))
     elif open(pose, "rb").read() != open(src, "rb").read():
         rouge("%s : drop-in posé différent du dépôt" % unite)
@@ -136,6 +145,9 @@ def main():
     liste = unites()
     if not liste:
         rouge("liste UNITES vide")
+    hors = a_prouver() - set(liste)
+    if hors:
+        rouge("A_PROUVER cite des unités absentes de UNITES : %s" % sorted(hors))
     for u in liste:
         controler(u)
     if liste:

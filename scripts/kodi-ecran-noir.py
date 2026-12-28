@@ -15,12 +15,14 @@ inutilisable, il n'y a rien à gâcher ; l'ancienne exigence a laissé l'écran 
   2) cycle du PHY HDMI (/usr/bin/hdmi-phy-cycle, outil fourni par CoreELEC avdvplus : phy 0, 1 s, phy 1, 4 s ; resynchronise le lien avec la TV) ;
   3) ReloadSkin (kodi-send) ;
   4) systemctl restart kodi, au plus UN redémarrage par 30 min (état /var/lib/media-ecran-noir/etat.json).
+Mesure non fiable (p3i T5/T5a, 26/12/2026) : si Kodi présente l'interface par tampons AFBC, fb0 ne montre plus l'écran (kodi-capture-fb.sh, code 5) :
+  jamais de conclusion « écran noir », aucune action, aucun redémarrage. /usr/bin/hdmi-phy-cycle absent (hors avdvplus) : même cycle écrit dans le sysfs phy.
 Journal : journald (journalctl -u media-ecran-noir) ; alerte ntfy (sujet media) à chaque action.
 Jamais : lecture lancée, VideoLibrary.Clean, changement de profil, CEC, écriture de fichier de la box, /flash, advancedsettings.xml. KODI-VERROU pris pendant les actions."""
 import json, os, re, subprocess, sys, time
 
 P = '/srv/media-stack'
-RPC = P + '/outils/box/kodi-rpc.py'; RSSH = P + '/outils/box/kodi-rssh.sh'
+RSSH = P + '/outils/box/kodi-rssh.sh'
 VERROU = P + '/KODI-VERROU'
 ETAT = os.environ.get('ECRAN_NOIR_ETAT', '/var/lib/media-ecran-noir/etat.json')
 ATTENTE_S = int(os.environ.get('ECRAN_NOIR_ATTENTE', '30'))
@@ -33,8 +35,12 @@ def log(*a):
 
 # ----------------------------------------------------------------- accès box (lecture seule, sauf action() explicites)
 def rpc(m, p='{}'):
-    r = subprocess.run(['python3', '-I', RPC, m, p], capture_output=True, text=True, timeout=25)
-    return json.loads(r.stdout)['result']
+    """audits-20261227 (M14) : lib_commun.kodi_rpc (COREELEC_HOST puis repli, pause d'absence respectée sans requête, liste noire Clean /
+    LoadProfile, identifiants jamais affichés) au lieu du sous-processus outils/box/kodi-rpc.py (10.0.0.20 en dur). Même contrat : renvoie
+    « result », lève une exception si Kodi ne répond pas ou renvoie une erreur."""
+    sys.path.insert(0, P + '/scripts')
+    import lib_commun as lc
+    return lc.kodi_rpc(m, json.loads(p) if isinstance(p, str) else p, timeout=10)
 
 
 def ssh(cmd, timeout=60):
@@ -44,15 +50,20 @@ def ssh(cmd, timeout=60):
         return subprocess.CompletedProcess(cmd, 255, '', 'délai dépassé')
 
 
+NOYAU_AFBC = False     # vrai dès qu'une capture a vu un noyau AFBC (p3i T5 et suivants) ; toujours faux sous avdvplus R10
+
+
 def capture():
-    """('noir' | 'image' | 'tv-eteinte' | 'erreur', détail). Lecture seule du framebuffer."""
+    """('noir' | 'image' | 'tv-eteinte' | 'non-fiable' | 'erreur', détail). Lecture seule du framebuffer."""
+    global NOYAU_AFBC
     d = '/dev/shm/ecran-noir-%d' % os.getpid(); os.makedirs(d, exist_ok=True)
     try:
         r = subprocess.run([P + '/scripts/kodi-capture-fb.sh', '--capturer', 'ecran-noir'], capture_output=True, text=True, timeout=90,
                            env=dict(os.environ, KODI_CAPTURE_DEST=d))
+        NOYAU_AFBC = NOYAU_AFBC or 'noyau AFBC' in r.stdout
         if 'hpd_state=0' in r.stdout:
             return 'tv-eteinte', 'hpd_state=0'
-        return {0: 'image', 4: 'noir'}.get(r.returncode, 'erreur'), 'code %d' % r.returncode
+        return {0: 'image', 4: 'noir', 5: 'non-fiable'}.get(r.returncode, 'erreur'), 'code %d' % r.returncode
     except Exception as e:
         return 'erreur', str(e)[:80]
     finally:
@@ -195,6 +206,8 @@ def cycle(f=None):
     c, d = cap()
     if c == 'tv-eteinte':
         return fin(e, 'TV éteinte ou non détectée : rien')
+    if c == 'non-fiable':
+        return fin(e, 'mesure non fiable (interface AFBC, fb0 ne montre pas l\'écran) : rien')
     if c == 'erreur':
         return fin(e, 'capture impossible (%s) : rien' % d)
     if c == 'image':
@@ -244,6 +257,8 @@ def traiter(e, f):
             if c in ('image', 'tv-eteinte'):
                 ntfy('Écran noir résolu', 'Résolu par : %s.' % libelle, 3)
                 return fin(e, 'ECRAN NOIR résolu par %s' % nom.upper())
+            if c == 'non-fiable' or (c == 'erreur' and NOYAU_AFBC):
+                return fin(e, 'ECRAN NOIR : après %s, mesure non fiable, pas de suite ni de redémarrage' % libelle)
         if retour:
             return fin(e, 'ECRAN NOIR : redémarrage refusé (box revenue d\'absence il y a moins de 30 min)')
         if not restart_autorise(e):
@@ -275,6 +290,11 @@ def preuves():
         log('preuves impossibles :', str(ex)[:80])
 
 
+# outil d'avdvplus s'il est là (R10 : comportement inchangé), sinon les mêmes écritures (phy 0, 1 s, phy 1, 4 s), comme l'extension p3i HDMI Reset
+PHY_CYCLE = ('if [ -x /usr/bin/hdmi-phy-cycle ]; then /usr/bin/hdmi-phy-cycle; else P=/sys/class/amhdmitx/amhdmitx0/phy; [ -e "$P" ] || exit 1; '
+             'echo 0 > "$P"; sleep 1; echo 1 > "$P"; sleep 4; fi')
+
+
 def action_box(nom):
     if nom in ('phycycle', 'restart') and reprise_recente():   # box-absence-20261224 : défense en profondeur
         log('action %s refusée : box revenue d\'absence il y a moins de 30 min' % nom); return
@@ -282,7 +302,7 @@ def action_box(nom):
         # relevé du 22/12 : fb0/blank = 0 et avmute = -1 (« inactif ») en fonctionnement normal ; ces écritures sont donc sans effet si tout va bien
         ssh('echo 0 > /sys/class/graphics/fb0/blank; echo 0 > /sys/class/amhdmitx/amhdmitx0/avmute', timeout=30)
     elif nom == 'phycycle':
-        ssh('/usr/bin/hdmi-phy-cycle', timeout=40)
+        ssh(PHY_CYCLE, timeout=40)
     elif nom == 'reloadskin':
         ssh('kodi-send --action="ReloadSkin()" >/dev/null 2>&1')
     elif nom == 'restart':
@@ -323,6 +343,17 @@ def essai():
     d, j = jeu([OK, OK, (False, 'lecture en cours')], [N, N]);               verif('lecture lancée après le réaffichage : pas de suite', j == ['reaffichage'])
     d, j = jeu([OK, OK, OK], [N, N, ('tv-eteinte', '')]);                           verif('TV éteinte pendant l\'action : considéré résolu', j == ['reaffichage'])
     d, j = jeu([OK, OK, OK], [N, N, C], repos=False);                               verif('écran pas au repos (télécommande) : agit quand même', j == ['reaffichage'])
+    # p3i T5/T5a : mesure non fiable = jamais « écran noir », jamais de redémarrage
+    global NOYAU_AFBC
+    F = ('non-fiable', ''); X = ('erreur', '')
+    d, j = jeu([OK], [F]);                                                          verif('AFBC : rien', j == [] and 'non fiable' in d and not envoyes)
+    d, j = jeu([OK, OK], [N, F]);                                                   verif('noir puis AFBC : rien', j == [] and not envoyes)
+    d, j = jeu([OK] * 3, [N, N, F]);                                                verif('AFBC après le réaffichage : arrêt sans redémarrage', j == ['reaffichage'] and 'non fiable' in d)
+    d, j = jeu([OK] * 5, [N, N, N, N, F]);                                          verif('AFBC après ReloadSkin : pas de redémarrage', 'restart' not in j and 'non fiable' in d)
+    NOYAU_AFBC = True
+    d, j = jeu([OK] * 3, [N, N, X]);                                                verif('noyau AFBC et capture en erreur : pas de redémarrage', j == ['reaffichage'])
+    NOYAU_AFBC = False
+    d, j = jeu([OK] * 5, [N, N, X, X, X]);                                          verif('R10 et captures en erreur : escalade inchangée', j == ['reaffichage', 'phycycle', 'reloadskin', 'restart'])
     print('tous les essais passent'); os.remove(ETAT) if os.path.exists(ETAT) else None
 
 

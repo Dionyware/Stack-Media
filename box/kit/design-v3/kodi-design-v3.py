@@ -117,6 +117,16 @@ def deposer(chemin, data):
     r = ssh('cat > %s.nouveau && mv %s.nouveau %s' % (chemin, chemin, chemin), data); assert r.returncode == 0, 'dépôt de %s impossible' % chemin
 
 
+def recharger_sans_fenetre(max_s=120):
+    """ReloadSkin quand l'écran vient d'être réveillé par la pose elle-même : seulement sans lecture ni fenêtre ouverte (fiabilite-20261228)."""
+    t = time.time()
+    while time.time() - t < max_s:
+        if subprocess.run(['python3', '-I', P + '/scripts/kodi-ecran-repos.py', '--fenetre']).returncode == 0:
+            print('ReloadSkin :', ssh('kodi-send --action="ReloadSkin()"').returncode); return True
+        time.sleep(5)
+    print('fenêtre ouverte, lecture ou Kodi muet : ReloadSkin NON lancé (à refaire, écran au repos)'); return False
+
+
 def recharger_si_repos():
     for _ in range(60):
         if subprocess.run(['python3', '-I', P + '/scripts/kodi-ecran-repos.py']).returncode == 0:
@@ -172,8 +182,9 @@ def poser(etapes, sens):
             for _ in range(60):
                 if subprocess.run(['python3', '-I', P + '/scripts/kodi-ecran-repos.py']).returncode == 0:
                     libre(); taille = int((ssh('wc -c < %s' % KLOG).stdout or b'0').strip() or 0)
-                    print('buildtemplate :', ssh('kodi-send --action="RunScript(script.skinvariables,action=buildtemplate,force=True)"').returncode); time.sleep(30); libre()
-                    print('ReloadSkin :', ssh('kodi-send --action="ReloadSkin()"').returncode); time.sleep(12); break
+                    print('buildtemplate :', ssh('kodi-send --action="RunScript(script.skinvariables,action=buildtemplate,force=True)"').returncode); time.sleep(30)
+                    if not recharger_sans_fenetre(): taille = None
+                    time.sleep(12); break
                 time.sleep(10); libre()
             else: taille = None
         if taille is None: print('écran jamais au repos : fichiers écrits, rechargement NON lancé (à refaire quand l\'écran est au repos : kodi-send ReloadSkin())'); return 0
@@ -182,7 +193,7 @@ def poser(etapes, sens):
             print('DÉFAUT DÉTECTÉ : retour automatique de cette pose'); [print('  ', l[:200]) for l in bad[:8]]
             for f in changes: libre(); deposer('%s/%s' % (SK, f), avant[f])
             if ok_json: deposer('%s/%s' % (NODES, JSON_HW), open(d + '/' + JSON_HW, 'rb').read())
-            time.sleep(2); print('ReloadSkin :', ssh('kodi-send --action="ReloadSkin()"').returncode); return 1
+            time.sleep(2); recharger_sans_fenetre(); return 1
         return 0
     finally:
         try: os.remove(VERROU)

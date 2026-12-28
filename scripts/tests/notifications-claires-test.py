@@ -59,6 +59,17 @@ verif("état trop vieux : pas « rétabli »", not any(x.get("clos") for x in jo
 etat(depuis=A - 500)
 verif("« ok » d'avant l'alerte : pas « rétabli »", not any(x.get("clos") for x in journaux()[0]["parent"]))
 verif("texte sans fin de phrase : coupé entre deux mots", N.couper("abcd " * 60, 50).endswith("abcd…") and len(N.couper("abcd " * 60, 50)) <= 50)
+# audits-20261227 (C27) : la notification d'échec d'une unité ne donne plus de ligne de commande ; un ancien texte est nettoyé par simplifier
+sys.path.insert(0, PILE + "/scripts")
+import lib_commun as lc
+ancien = "L'unité media-vus.service a échoué le 27/12/2026 à 08:00 sur parent. Détail : journalctl -u media-vus.service -n 50 --no-pager"
+verif("simplifier : « Détail : journalctl … » retiré, phrase finie", not re.search(r"journalctl|--no-pager|Détail", lc.simplifier(ancien)) and lc.simplifier(ancien).endswith("."), lc.simplifier(ancien))
+verif("simplifier : un « détail » ordinaire est gardé", lc.simplifier("Détail du film : rien à faire.") == "Détail du film : rien à faire.")
+notifier = open(PILE + "/scripts/media-notifier.sh", encoding="utf-8").read()
+msg = [l for l in notifier.splitlines() if re.match(r'\s*M="', l) and "test" not in l.lower()]
+verif("media-notifier.sh : message d'échec sans commande, en phrases", msg and not any(re.search(r"journalctl|systemctl|--no-pager|-u \$U", l) for l in msg)
+      and all(l.rstrip().endswith('."') for l in msg), msg)
+verif("media-notifier.sh : la commande reste au journal (sortie d'erreur)", re.search(r'echo "[^"]*journalctl -u \$U[^"]*" >&2', notifier))
 shutil.rmtree(T)
 print("%d vérifications, %d échec(s)" % (OK + KO, KO))
 sys.exit(1 if KO else 0)

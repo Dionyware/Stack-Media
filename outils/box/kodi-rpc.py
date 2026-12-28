@@ -7,6 +7,9 @@ def env(f):
     return d
 E=env('apps.env')
 def rpc(m,p=None,t=15):
+    import os
+    if os.path.exists('/srv/media-stack/config/BOX-ABSENTE'):   # box-absence-20261224 : pause d'absence, rien envoyé
+        raise OSError("box en pause d'absence : rien envoyé")
     b=json.dumps({"jsonrpc":"2.0","id":1,"method":m,"params":p or {}}).encode()
     r=urllib.request.Request("http://10.0.0.20:8080/jsonrpc",b,{"Content-Type":"application/json","Authorization":"Basic "+base64.b64encode((E['KODI_WEB_USER']+':'+E['KODI_WEB_PASSWORD']).encode()).decode()})
     return json.load(urllib.request.urlopen(r,timeout=t))

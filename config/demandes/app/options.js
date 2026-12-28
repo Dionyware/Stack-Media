@@ -123,6 +123,7 @@ function carteTele(o,T,code){
 }
 
 /* ---------- séries : saisons et épisodes ---------- */
+const sansRetrait=()=>profil==="enfants"||document.body.classList.contains("enfants");   /* remédiation 27/12 : pas d'annulation en profil Enfants */
 /* design-20261222 : vocabulaire unique : « Demander » = ajouter à la médiathèque ; « Télécharger » = sur ce téléphone (mobile.js) */
 function blocSerie(o,d){
   window.ST_ALERTES={};(d.episodes||[]).forEach(e=>{if(e.fichier&&e.fichier.st_alerte)window.ST_ALERTES[e.e]=e.fichier.st_alerte});
@@ -138,26 +139,29 @@ function blocSerie(o,d){
     else etat=r?`<span>Streaming : ${esc(r.qualite||"")}</span>`:`<span>${e.date_fr?"Diffusé le "+esc(e.date_fr):""}</span>`;
     if(e.diffuse)bt+=`<button data-o="regarder-ep" data-e="${e.e}" title="Regarder maintenant (streaming)" aria-label="Regarder l'épisode ${e.e} maintenant">${ic("play")}</button>`;
     if(e.telecharger&&e.telecharger.possible&&!e.telecharger.en_attente)bt+=`<button data-o="telecharger-ep" data-e="${e.e}" title="Demander cet épisode (ajouté à la médiathèque)" aria-label="Demander l'épisode ${e.e}">${ic("plus")}</button>`;
+    if(e.surveille&&!f&&!d.trident&&!sansRetrait())bt+=`<button data-o="retirer-ep" data-e="${e.e}" title="Ne plus attendre cet épisode" aria-label="Ne plus attendre l'épisode ${e.e}">${ic("x")}</button>`;   /* remédiation 27/12 : retirer un épisode en attente */
     else if(!e.diffuse&&!e.surveille&&!d.trident)bt+=`<button data-o="telecharger-ep" data-e="${e.e}" title="Surveiller : téléchargement à la diffusion" aria-label="Surveiller l'épisode ${e.e}">${ic("bell")}</button>`;
     const det=[e.date_fr?(e.diffuse?"Diffusé le ":"Diffusion le ")+esc(e.date_fr):"",f&&f.langues?`<span class="ep-aud">${audioTxt(f.langues,true)}</span>`:"",f&&f.st_alerte?`<b class="st-alerte">${esc(f.st_alerte)}</b>`:"",e.resume?esc(e.resume):""].filter(Boolean).join("<br>");
     return `<div class="ep" data-ep="${e.e}"${f&&e.eid?` data-eid="${+e.eid}"`:""}><span class="no">E${String(e.e).padStart(2,"0")}</span><button type="button" class="tt" data-detail="${e.e}" aria-expanded="false"><b>${esc(e.titre||"Épisode "+e.e)}</b>${etat}</button><span class="bt">${bt}</span></div><div class="ep-det" id="det-${e.e}" hidden>${det||"Pas de détail."}</div><div class="lecture" id="lec-${e.e}"></div>`}).join("");
   const ts=d.telecharger_saison||{};
+  const att=d.trident||sansRetrait()?0:(d.episodes||[]).filter(e=>e.surveille&&!e.fichier).length;   /* remédiation 27/12 : épisodes encore attendus de la saison affichée */
   const ref=(d.reference_qualite||[])[0];
-  return `<div class="bloc eps"><h4>Saisons et épisodes${d.taille_totale?` · ${esc(d.taille_totale)} chez toi`:""}</h4>
+  return `<div class="bloc eps"><h4>Saisons et épisodes${d.taille_totale&&!document.body.classList.contains("enfants")?` · ${esc(d.taille_totale)} chez toi`:""}</h4>
     <div class="saisons" role="group" aria-label="Saisons">${sais}</div>${part}
     ${d.message?`<p class="n detail">${esc(d.message)}</p>`:""}
     ${ts.possible?`<button class="prim" data-o="telecharger-saison" style="width:100%;margin:4px 0 6px">${ic("plus")} Demander la saison ${d.saison} (${ts.manquants} épisode${ts.manquants>1?"s":""})</button>`:""}
+    ${att?`<button type="button" data-o="retirer-saison" data-n="${att}" style="width:100%;margin:4px 0 6px">${ic("x")} Ne plus attendre la saison ${d.saison}</button>`:""}
     ${ref?`<p class="detail">Qualité de référence de la série : ${esc(ref.qualite)} · ${esc(ref.langue_txt||"")}</p>`:""}
     ${eps||`<p class="detail">Aucun épisode connu.</p>`}</div>`;
 }
 
 /* ---------- rendu du bloc dans la fiche ---------- */
 let seqO=0;   // pwa-bugs-20261222 : seule la dernière demande compte (saisons touchées vite, fiche changée pendant le chargement)
-async function blocOptions(o,saison){
+async function blocOptions(o,saison,sansVerif){   // sansVerif (26/12, progression.js) : remise à jour après une arrivée, sans nouvelle vérification de disponibilité
   const zone=document.querySelector("#f-corps .fiche-txt");if(!zone||!o.tmdb)return;
   const n=++seqO,fn=window.ficheN;
   let d;
-  try{d=await j(`/w/options?type=${o.type}&tmdb=${o.tmdb}&profil=${profil}${saison!=null?"&saison="+saison:""}${saison==null?"&verifier=1":""}`)}catch(e){return}
+  try{d=await j(`/w/options?type=${o.type}&tmdb=${o.tmdb}&profil=${profil}${saison!=null?"&saison="+saison:""}${saison==null&&!sansVerif?"&verifier=1":""}`)}catch(e){if(n===seqO&&fn===window.ficheN&&window.ficheSansOptions)window.ficheSansOptions();return}   /* L1-fiche-film v3 : la place gardée du bouton principal ne reste pas vide */
   if(!$("#fiche").open||n!==seqO||fn!==window.ficheN||!zone.isConnected)return;
   OPT={o,d};
   let el=document.getElementById("f-options");
@@ -171,14 +175,27 @@ async function blocOptions(o,saison){
   }else h=blocSerie(o,d);
   h+=legende;
   el.innerHTML=h;
+  montrerOnglet(el);   // L2 (27/12) : l'onglet de la saison ouverte reste visible dans la rangée qui défile
   if(window.blocTelephone)window.blocTelephone(el,o,d);   // lot 4 pwa-20261222 : bloc « Sur ce téléphone » (mobile.js)
   if(window.carteGarder)window.carteGarder(el,o,d);   // rapatriement-20261219 : carte « Garder sur le disque » (garder.js)
+  if(window.progressionApres)window.progressionApres(el,o,d);   // 26/12 : arrivée en cours, par film, saison et épisode, en direct (progression.js)
   // les anciens boutons Demander / Me prévenir de la barre du bas font doublon avec le choix : retirés
   document.querySelectorAll('#f-corps .fiche-act [data-a="demander"], #f-corps .fiche-act [data-a="prevenir"]').forEach(b=>b.remove());
   const enCours=o.type==="movie"?((d.telecharger||{}).en_cours&&(d.telecharger||{}).progres!=null):(d.episodes||[]).some(e=>e.telecharger&&e.telecharger.en_attente);
-  clearTimeout(suivi);if(enCours)suivi=setTimeout(()=>{if($("#fiche").open&&OPT&&OPT.o===o)blocOptions(o,d.saison)},8000);
+  /* 26/12 : avec progression.js, plus de rendu complet toutes les 8 s (il réécrivait tout le bloc, et pour une série tant qu'un épisode diffusé
+     manquait, c'est-à-dire sans fin) : le suivi léger lit /w/progression et ne redessine le bloc qu'une fois, à l'arrivée */
+  clearTimeout(suivi);if(enCours&&!window.progressionApres)suivi=setTimeout(()=>{if($("#fiche").open&&OPT&&OPT.o===o)blocOptions(o,d.saison)},8000);
 }
 window.blocOptions=blocOptions;
+/* L2 (27/12) : rangée « Saison 1 … Saison 23 » : on la fait glisser (scrollLeft de la rangée seulement, jamais la page) pour centrer
+   l'onglet choisi. Aucune écriture dans le DOM : seule la position de défilement change, et seulement si elle doit changer. */
+function montrerOnglet(el){
+  const r=el&&el.querySelector(".saisons"),b=r&&r.querySelector('button[aria-pressed="true"]');
+  if(!r||!b||r.scrollWidth<=r.clientWidth)return;
+  const base=b.offsetParent===r?0:r.offsetLeft,x=Math.round(b.offsetLeft-base-(r.clientWidth-b.offsetWidth)/2);
+  const v=Math.max(0,Math.min(x,r.scrollWidth-r.clientWidth));
+  if(Math.abs(r.scrollLeft-v)>1)r.scrollLeft=v;
+}
 
 /* ---------- lecture : lien temporaire, VLC, navigateur ---------- */
 function liensLecture(r,cible){
@@ -215,12 +232,20 @@ document.addEventListener("click",async ev=>{
   if(a==="ameliorer"){if(!await confirmer("Meilleure qualité","Chercher une meilleure qualité pour « "+nom+" » ? La version actuelle reste jusqu'à l'arrivée de la nouvelle.","Chercher"))return;await action({action:"ameliorer",type:o.type,id:+o.id},b);return}
   if(a==="telecharger"){const x=((d.telecharger||{}).options||[])[0];
     if(!await confirmer("Demander",`« ${nom} » sera ajouté à la médiathèque de la maison.\n${x?x.qualite+" ("+(x.langue_txt||"")+")\n":""}Langue prévue : ${d.langue_prevue||""}`,"Demander"))return;
-    const r=await action({action:"telecharger",type:o.type,tmdb:+o.tmdb},b);if(r.ok){chargerVue();setTimeout(()=>blocOptions(o),2500)}return}
+    const r=await action({action:"telecharger",type:o.type,tmdb:+o.tmdb},b);if(r.ok){if(o.type==="movie"&&OPT&&OPT.o===o&&OPT.d)OPT.d.telecharger={possible:false,en_cours:true,message:"En recherche",relancer:true};   /* 26/12 : état suivi tout de suite, sans recharger ; */
+      if(window.progressionDemande)window.progressionDemande(o);if(window.ficheEssentiel)try{window.ficheEssentiel()}catch(e){}chargerVue();setTimeout(()=>blocOptions(o),2500)}return}   /* la relecture complète suit 2,5 s après */
+  if(a==="retirer-ep"||a==="retirer-saison"){   /* remédiation 27/12 : ne plus attendre ce qui n'est pas arrivé ; rien de ce qui est là n'est supprimé */
+    if(sansRetrait())return;
+    const n=+b.dataset.n||1,txt=a==="retirer-ep"?`L'épisode ${e} de la saison ${d.saison} de « ${nom} » ne sera plus téléchargé.`:
+      (n>1?`Les ${n} épisodes de la saison ${d.saison} de « ${nom} » qui ne sont pas encore arrivés ne seront plus téléchargés.`:`L'épisode de la saison ${d.saison} de « ${nom} » qui n'est pas encore arrivé ne sera plus téléchargé.`);
+    if(!(window.confirmerFeuille?await window.confirmerFeuille("Ne plus attendre",txt+"\nCe qui est déjà là reste.","Ne plus attendre"):confirm(txt)))return;
+    const r=await action({action:"annuler",type:"tv",tmdb:+o.tmdb,saison:d.saison,episode:a==="retirer-ep"?e:null},b);
+    if(r.ok&&!r.essai){chargerVue();setTimeout(()=>{if(OPT&&OPT.o===o)blocOptions(o,d.saison,true)},1500)}return}
   if(a==="telecharger-ep"||a==="telecharger-saison"){
     const quoi=a==="telecharger-saison"?`la saison ${d.saison}`:`S${String(d.saison).padStart(2,"0")}E${String(e).padStart(2,"0")}`;
     if(!await confirmer("Demander",`${quoi[0].toUpperCase()+quoi.slice(1)} de « ${nom} » sera ajouté${a==="telecharger-saison"?"e":""} à la médiathèque de la maison.\nLangue prévue : ${d.langue_prevue||""}`,"Demander"))return;
     const r=await action({action:"telecharger",type:"tv",tmdb:+o.tmdb,saison:d.saison,episode:a==="telecharger-ep"?e:null},b);
-    if(r.ok){chargerVue();setTimeout(()=>blocOptions(o,d.saison),2500)}return}
+    if(r.ok){if(window.progressionDemande)window.progressionDemande(o,d.saison);chargerVue();setTimeout(()=>blocOptions(o,d.saison),2500)}return}
 });
 
 /* ---------- fiche : le bloc d'options s'ajoute après le rendu de la fiche ---------- */
@@ -237,7 +262,7 @@ $("#fiche").addEventListener("close",()=>{clearTimeout(suivi);OPT=null;seqO++});
 let decoT=null;
 function idTuile(o){
   if(!o||!o.tmdb||!o.type)return null;
-  if(o.type==="tv"){const m=/S(\d+)E(\d+)/.exec(o.sous||"");if(m&&o.pct!=null&&!/Prochain/.test(o.sous||""))return `tv:${o.tmdb}:${+m[1]}:${+m[2]}`;return `tv:${o.tmdb}`}
+  if(o.type==="tv"){const m=/S(\d+)(?:E| · É)(\d+)/.exec(o.sous||"");if(m&&o.pct!=null&&!/Prochain/.test(o.sous||""))return `tv:${o.tmdb}:${+m[1]}:${+m[2]}`;return `tv:${o.tmdb}`}
   return `movie:${o.tmdb}`;
 }
 async function decorer(){

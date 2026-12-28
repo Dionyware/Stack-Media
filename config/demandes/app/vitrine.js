@@ -21,22 +21,25 @@ html body #vue-accueil section>h2>.d-aide{display:none!important}
 /* revue design n° 3 : « À la une » sur téléphone : dégradé opaque plus tôt (le titre ne se pose plus sur le titre imprimé de l'affiche) */
 @media(max-width:699px){html body #d-une .d-une-img::after{height:62%!important;background:linear-gradient(to bottom,transparent 0,rgba(0,0,0,.72) 38%,#000 62%)!important}}
 </style>`);
-const ORDRE=["d-une","box-retour","ac-envie","s-encours","s-reprendre","s-suite","s-nouveau","s-recents","ac-rayons","s-maliste","s-coll","s-vient","filtres","s-pourtoi","s-dispo","s-bientot","s-sagas","s-top","s-anoter","s-arte",
-  "rc-carte","s-retro","s-choisir","s-sante-f","retour-carte","s-dm-rappel"];   /* lot 1 (barre du bas) : rappel des demandes en dernier */
+const ORDRE=["d-une","box-retour","ac-envie","s-encours","s-reprendre","s-suite","s-nouveau","s-recents","ac-rayons","s-maliste","ac-changer","s-coll","s-vient","filtres","s-pourtoi","s-dispo","s-bientot","s-sagas","s-top","s-anoter","s-arte",
+  "rc-carte","s-retro","s-choisir","s-sante-f","retour-carte","s-dm-rappel"];   /* lot 1 (barre du bas) : rappel des demandes en dernier ; L3-navigation (27/12) : ac-changer = « Changer de profil » des Enfants */
 const rang=new Map(ORDRE.map((x,i)=>[x,i]));
 function cle(el){return el.id||(el.classList&&el.classList.contains("filtres")?"filtres":"")}
+/* idees-20261226 : rappel des demandes juste sous « Reprendre » quand une demande est à suivre (data-haut posé par navigation.js), en dernier sinon */
+const rangDe=el=>{const k=cle(el);return k==="s-dm-rappel"&&el.dataset&&el.dataset.haut==="1"?rang.get("s-reprendre")+0.5:rang.get(k)};
 let occupe=false;
 function ranger(){
   const acc=document.getElementById("vue-accueil");if(!acc||occupe)return;
   const enfants=[...acc.children];
   /* un élément inconnu suit l'élément connu qui le précède (sa place relative ne change pas) */
-  let r=-1;const L=enfants.map((el,i)=>{const k=cle(el);if(rang.has(k))r=rang.get(k);return {el,r:rang.has(k)?rang.get(k):r+0.5,i}});
+  let r=-1;const L=enfants.map((el,i)=>{const k=cle(el);if(rang.has(k)){const x=rangDe(el);if(x===rang.get(k))r=x;return {el,r:x,i}}return {el,r:r+0.5,i}});
   const tri=[...L].sort((a,b)=>a.r-b.r||a.i-b.i);
   if(tri.every((x,i)=>x.el===enfants[i]))return;
   occupe=true;
   try{const y=scrollY;tri.forEach(x=>acc.appendChild(x.el));if(scrollY!==y)scrollTo(0,y)}finally{occupe=false}
 }
 let T=0;const plus_tard=()=>{clearTimeout(T);T=setTimeout(ranger,30)};
+window.accueilRanger=plus_tard;   /* idees-20261226 : appelé par navigation.js quand la place du rappel des demandes change */
 function brancher(){
   const acc=document.getElementById("vue-accueil");if(!acc){setTimeout(brancher,300);return}
   new MutationObserver(()=>{if(!occupe)ranger()}).observe(acc,{childList:true});   /* lot 3 (n° 9) : rangé avant la peinture (micro-tâche), plus de saut */

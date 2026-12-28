@@ -32,7 +32,7 @@ DOSSIERS_WD = [("films", "Films (fichiers sur le disque)", "movies"), ("series",
                ("sauvegardes", "Sauvegardes", ".sauvegardes-config"), ("sauvegardes_box", "Sauvegardes de la box", ".sauvegardes-box"),
                ("essais", "Essais de débit", ".tests-debit")]
 GO = 1e9
-JOURS_CORBEILLE = 14     # environnement-20261225 : 30 -> 14 (recycleBinCleanupDays de Radarr et Sonarr, accord jmorin du 25/12)
+JOURS_CORBEILLE = 7      # recycleBinCleanupDays de Radarr et Sonarr : 30 -> 14 le 25/12, 14 -> 7 le 26/12 (correctifs B, accord jmorin)
 
 
 def hote(p):
@@ -237,13 +237,13 @@ def calculer():
     gain_a_txt = gfr(gain_a) + " libérés tout de suite" if gain_a else "rien tout de suite (tout est arrivé depuis moins de 14 jours)"
     a_pts, a_alerte, _ = projeter(rythme, retention=14, purge_avancee=gain_a)
     if JOURS_CORBEILLE <= 14:                                     # environnement-20261225 : appliqué (accord jmorin du 25/12)
-        sc.append({"id": "corbeille_14_jours", "titre": "Corbeille gardée 14 jours (en place depuis le 25/12)", "applique": True,
+        sc.append({"id": "corbeille_14_jours", "titre": "Corbeille gardée %d jours (en place depuis le 26/12)" % JOURS_CORBEILLE, "applique": True,
                    "gain_immediat_go": 0.0, "wd_libre_j30_go": j(base, 30)["wd_libre_go"], "wd_libre_min_go": min_wd["wd_libre_go"],
                    "alerte": alerte_base, "reversible": True,
-                   "phrase": "Les anciennes versions restent 14 jours dans la corbeille (30 jours avant le 25/12) : au plus bas %s libres sur le disque principal."
-                             % gfr(min_wd["wd_libre_go"]),
-                   "en_place_depuis": int(datetime.datetime(2026, 12, 25).timestamp()),
-                   "_interne": {"comment": "Réglage « nettoyage de la corbeille » de Radarr et Sonarr : 14 (retour : 30)."}})
+                   "phrase": "Les anciennes versions restent %d jours dans la corbeille (14 jours avant le 26/12, 30 avant le 25/12) : au plus bas %s libres sur le disque principal."
+                             % (JOURS_CORBEILLE, gfr(min_wd["wd_libre_go"])),
+                   "en_place_depuis": int(datetime.datetime(2026, 12, 26).timestamp()),
+                   "_interne": {"comment": "Réglage « nettoyage de la corbeille » de Radarr et Sonarr : %d (retour : 14)." % JOURS_CORBEILLE}})
     else:
         sc.append({"id": "corbeille_14_jours", "titre": "Garder la corbeille 14 jours au lieu de %d" % JOURS_CORBEILLE,
                    "gain_immediat_go": gain_a, "wd_libre_j30_go": j(a_pts, 30)["wd_libre_go"], "wd_libre_min_go": min(p["wd_libre_go"] for p in a_pts),

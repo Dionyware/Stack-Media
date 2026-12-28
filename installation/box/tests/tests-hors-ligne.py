@@ -189,6 +189,8 @@ class Generation(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(cfg, "wifi-watch.sh")))   # câble : pas de wifi-watch
         usb = open(os.path.join(cfg, "usb-bibliotheque/usb-bibliotheque.py")).read()
         self.assertIn("smb://192.168.1.20/media/movies/", usb)
+        for f in ("disque_neuf.py", "question.py"):
+            self.assertTrue(os.path.isfile(os.path.join(cfg, "usb-bibliotheque", f)), f)
 
     def test_qui_regarde(self):
         """profils-box-20261224 : touche F7 (keymap à part, profil maître) et entrée en tête du menu d'alimentation, une seule fois."""

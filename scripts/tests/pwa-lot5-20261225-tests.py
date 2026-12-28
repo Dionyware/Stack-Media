@@ -3,6 +3,7 @@
 et du lot C de la revue design (n° 16 et 17). Dossier de profils temporaire ; aucun réseau, aucun service, aucune écriture réelle.
 Usage : python3 -I pwa-lot5-20261225-tests.py [DOSSIER_APP]"""
 import importlib, json, os, re, sys, tempfile
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 
 APP = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "config", "demandes", "app"))
 TMP = tempfile.mkdtemp(prefix="pwa-lot5-")
@@ -39,12 +40,12 @@ verifier("serveur : routes GET et POST /w/facon, fichiers servis", s.count("faco
 verifier("page : façon et guide chargés après l'ouverture (second paquet)", re.search(r'data-plus-tard src="/facon\.js\?v=\d+"', p) and re.search(r'data-plus-tard src="/guide\.js\?v=\d+"', p))
 verifier("POST façon : en-tête maison, JSON et origine exigés", "X-Requested-With\") == \"demandes\"" in lire("facon.py") and "origine_ok()" in lire("facon.py"))
 verifier("notes : « favoris » garde un FILM adoré sans question, sinon la proposition reste",
-         n.count("garderFavori(o)") == 3 and "o.type==='movie'&&window.faconFavoris" in n and 'o.type==="movie"&&window.faconFavoris' in n and "else suggestion(b,FICHE.d.statut)" in n)
+         n.count("garderFavori(o)") == 3 and "o.type==='movie'&&window.faconFavoris" in n and 'o.type==="movie"&&window.faconFavoris' in n and ("else suggestion(b,FICHE.d.statut)" in n or "else{plusTardPoser(o,false);suggestion(b,FICHE.d.statut,true)}" in n))   # correctif-plus-tard (27/12) : « Plus tard » retenu, un nouveau « J'adore » le repropose
 verifier("façon.js : rien pour le profil Enfants ; échec d'enregistrement dit simplement", "enf()" in fj and "Réglage non enregistré" in fj)
 verifier("guide : trois guides (enfant, adulte, titulaire), nom lu dans le registre", all(x in g for x in ("const ENFANT=", "const ADULTE=", "const TITULAIRE=", "profils-reg")))
 noms = set()
 try:
-    with open("/srv/media-stack/config/demandes/data/profils/profils.json", encoding="utf-8") as f:
+    with open(PILE + "/config/demandes/data/profils/profils.json", encoding="utf-8") as f:
         noms = {x.get("nom", "") for x in json.load(f).get("profils", []) if x.get("id") not in ("parent", "enfants")}
 except (OSError, ValueError):
     pass

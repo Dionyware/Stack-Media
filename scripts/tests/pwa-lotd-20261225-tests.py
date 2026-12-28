@@ -8,6 +8,7 @@
    feuille « Choisir la version » ; « Revenir à ma version d'avant » (ticket de retour, décision « revenir » écrite dans un dossier temporaire).
 Usage : python3 -I pwa-lotd-20261225-tests.py [DOSSIER_APP]"""
 import importlib, json, os, re, sys, tempfile, time, urllib.request
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 
 APP = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "config", "demandes", "app"))
 TMP = tempfile.mkdtemp(prefix="pwa-lotd-")
@@ -58,7 +59,7 @@ with open(os.path.join(VS.FILE, t["id"] + ".json")) as f:
 verifier("serveur : toute réponse JSON passe par le masque", re.search(r"corps = propre_sortie\(masque\.masquer\(corps\)\)", lire("serveur.py")))   # c0b988e : le masque est suivi du nettoyage des mots techniques
 
 # --- lecture des données de la page (fichiers réels) et des réponses en service ----------------------------------------------
-DATA = "/srv/media-stack/config/demandes/data"
+DATA = PILE + "/config/demandes/data"
 if os.path.isdir(DATA):
     mauvais = []
     for r, _, fs in os.walk(DATA):

@@ -1019,6 +1019,10 @@ def accepter_un(t, origine_f):
     ecrire_json(os.path.join(A_TRAITER, nom_ticket(t)), t, mode=0o640, media=True)
     os.unlink(origine_f)
     log("demande acceptée : %s %s (%s)" % (t.get("action"), t["cle"], t.get("origine")))
+    ACCEPTEES["n"] += 1
+
+
+ACCEPTEES = {"n": 0}          # garder-e2e-20261227 : demandes acceptées par le dernier accepter() (publication de l'état)
 
 
 def accepter():
@@ -1028,6 +1032,7 @@ def accepter():
     if not APPLIQUER:
         return
     del ECARTES[:]
+    ACCEPTEES["n"] = 0
     app = APP_DIR + "/demandes"
     with Verrou(VERROU_FILE):
         for d in (DIFFEREES, app, FILE):
@@ -1043,6 +1048,14 @@ def accepter():
                             ecarter(f, "erreur inattendue %s" % type(e).__name__)
                     except Exception:
                         log("ATTENTION : %s n'a pas pu être écarté (%s)" % (nom, type(e).__name__))
+    if ACCEPTEES["n"]:
+        # garder-e2e-20261227 : la demande vient de quitter le dossier de la page (demandes/) ; sans publication immédiate, etat.json ne la
+        # montrait qu'au début de la copie (3 à 4 s plus tard) et la page, qui relit l'état 0,8 s après l'appui, voyait « aucun » et cessait
+        # de suivre : ni barre ni pourcentage sur le téléphone qui avait demandé. Affichage seulement : un échec ici ne bloque rien.
+        try:
+            publier_etat()
+        except Exception as e:
+            log("publication de l'état après acceptation impossible (%s) : elle se fera au démarrage de la copie" % type(e).__name__)
     if ECARTES:
         notifier("Garder sur le disque : demande écartée", "%d demande(s) illisible(s) mise(s) de côté dans config/rapatriement/rejets : %s"
                  % (len(ECARTES), ", ".join(ECARTES)[:300]), 3, "warning")
@@ -1257,6 +1270,46 @@ def sous_dossier_corbeille(item, chemin_hote):
 
 
 # ---------------------------------------------------------------------------------------------------------------- copie sûre
+# progression-disque-20261226 : avancement pour la page « Mes demandes » (AFFICHAGE SEULEMENT, jamais relu par ce script).
+# Un petit fichier (octets, total, horodatage, débit lissé) au plus toutes les 5 s, copie ET vérification ; écriture atomique (tmp + os.replace),
+# sans fsync (rien à reprendre depuis ce fichier) ; une erreur d'écriture est ignorée. La copie, ses points de reprise et ses vérifications ne changent pas.
+AVANCE_PUB = APP_DIR + "/avancement.json"
+AVANCE_S = float(E("RAPATRIER_AVANCE_S", "5"))
+_AV = {"m": 0.0, "cle": None, "phase": None, "o": 0, "debit": None}
+
+
+def avancer(t, phase, octets, total, forcer=False):
+    if not APPLIQUER or not os.path.isdir(APP_DIR):
+        return
+    m, cle = time.monotonic(), t.get("cle")
+    meme = _AV["cle"] == cle and _AV["phase"] == phase
+    if meme and not forcer and m - _AV["m"] < AVANCE_S:
+        return
+    if meme and phase != "pause" and octets >= _AV["o"] and m - _AV["m"] >= 1:
+        d = (octets - _AV["o"]) / (m - _AV["m"])
+        _AV["debit"] = d if _AV["debit"] is None else 0.7 * _AV["debit"] + 0.3 * d
+    elif not meme:
+        _AV["debit"] = None
+    _AV.update(m=m, cle=cle, phase=phase, o=octets)
+    d = {"v": 1, "cle": cle, "phase": phase, "octets": int(octets), "total": int(total), "t": int(time.time()),
+         "debit_o_s": int(_AV["debit"]) if _AV["debit"] else None}
+    tmp = os.path.join(APP_DIR, ".avancement.json.%d.tmp" % os.getpid())
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(d, f, separators=(",", ":"))
+        os.chmod(tmp, 0o644)
+        try:
+            os.chown(tmp, MEDIA_UID, MEDIA_GID)
+        except OSError:
+            pass
+        os.replace(tmp, AVANCE_PUB)
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+
+
 def etat_encours(t, **maj):
     t.update(maj)
     if APPLIQUER and t.get("_f"):
@@ -1307,6 +1360,7 @@ def copier(t, src, part, taille, debit_mo):
                          octets=off, total=taille, pct=round(100.0 * off / taille, 1) if taille else 100.0)
 
         src.ouvrir(off, taille)
+        avancer(t, "copie", off, taille, forcer=True)
         while off < taille:
             if ARRET["v"]:
                 point()
@@ -1320,6 +1374,7 @@ def copier(t, src, part, taille, debit_mo):
                     src.fermer()
                     log("  lecture en cours sur la box : copie en pause à %s" % go(off))
                     etat_encours(t, message="En pause : la box lit quelque chose (reprise automatique).")
+                    avancer(t, "pause", off, taille, forcer=True)
                     debut_pause = time.monotonic()
                     while lecture_en_cours():
                         if ARRET["v"] or time.monotonic() - debut_pause > PAUSE_MAX:
@@ -1327,6 +1382,7 @@ def copier(t, src, part, taille, debit_mo):
                         time.sleep(INTERVALLE_LECTURE)
                     log("  lecture terminée : reprise de la copie à %s" % go(off))
                     etat_encours(t, message="Copie en cours.")
+                    avancer(t, "copie", off, taille, forcer=True)
                     src.ouvrir(off, taille)
                     debit.remise()
             try:
@@ -1359,6 +1415,7 @@ def copier(t, src, part, taille, debit_mo):
             h.update(b)
             off += len(b)
             debit.compter(len(b))
+            avancer(t, "copie", off, taille)
             if off - dernier_point >= POINT:
                 dernier_point = off
                 point()
@@ -1376,17 +1433,23 @@ def copier(t, src, part, taille, debit_mo):
     return h.hexdigest()
 
 
-def relire(part, debit_mo):
+def relire(part, debit_mo, t=None):
     h = hashlib.sha256()
     with open(part, "rb") as f:
         os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
         d = Debit(debit_mo)
+        lu, taille = 0, os.fstat(f.fileno()).st_size
+        if t is not None:
+            avancer(t, "verification", 0, taille, forcer=True)
         while True:
             b = f.read(BLOC)
             if not b:
                 break
             h.update(b)
             d.compter(len(b))
+            lu += len(b)
+            if t is not None:
+                avancer(t, "verification", lu, taille)
         os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
     return h.hexdigest()
 
@@ -1577,7 +1640,7 @@ def garder(t, debit_mo, choix_source):
         if os.path.getsize(plan["part"]) != plan["taille"]:
             raise Passager("taille copiée différente de la taille annoncée : copie retirée, elle sera refaite")
         etat_encours(t, message="Vérification (relecture du disque).", pct=100.0)
-        sha_disque = relire(plan["part"], debit_mo * 2)
+        sha_disque = relire(plan["part"], debit_mo * 2, t)
         if sha_disque != sha_flux:
             raise Passager("empreinte relue sur le disque différente de l'empreinte copiée : copie retirée, elle sera refaite")
         n_ech = echantillons(src, plan["part"], plan["taille"])

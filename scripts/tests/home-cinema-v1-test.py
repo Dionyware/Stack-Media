@@ -10,7 +10,7 @@ Lancer : python3 -I scripts/tests/home-cinema-v1-test.py   (code 0 = tout vert)"
 import importlib.util, json, os, shutil, subprocess, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-PILE = "/srv/media-stack"
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # home-cinema-st-20261226 : arbre de travail essayable
 TMP = tempfile.mkdtemp(prefix="home-cinema-v1-essai-")
 os.environ["HOME_CINEMA_DONNEES"] = TMP + "/donnees"
 os.environ["VEILLE_FIRMWARE_ETAT"] = TMP + "/bilan/veille-firmware.json"
@@ -126,7 +126,15 @@ print("== A-13 profil de décodage")
 err, res = H.verifier_profil(PILE + "/config/home-cinema/chaine-decodage.json")
 verifier("profil livré valide", not err and len(res) >= 8, err)
 d = json.load(open(PILE + "/config/home-cinema/chaine-decodage.json"))
-verifier("DTS:X « à vérifier » (barre et afficheur)", d["formats"]["dtsx"]["barre_decode"] == "a_verifier" and d["formats"]["dtsx"]["vu_afficheur"] == "a_verifier")
+# home-cinema-st-20261226 : DTS:X décodé par la barre, DÉCLARÉ par jmorin le 26/12 (source datée « déclaration », pas un relevé d'instrument) ;
+# l'afficheur reste « à vérifier », TrueHD Atmos garde son statut (afficheur à vérifier), le lisez-moi ne dit plus « rien ne dépend de lui ».
+verifier("DTS:X décodé sur déclaration datée de jmorin, afficheur toujours « à vérifier »", d["formats"]["dtsx"]["barre_decode"] is True
+         and d["formats"]["dtsx"]["vu_afficheur"] == "a_verifier" and "declaration-jmorin-26-12" in d["formats"]["dtsx"]["preuves"]
+         and d["sources"]["declaration-jmorin-26-12"]["date"] == "2026-12-26" and d["sources"]["declaration-jmorin-26-12"]["etiquette"] == "DÉCLARATION")
+verifier("TrueHD Atmos : statut inchangé (décodé d'après manuel, EDID et journaux ; afficheur à vérifier)",
+         d["formats"]["truehd_atmos"]["barre_decode"] is True and d["formats"]["truehd_atmos"]["vu_afficheur"] == "a_verifier"
+         and d["formats"]["truehd_atmos"]["preuves"] == ["manuel-samsung", "edid-19-12", "journaux-box"])
+verifier("lisez-moi : plus de « rien ne dépend de lui », retour arrière par git", "rien ne dépend" not in d["lisez_moi"] and "git" in d["lisez_moi"])
 verifier("EDID du 19/12 daté", d["sources"]["edid-19-12"]["date"] == "2026-12-19")
 d2 = json.loads(json.dumps(d)); d2["formats"]["dtsx"]["barre_decode"] = "oui"; d2["formats"]["dts"]["preuves"] = ["inconnue"]
 d2["formats"]["lpcm8"]["preuves"] = ["afficheur"]
@@ -134,14 +142,39 @@ json.dump(d2, open(TMP + "/profil.json", "w"))
 err, _ = H.verifier_profil(TMP + "/profil.json")
 verifier("valeur invalide, preuve inconnue, « décodé » sans date : refusés", len(err) == 4, err)
 verifier("profil absent : erreur", H.verifier_profil(TMP + "/absent.json")[0] != [])
+d3 = json.loads(json.dumps(d)); d3.pop("image", None); json.dump(d3, open(TMP + "/sans-image.json", "w"))   # home-cinema-st-20261226
+verifier("profil sans section « image » : accepté, résumé son seul, build attendu par défaut",
+         H.verifier_profil(TMP + "/sans-image.json")[0] == [] and not any("Chaîne image" in x for x in H.verifier_profil(TMP + "/sans-image.json")[1])
+         and H.verifier_image(d3) == ([], []))
 import re as _re  # noqa: E402
 lecteurs = [p for p in subprocess.run(["grep", "-rl", "--include=*.py", "--include=*.sh", "--include=*.js", "chaine-decodage", PILE + "/scripts", PILE + "/config/demandes/app"], capture_output=True, text=True).stdout.split()
             if "/tests/" not in p and not p.endswith(".md")]
 # chaine-image-20261225 : dv-cm.py (fiche « ce que ta chaîne en fait »), reglages-dv-box.py (écarts au profil), superviseur et page : affichage seulement.
 # home-cinema-v2-20261224 : B-7 lit la seule clé « secours_sans_dts » (règle de secours endormie) dans qualite_lib.py, pistes-audio.py ne passe
 # que par lui ; l'interrupteur livré doit rester coupé. publier-github.sh ne le lit pas : il l'exclut de la publication.
-verifier("lu pour l'affichage seulement (sauf l'interrupteur B-7, coupé)", all(_re.search(r"((home-cinema-releve|qualite/qualite_lib|pistes-audio|intelligence/superviseur|demandes/app/homecinema|qualite/dv-cm|reglages-dv-box|fonctions/fiches|fonctions/donnees)\.py|publier-github\.sh)$", p) for p in lecteurs)
+# audits-20261227 : integrite-biblio.py lit « image.decodage_box » (signalement en information « vidéo peut-être trop lourde pour la box », au-delà du 1080p)
+verifier("lu pour l'affichage seulement (sauf l'interrupteur B-7, coupé)", all(_re.search(r"((home-cinema-releve|qualite/qualite_lib|pistes-audio|intelligence/superviseur|demandes/app/homecinema|qualite/dv-cm|reglages-dv-box|fonctions/fiches|fonctions/donnees|integrite-biblio)\.py|publier-github\.sh)$", p) for p in lecteurs)
          and (d.get("secours_sans_dts") or {}).get("actif") is False, lecteurs)
+
+# audits-20261227 : la fiche ne dit « transmis tel quel à ta barre » que si l'afficheur de la barre l'a montré (vu_afficheur = true)
+sys.path.insert(0, PILE + "/scripts/fonctions")
+FI = charger("fiches_essai", PILE + "/scripts/fonctions/fiches.py")
+
+
+class _D:
+    def __init__(self, chaine):
+        self.chaine = chaine
+
+
+q_atmos = {"image": "4K", "codec": "TrueHD Atmos"}
+ct = FI.phrase_chez_toi(_D(d), q_atmos)
+verifier("fiche, profil livré (afficheur à vérifier) : « qui devrait arriver tel quel », pas « transmis tel quel »",
+         "qui devrait arriver tel quel" in ct and "transmis tel quel" not in ct and "confirmer sur l'écran de la barre" in ct, ct)
+d4 = json.loads(json.dumps(d)); d4["formats"]["truehd_atmos"]["vu_afficheur"] = True
+ct = FI.phrase_chez_toi(_D(d4), q_atmos)
+verifier("fiche, afficheur de la barre consigné (vu_afficheur = true) : « transmis tel quel »", "transmis tel quel à ta barre" in ct and "confirmer" not in ct, ct)
+d4["formats"]["truehd_atmos"]["vu_afficheur"] = "a_verifier"; d4["formats"]["truehd_atmos"]["barre_decode"] = True
+verifier("fiche, décodé sans afficheur : jamais « transmis tel quel »", "transmis tel quel" not in FI.phrase_chez_toi(_D(d4), q_atmos))
 
 # ------------------------------------------------------------------ A-12
 print("== A-12 veille des firmwares de la box")
@@ -155,7 +188,7 @@ envoyer = lambda t, c: ENV.append((t, c)) or True
 J1 = time.mktime((2026, 12, 24, 9, 0, 0, 0, 0, -1))
 n0 = GHE["appels"]
 V.passage(False, J1, envoyer)
-verifier("--simuler : 4 requêtes (avdvplus, CoreELEC, 2 dépôts cpm), rien écrit, rien envoyé", GHE["appels"] - n0 == 4 and not os.path.exists(os.environ["VEILLE_FIRMWARE_ETAT"]) and not ENV)
+verifier("--simuler : 5 requêtes (avdvplus, CoreELEC, 2 dépôts cpm, p3i), rien écrit, rien envoyé", GHE["appels"] - n0 == 5 and not os.path.exists(os.environ["VEILLE_FIRMWARE_ETAT"]) and not ENV)
 V.passage(True, J1, envoyer)
 e = json.load(open(os.environ["VEILLE_FIRMWARE_ETAT"]))
 verifier("R10 et RC2 seulement : aucune annonce", not ENV and e["annoncees"] == [] and e["jour"] == "2026-12-24", e)
@@ -183,6 +216,13 @@ V.passage(True, J2 + 5 * 86400, lambda t, c: False)
 verifier("envoi en échec : non mémorisé", "avdvplus_R12" not in json.load(open(os.environ["VEILLE_FIRMWARE_ETAT"]))["annoncees"])
 V.passage(True, J2 + 6 * 86400, envoyer)
 verifier("... retenté le lendemain", len(ENV) == 3 and ENV[2][0].endswith("R12"))
+print("== passage-t5a : p3i")
+_p = lambda *t: V.analyser_p3i([{"tag": x, "nom": x, "date": "2027-01-05", "pre": False} for x in t])
+verifier("p3i : T5a et avant jamais annoncées", _p("T5a", "T5", "T4c", "T10x1")[0] == [] and "T5a" in _p("T5", "T5a")[1][0], _p("T5a", "T5"))
+verifier("p3i : T5b, T6 et T10 annoncées, dans l'ordre", [x[0] for x in _p("T10", "T5b", "T6", "T5a")[0]] == ["p3i_T5b", "p3i_T6", "p3i_T10"], _p("T10", "T5b", "T6"))
+verifier("p3i : dépôt illisible ou vide sans échec", V.analyser_p3i(None)[0] == [] and V.analyser_p3i([])[0] == [])
+_l = json.load(open(os.environ["VEILLE_FIRMWARE_ETAT"]))["lignes"]
+verifier("p3i : une ligne dans l'état du jour", sum(l.startswith("p3i : ") for l in _l) == 1, _l)
 print("== P-1 (chaine-image-20261225) : cpm")
 lc0 = len(ENV)
 V.passage(True, J2 + 7 * 86400, envoyer)
@@ -205,7 +245,7 @@ out = subprocess.run([sys.executable, "-I", PILE + "/scripts/veille-firmware-box
 verifier("ligne de commande --simuler : lignes LIGNE, notification simulée", "LIGNE Veille firmware de la box" in out and "SIMULATION notification" in out and not os.path.exists(TMP + "/autre/etat.json"), out[-300:])
 sys.path.insert(0, PILE + "/scripts")
 import lib_commun as lc  # noqa: E402
-for t in ("Box : nouvelle version avdvplus R11", "Box : CoreELEC 22 finale publiée"):
+for t in ("Box : nouvelle version avdvplus R11", "Box : CoreELEC 22 finale publiée", "Box : nouvelle version p3i T5b"):
     dec = lc.regle_de(t, "")              # (règle, classe, jour, nuit) ; decider() classerait ce banc en « essai »
     verifier("politique : « %s » -> bilan du matin, jamais sonnant" % t, dec is not None and dec[1] == "B" and dec[2] == "bilan" and dec[3] == "bilan", dec)
 # bloc de bilan-media.sh : extrait (propre + check_veille_firmware) et lancé seul en simulation

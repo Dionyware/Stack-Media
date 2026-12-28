@@ -45,7 +45,7 @@ La suite de cette page décrit la mise en route **à la main**, pour qui veut co
    docker build -t media-trailers:actuel config/trailers/build
    docker tag media-trailers:actuel media-dovi:1
    ```
-6. **Démarrage** : `docker compose -p media up -d` (19 conteneurs), ou l'unité [`scripts/media-stack.service`](../scripts/media-stack.service) copiée dans `/etc/systemd/system/` (elle attend `docker.service` et `--wait` la santé des conteneurs). Les conteneurs sont rangés dans la tranche systemd [`scripts/media.slice`](../scripts/media.slice) : l'installer (voir [`scripts/media-slice.sh`](../scripts/media-slice.sh)) ou régler `MEDIA_CGROUP_PARENT` dans `.env`.
+6. **Démarrage** : `docker compose -p media up -d` (20 conteneurs), ou l'unité [`scripts/media-stack.service`](../scripts/media-stack.service) copiée dans `/etc/systemd/system/` (elle attend `docker.service` et `--wait` la santé des conteneurs). Les conteneurs sont rangés dans la tranche systemd [`scripts/media.slice`](../scripts/media.slice) : l'installer (voir [`scripts/media-slice.sh`](../scripts/media-slice.sh)) ou régler `MEDIA_CGROUP_PARENT` dans `.env`.
 7. **Liaisons par API**, chacune en `--simuler` puis `--appliquer` :
    - [`scripts/10-relier.py`](../scripts/10-relier.py) : Radarr et Sonarr (dossiers, Decypharr comme client, métadonnées Kodi, interface en français), Prowlarr (indexeurs, Byparr, applications) ;
    - recopier la clé API de Bazarr dans `apps.env`, relancer `00-preparer.sh --appliquer` (pour `homepage.env`), puis régler Bazarr ;

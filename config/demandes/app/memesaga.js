@@ -1,5 +1,8 @@
 /* memesaga.js (pwa-suite-20261224, lot Recherche) : « Dans la même saga » sur toute fiche de film, possédé ou non (GET /w/meme-saga, lecture seule).
-   Le rayon arrive après le reste de la fiche ; sans saga il n'y a ni rayon ni message. Un toucher ouvre la fiche du film ; rien n'est demandé d'ici. */
+   Le rayon arrive après le reste de la fiche ; sans saga il n'y a ni rayon ni message. Un toucher ouvre la fiche du film ; rien n'est demandé d'ici.
+   Saga complète (26/12/2026, demande de jmorin) : tous les films dans l'ordre (sortie, ou histoire quand la station la connaît), l'état de chacun en
+   mots (Vu, Chez toi, En route vers chez toi, Pas encore sorti, Pas chez toi), « 3 sur 7 chez toi · 2 vus » et « Prochain à voir ».
+   Le bloc n'est réécrit que si son contenu change (signature) : au repos, aucune écriture. */
 (function(){
 const $=(s,r=document)=>r.querySelector(s);
 const E=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -19,6 +22,12 @@ const st=document.createElement("style");st.textContent=`
 .ms-c[aria-current] .ms-i{outline:2px solid var(--laiton);outline-offset:2px}
 .ms-c b{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;margin-top:8px;font-size:14px;font-weight:600;line-height:1.3}
 .ms-c small{display:block;margin-top:2px;font-size:12px;line-height:1.4;color:var(--t2)}
+.ms-c[data-mot="chez"] small,.ms-c[data-mot="vu"] small,.ms-c[data-mot="route"] small{color:var(--t1)}
+.ms-c[data-mot="absent"] img,.ms-c[data-mot="avenir"] img{opacity:.55}
+.ms-pr{display:flex;flex-wrap:wrap;align-items:center;gap:0 6px;margin:-6px 0 8px;font-size:14px;line-height:1.4;color:var(--t2)}
+.ms-pr button{min-height:44px;padding:0;border:0;background:none;color:var(--t1);font:inherit;font-weight:600;text-align:left;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.ms-pr button:focus-visible,.ms-o .puce:focus-visible{outline:2px solid var(--laiton);outline-offset:3px}
+.ms-o{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
 `;document.head.appendChild(st);
 const MEMO=new Map();let CLE="";
 async function charger(){
@@ -34,13 +43,28 @@ async function charger(){
   if(CLE!==cle||!f.open)return;
   const L=d.x&&Array.isArray(d.x.films)?d.x.films.filter(x=>x&&+x.tmdb):[],z=$("#f-corps .fiche-txt");
   if(L.length<2||!z)return;
-  const a=$("#ms-bloc");if(a)a.remove();
-  const b=document.createElement("section");b.id="ms-bloc";b.setAttribute("aria-labelledby","ms-t");
-  b.innerHTML=`<h3 id="ms-t">Dans la même saga</h3><p>${F(T(d.x.nom)||"Saga")} · ${L.length} films</p><ul class="ms-l">${L.map(x=>{const c=garder({type:"movie",tmdb:+x.tmdb,titre:T(x.titre),annee:x.annee,poster:T(x.poster),_m:"saga"});
-    return `<li><button type="button" class="ms-c" ${x.ici?'aria-current="true"':`data-a="fiche" data-k="${E(c)}"`}><span class="ms-i">${urlOk(T(x.poster))?`<img src="${E(x.poster)}" alt="" loading="lazy">`:F(T(x.titre))}</span><b>${F(T(x.titre))}</b><small>${x.annee&&x.etat!=="avenir"?+x.annee+" · ":""}${x.ici?"Ce film · ":""}${F(T(x.etat_txt))}</small></button></li>`}).join("")}</ul>`;
-  const g=$(".gerer",z);if(g)g.before(b);else z.append(b);
+  rendre(d.x,L,z);
+}
+/* ordre choisi pour cette fiche (sortie par défaut) ; le bloc est écrit seulement si sa signature change */
+let ORDRE="sortie",DERNIER=null;
+function rendre(x,L,z){
+  DERNIER={x,L};
+  const hist=ORDRE==="histoire"&&Array.isArray(x.histoire)&&x.histoire.length>1?x.histoire.map(Number):null;
+  const M=new Map(L.map(f=>[+f.tmdb,f])),O=hist?hist.filter(i=>M.has(i)).map(i=>M.get(i)).concat(L.filter(f=>!hist.includes(+f.tmdb))):L;
+  const p=x.prochain&&typeof x.prochain==="object"?x.prochain[hist?"histoire":"sortie"]:null,mot=f=>T(f.mot)||T(f.etat_txt);
+  const sig=JSON.stringify([ORDRE,x]);
+  const a=$("#ms-bloc");if(a&&a.dataset.sig===sig&&a.isConnected)return;
+  const pr=p&&+p.tmdb?(L.some(f=>f.ici&&+f.tmdb===+p.tmdb)?`<p class="ms-pr">Prochain à voir : ce film</p>`:`<p class="ms-pr">Prochain à voir :<button type="button" data-a="fiche" data-k="${E(garder({type:"movie",tmdb:+p.tmdb,titre:T(p.titre),_m:"saga"}))}">${F(T(p.titre))}</button></p>`):"";
+  const ob=Array.isArray(x.histoire)&&x.histoire.length>1?`<div class="ms-o" role="group" aria-label="Ordre"><button type="button" class="puce" data-ms-ordre="sortie" aria-pressed="${!hist}">Ordre de sortie</button><button type="button" class="puce" data-ms-ordre="histoire" aria-pressed="${!!hist}">Ordre de l'histoire</button></div>`:"";
+  const h=`<h3 id="ms-t">Dans la même saga</h3><p>${F(T(x.nom)||"Saga")} · ${T(x.resume)?F(x.resume):L.length+" films"}</p>${pr}${ob}<ul class="ms-l">${O.map(f=>{const c=garder({type:"movie",tmdb:+f.tmdb,titre:T(f.titre),annee:f.annee,poster:T(f.poster),_m:"saga"});
+    return `<li><button type="button" class="ms-c" data-mot="${E(T(f.mot_cle))}" ${f.ici?'aria-current="true"':`data-a="fiche" data-k="${E(c)}"`}><span class="ms-i">${urlOk(T(f.poster))?`<img src="${E(f.poster)}" alt="" loading="lazy">`:F(T(f.titre))}</span><b>${F(T(f.titre))}</b><small>${f.annee&&f.mot_cle!=="avenir"&&f.etat!=="avenir"?+f.annee+" · ":""}${f.ici?"Ce film · ":""}${F(mot(f))}</small></button></li>`}).join("")}</ul>`;
+  let b=a;
+  if(!b){b=document.createElement("section");b.id="ms-bloc";b.setAttribute("aria-labelledby","ms-t")}
+  b.innerHTML=h;b.dataset.sig=sig;
+  if(!a){const g=$(".gerer",z);if(g)g.before(b);else z.append(b)}
   const ici=$('[aria-current]',b),l=$(".ms-l",b);if(ici&&l)l.scrollLeft=Math.max(0,ici.parentElement.offsetLeft-l.offsetLeft-60);
 }
+document.addEventListener("click",e=>{const o=e.target.closest("[data-ms-ordre]");if(!o||!DERNIER)return;ORDRE=o.dataset.msOrdre;const z=$("#f-corps .fiche-txt");if(z)rendre(DERNIER.x,DERNIER.L,z)});
 {const prev=window.ficheReplisApres;window.ficheReplisApres=function(){if(prev)prev();charger().catch(()=>{})}}
-{const f=$("#fiche");if(f)f.addEventListener("close",()=>{CLE=""})}
+{const f=$("#fiche");if(f)f.addEventListener("close",()=>{CLE="";ORDRE="sortie";DERNIER=null})}
 })();

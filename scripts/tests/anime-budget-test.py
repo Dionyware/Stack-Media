@@ -6,13 +6,15 @@ qualite_lib.budget_requetes ; réservations, journal, état et base des tentativ
 quota de prises et pause entre recherches remplacés. Aucun accès à la vraie pile, au débrideur, à ntfy ni à la box.
 Lancement : python3 -I anime-budget-test.py (code 0 = tout vert)."""
 import datetime, json, os, shutil, sqlite3, sys, tempfile, urllib.parse
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 
 sys.dont_write_bytecode = True
-sys.path.insert(0, '/srv/media-stack/scripts/qualite')
+sys.path.insert(0, PILE + '/scripts/qualite')
 import qualite_lib as Q
 import ameliorer as A
 
 TMP = tempfile.mkdtemp(prefix='anime-budget-test-')
+Q.DONNEES = TMP                      # correctif-20261226 : anime() y lit anime-packs-bloques.json ; la vraie liste (Naruto, n° 91, depuis le 25/12 à 11:45) faussait l'essai
 Q.PROWLARR_DB = TMP + '/prowlarr.db'
 Q.RESERVATIONS = TMP + '/budget-reservations.json'
 A.JOURNAL = TMP + '/ameliorer.log'
@@ -299,6 +301,15 @@ A.anime(False, attendre=False)
 A.traiter_serie = orig
 verifier('ordre : la série jamais faite (Naruto) passe avant celle faite au dernier passage (%s)' % vues, vues[:1] == [91])
 verifier('budget pris : passage arrêté, série non marquée faite (reprise au prochain passage)', vues == [91] and '91' not in json.load(open(A.ETAT_ANIME))['series'])
+
+# série aux packs non importables (anime-packs-bloques.json) : jamais cherchée, le passage continue avec la suivante
+json.dump({'series': {'91': {'pourquoi': 'essai'}}}, open(TMP + '/anime-packs-bloques.json', 'w'))
+prowlarr_db(int(Q.plafond_fond()), 0)
+vues.clear()
+A.traiter_serie = espion
+A.anime(False, attendre=False)
+A.traiter_serie = orig
+verifier('packs non importables : série ignorée, la suivante est traitée (%s)' % vues, vues == [93])
 
 shutil.rmtree(TMP, ignore_errors=True)
 print('%d vérification(s) en échec' % len(ECHECS) if ECHECS else 'toutes les vérifications sont vertes')

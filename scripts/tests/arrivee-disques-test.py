@@ -5,6 +5,7 @@ file de la télé factice. Couvre : film, série, saison entière, doutes, doubl
 piégés, interruption à chaque étape, retour exact ; et partout : aucun appel autre qu'un GET, aucun fichier existant touché.
 ARRIVEE_ESSAI_BASE=<dossier> : bac à sable ailleurs que /tmp. Usage : python3 -I arrivee-disques-test.py"""
 import hashlib, http.server, importlib.util, json, os, re, shutil, subprocess, sys, tempfile, threading, time, urllib.parse
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 import xml.etree.ElementTree as ET
 SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "arrivee-disques.py")
 T = tempfile.mkdtemp(prefix="arrivee-essai-", dir=os.environ.get("ARRIVEE_ESSAI_BASE"))
@@ -154,7 +155,7 @@ def rangement(p, rel):
 
 def SERIES_TELE():
     """app/series_tele.py de la page, chargé tel quel (aucune écriture à l'import) ; ARRIVEE_ESSAI_APP=<dossier app> pour un autre."""
-    p = os.path.join(os.environ.get("ARRIVEE_ESSAI_APP", "/srv/media-stack/config/demandes/app"), "series_tele.py")
+    p = os.path.join(os.environ.get("ARRIVEE_ESSAI_APP", PILE + "/config/demandes/app"), "series_tele.py")
     spec = importlib.util.spec_from_file_location("series_tele_essai", p)
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
@@ -480,6 +481,18 @@ def essais():
     v("sans argument, ou argument inconnu : usage", lancer().returncode == 2 and lancer("--appliquer", "--oups").returncode == 2)
     code = open(SCRIPT, encoding="utf-8").read()
     v("aucune commande de recherche dans le code", not re.search(r"MoviesSearch|EpisodeSearch|SeasonSearch|SeriesSearch|/release|searchFor|prowlarr|alldebrid|decypharr", code, re.I))
+    # audits-20261227 (AUDIT-PERF §6) : le ffprobe jetable ne laisse pas dockerd recopier sa sortie sur le NVMe. Reprise après
+    # contre-vérification : commande CONSTRUITE capturée par un faux subprocess.run (module chargé sans main, aucun conteneur lancé)
+    sys.path.insert(0, os.path.dirname(SCRIPT))
+    spm = importlib.util.spec_from_file_location("arrivee_disques_essai", SCRIPT)
+    AD = importlib.util.module_from_spec(spm)
+    spm.loader.exec_module(AD)
+    vus = []
+    AD.subprocess = type("S", (), {"TimeoutExpired": subprocess.TimeoutExpired, "run": staticmethod(
+        lambda cmd, **k: vus.append(cmd) or type("R", (), {"returncode": 0, "stdout": "{}", "stderr": ""})())})
+    AD.ffprobe(T + "/x.mkv", "-show_format", racine=T)
+    c = vus[0] if vus else []
+    v("ffprobe jetable : docker run avec --log-driver none", c[:2] == ["docker", "run"] and "--log-driver" in c and c[c.index("--log-driver") + 1] == "none", c)
 
 
 try:

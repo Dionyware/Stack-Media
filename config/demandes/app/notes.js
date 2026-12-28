@@ -2,7 +2,8 @@
    module serveur notes.py). Chargé après options.js, tv.js, garder.js et assistant.js ; réutilise $, esc, j, msg, ic, profil, garder, CARTES, ouvrirFiche.
    - Fiche : pastille de statut + trois boutons « Je n'aime pas / J'aime / J'adore » (appui sur le niveau actif = retirer la note).
    - Accueil : rangée « À noter » (titres vus récemment, pas encore notés).
-   - Page « Gardés » : supprimés récemment (bouton « Le remettre »), gardés récemment, dernières notes.
+   - Page « Gardés » : supprimés récemment, gardés récemment, dernières notes ; en grille d'affiches à un seul repère (vague 3, lot 14) :
+     un toucher ouvre la fiche, où se trouve « Le remettre » (en gris : l'action dorée reste celle de la fiche).
    Aucune suppression ici : « Le remettre » passe par le « Demander » habituel ; « Garder sur le disque » reste une suggestion confirmée. */
 "use strict";
 (function(){
@@ -33,10 +34,12 @@ const css=`
 .nt-rang button[aria-pressed="true"][data-n="aime_pas"]{background:var(--b-orange);color:var(--orange);border-color:var(--orange)}
 .nt-sugg{background:var(--card2);border:1px solid var(--accent);border-radius:12px;padding:10px 12px;font-size:14px;display:flex;flex-direction:column;gap:8px}
 .nt-sugg .bt{display:flex;gap:8px;flex-wrap:wrap}
+.nt-sugg{scroll-margin-bottom:calc(var(--nav-h,60px) + 96px + env(safe-area-inset-bottom))}@media(min-width:900px){.nt-sugg{scroll-margin-bottom:110px}}   /* correctif-plus-tard (27/12) : jamais sous le message « Annuler » du bas */
 .nt-sugg button,.nt-bloc>button{min-height:44px;border-radius:10px}
 .nt-bloc.bloc{gap:8px;margin:10px 0}.nt-bloc.bloc h4{margin:0}
 @media(min-width:601px){.nt-bloc.bloc .nt-rang button{flex-direction:row;gap:8px;font-size:14px;padding:8px 6px}}
 #l-anoter.rangee{grid-auto-columns:160px}
+@media(max-width:699px){#l-anoter.rangee{grid-auto-columns:160px!important}}   /* vague3-audit : à 30vw (design.js) les trois boutons de note faisaient 30 px de large */
 .nt-tuile{display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;min-width:0}
 .nt-tuile .vis{position:relative;aspect-ratio:2/3;background:var(--bg2);border:0;padding:0;margin:0;cursor:pointer;display:block;width:100%;border-radius:0}
 .nt-tuile .vis img{width:100%;height:100%;object-fit:cover;display:block}
@@ -57,6 +60,18 @@ const css=`
 .nt-ligne .bt{display:flex;gap:6px;flex-wrap:wrap}
 .nt-ligne .bt button{min-height:44px;padding:6px 12px;font-size:14px}
 .nt-regle{font-size:14px;color:var(--dim);border-left:3px solid var(--accent);padding:4px 10px;margin:4px 0 14px}
+/* vague 3, lot 14 : Gardés en grille d'affiches (revue design n° 16 et 18), un seul repère neutre par affiche, explications derrière (i) */
+.g-grille{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:16px 10px;margin:8px 0 0;padding:0;list-style:none}
+.g-grille>li{margin:0;padding:0;min-width:0}
+@media(min-width:900px){.g-grille{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:20px 14px}}
+.g-t{display:block;width:100%;padding:0;margin:0;border:0;background:none;color:inherit;text-align:left;font:inherit;cursor:pointer;min-height:44px}
+.g-t .g-a{position:relative;display:block;aspect-ratio:2/3;border-radius:8px;overflow:hidden;background:var(--s2,var(--card2))}
+.g-t .g-a img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.g-t .g-a .sansimg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:8px;color:var(--t2,var(--dim));font-size:12px;text-align:center}
+.g-t .g-r{position:absolute;left:6px;top:6px;max-width:calc(100% - 12px);padding:3px 8px;border-radius:999px;background:rgba(0,0,0,.72);color:#F2EEE6;font-size:12px;font-weight:600;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.g-t .g-n{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:6px;font-size:14px;font-weight:600;line-height:1.25;color:var(--t1,var(--txt))}
+.g-t .g-s{display:block;margin-top:2px;font-size:12px;color:var(--t2,var(--dim));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#vue-gardes .g-sec>h2{display:flex;align-items:center;gap:4px}
 `;
 const st=document.createElement("style");st.textContent=css;document.head.appendChild(st);
 
@@ -87,7 +102,7 @@ async function rendreFiche(o){
   ["nt-statut","nt-bloc"].forEach(id=>{const x=document.getElementById(id);if(x)x.remove()});
   const st=document.createElement("div");st.className="nt-bloc nt-statut";st.id="nt-statut";
   st.innerHTML=`${pastille(s)}${s.detail&&s.code!=="absent"?`<p class="nt-det">${esc(s.detail)}</p>`:""}`
-    +(s.remettre&&profil!=="enfants"?`<button type="button" class="prim" data-nt="remettre">${ic("rotate-ccw")} Le remettre</button>`:"");
+    +(s.remettre&&profil!=="enfants"?`<button type="button" data-nt="remettre">${ic("rotate-ccw")} Le remettre</button>`:"");   /* lot 14 : en gris, l'action dorée reste celle de la fiche */
   if(st.innerHTML)zone.appendChild(st);
   const b=document.createElement("div");b.className="nt-bloc bloc";b.id="nt-bloc";
   b.innerHTML=`<h4>Ta note</h4>${rangee(nivActif(d.note))}`;
@@ -99,11 +114,18 @@ function placerNote(b){
   const ref=txt.querySelector(":scope > .f-resume")||document.getElementById("f-options");   // après le résumé, sinon après les actions
   if(ref&&ref.parentNode===txt)ref.after(b);else txt.insertBefore(b,txt.firstChild);
 }
-function suggestion(b,s){
-  if(b.querySelector(".nt-sugg")||profil==="enfants")return;
+/* correctif-plus-tard (27/12) : « Plus tard » est retenu 30 jours par titre (avant : la suggestion revenait à chaque rendu de la fiche) ;
+   un nouveau « J'adore » touché exprès la repropose. Clé locale nt-plus-tard:type:tmdb (aucune donnée envoyée). */
+const PTK=o=>o&&o.tmdb?"nt-plus-tard:"+o.type+":"+(+o.tmdb):"";
+const PT_JOURS=30;
+function plusTard(o){try{const t=+localStorage.getItem(PTK(o));return t>0&&Date.now()-t<PT_JOURS*864e5}catch(e){return false}}
+function plusTardPoser(o,oui){const k=PTK(o);if(!k)return;try{if(oui)localStorage.setItem(k,String(Date.now()));else localStorage.removeItem(k)}catch(e){}}
+function suggestion(b,s,montrer){
+  if(b.querySelector(".nt-sugg")||profil==="enfants"||(FICHE&&plusTard(FICHE.o)))return;
   const c=document.createElement("div");c.className="nt-sugg";
   c.innerHTML=`<div>${ic("heart","l")} Tu as adoré : veux-tu le garder sur le disque ? C'est une suggestion, rien n'est copié sans ton accord.</div><div class="bt"><button type="button" class="prim" data-nt="garder">${ic("hard-drive")} Garder sur le disque</button><button type="button" data-nt="non">Plus tard</button></div>`;
   b.appendChild(c);
+  if(montrer)c.scrollIntoView({block:"nearest",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});   /* après un toucher : visible au-dessus du message du bas */
 }
 async function noter(o,niveau,btn,apres){
   const avantVu=FICHE&&FICHE.o===o?nivActif(FICHE.d.note)||"aucune":"aucune";   // pwa-vus-20261222 : note d'avant, pour « Annuler » (vus.js)
@@ -119,6 +141,7 @@ async function noter(o,niveau,btn,apres){
 async function garderFavori(o){
   const r=await post("/w/garder-local",{type:"movie",tmdb:+o.tmdb,action:"garder",profil:"parent",origine:"8480"});
   msg(r.ok===false?(r.message||r.erreur||"Pas gardé sur le disque pour l'instant."):"Adoré : gardé sur le disque (ta façon de regarder).",r.ok===false?"err":"ok");
+  if(r.ok&&window.garderSuivre)window.garderSuivre(o);   /* correctif-garder-suivi : sans effet si la fiche de ce film n'est pas ouverte */
 }
 document.addEventListener("click",async e=>{
   const bn=e.target.closest("button[data-n]");
@@ -128,14 +151,20 @@ document.addEventListener("click",async e=>{
       FICHE.d.note=r.note&&r.note.etoiles?r.note:null;FICHE.d.statut=r.statut||FICHE.d.statut;
       const b=document.getElementById("nt-bloc");b.querySelectorAll("button[data-n]").forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.n===nivActif(FICHE.d.note))));
       const sg=b.querySelector(".nt-sugg");if(sg)sg.remove();
-      if(r.proposer_garder){if(o.type==='movie'&&window.faconFavoris&&window.faconFavoris())garderFavori(o);else suggestion(b,FICHE.d.statut)}   // lot 5 : « Mes favoris sur le disque »
+      if(r.proposer_garder){if(o.type==='movie'&&window.faconFavoris&&window.faconFavoris())garderFavori(o);else{plusTardPoser(o,false);suggestion(b,FICHE.d.statut,true)}}   // lot 5 : « Mes favoris sur le disque »
       chargerANoter();
     });
     return;
   }
   const t=e.target.closest("button[data-nt]");if(!t)return;
   const a=t.dataset.nt;
-  if(a==="non"){const s=t.closest(".nt-sugg");if(s)s.remove();return}
+  if(a==="non"){
+    const s=t.closest(".nt-sugg");if(s)s.remove();
+    const o=FICHE&&FICHE.o;if(!o)return;
+    plusTardPoser(o,true);
+    const txt="D'accord : plus proposé pour ce titre pendant un mois.";
+    if(window.annulable)window.annulable(txt,()=>{plusTardPoser(o,false);const b=document.getElementById("nt-bloc");if(b&&FICHE&&FICHE.o===o)suggestion(b,FICHE.d.statut,true)});else msg(txt,"ok");   /* dans la fiche (#msg reste derrière la fenêtre) */
+    return}
   if(a==="garder"){
     const o=FICHE&&FICHE.o;if(!o)return;
     if(o.type==="tv"){const c=document.getElementById("o-garder");if(c){c.scrollIntoView({behavior:"smooth",block:"center"});c.style.outline="2px solid var(--accent)";setTimeout(()=>c.style.outline="",2500)}else msg("Ouvre la carte « Garder sur le disque » de la saison dans la fiche.");return}
@@ -143,10 +172,11 @@ document.addEventListener("click",async e=>{
     t.disabled=true;
     const d=await post("/w/garder-local",{type:"movie",tmdb:+o.tmdb,action:"garder",profil:"parent",origine:"8480"});
     msg(d.message||d.erreur||(d.ok?"Demandé.":"Refusé."),d.ok===false?"err":"ok");
+    if(d.ok&&window.garderSuivre)window.garderSuivre(o);   /* correctif-garder-suivi (27/12) : la fiche ouverte suit la copie (barre, %, temps restant) */
     return;
   }
   if(a==="remettre"){
-    const o=(FICHE&&FICHE.o)||{type:t.dataset.t,tmdb:t.dataset.m,titre:t.dataset.titre};
+    const o=t.dataset.m?{type:t.dataset.t,tmdb:t.dataset.m,titre:t.dataset.titre}:(FICHE&&FICHE.o);if(!o)return;   /* lot 14 : un bouton qui porte son titre ne prend jamais la dernière fiche ouverte */
     await remettre(o,t);
   }
 });
@@ -201,34 +231,41 @@ document.addEventListener("click",async e=>{
   }
 });
 
-/* ---------- page « Gardés / supprimés récemment » ---------- */
-function ligne(o,mode){
-  const k=garder(Object.assign({},o,{_m:"gardes"}));
-  const img=urlOk(o.poster)?`<img class="aff" data-a="fiche" data-k="${k}" src="${esc(o.poster)}" alt="" loading="lazy">`:`<button type="button" class="aff" data-a="fiche" data-k="${k}"><span class="sansimg">${esc(o.titre)}</span></button>`;
-  let pil="",bt=`<button type="button" data-a="fiche" data-k="${k}">Fiche</button>`;
-  if(mode==="supprime"){pil=`<span class="nt-stat supprime">${ic("archive-x")} Supprimé le ${esc(o.jour)}</span>`;if(o.remettre)bt=`<button type="button" class="prim" data-nt="remettre" data-t="${esc(o.type)}" data-m="${+o.tmdb}" data-titre="${esc(o.titre)}">${ic("rotate-ccw")} Le remettre</button>`+bt}
-  else if(mode==="garde")pil=`<span class="nt-stat garde">${ic("hard-drive")} Gardé le ${esc(o.jour)}</span>`;
-  else pil=`<span class="nt-stat ${o.niveau==="aime_pas"?"supprime":"garde"}">${ic(o.niveau==="aime_pas"?"thumbs-down":o.niveau==="adore"?"heart":"thumbs-up")} ${esc(o.libelle)}</span>`;
-  const sais=mode==="garde"&&Array.isArray(o.saisons)&&o.saisons.length?`<details class="nt-saisons"><summary>Détail par saison</summary>${o.saisons.map(x=>`<p class="q">Saison ${+x.n} : ${+x.gardes} sur ${+x.total||+x.gardes} épisode${(+x.total||+x.gardes)>1?"s":""}${x.total&&x.gardes>=x.total?" · complète":""}</p>`).join("")}</details>`:"";   // pwa-vlc-20261222 : série regroupée
-  return `<article class="nt-ligne">${img}<div><h3>${esc(o.titre)}${o.annee?` <span>(${+o.annee})</span>`:""}</h3>${pil}<p class="q">${esc(o.raison||"")}${mode==="note"?" · le "+esc(o.jour):""}</p>${sais}<div class="bt">${bt}</div></div></article>`;
+/* ---------- page « Gardés / supprimés récemment » (vague 3, lot 14 : grille d'affiches) ---------- */
+/* repère unique d'une affiche : fonction pure (essai : scripts/tests/pwa-gardes-bilan-20261226-tests.py) */
+function repereGarde(o,mode){
+  if(mode==="supprime")return "Supprimé";   /* la date ouvre la ligne sous le titre (« le 24/12 · … ») : le repère tient sur une affiche de 104 px */
+  if(mode==="garde")return o.en_cours?"En cours de copie":"Sur le disque";
+  return o.libelle||"";
 }
+function tuile(o,mode){
+  const k=garder(Object.assign({},o,{_m:"gardes"})),r=repereGarde(o,mode);
+  const img=urlOk(o.poster)?`<img src="${esc(o.poster)}" alt="" loading="lazy" decoding="async">`:`<span class="sansimg">${esc(o.titre)}</span>`;
+  const sous=mode==="note"?"le "+(o.jour||""):mode==="supprime"?["le "+(o.jour||""),o.raison].filter(Boolean).join(" · "):(o.raison||"");
+  return `<li><button type="button" class="g-t" data-a="fiche" data-k="${k}" aria-label="${esc(o.titre)}${o.annee?" ("+(+o.annee)+")":""} : ${esc(r)}${sous?". "+esc(sous):""}. Ouvrir la fiche"><span class="g-a">${img}${r?`<span class="g-r">${esc(r)}</span>`:""}</span><span class="g-n">${esc(o.titre)}</span>${sous?`<span class="g-s">${esc(sous)}</span>`:""}</button></li>`;
+}
+const aideG=(id,lib,txt)=>`<button type="button" class="d-aide" data-g-aide="${id}" aria-expanded="false" aria-controls="${id}" aria-label="${esc(lib)}">${ic("info")}</button>`;
 async function chargerGardes(){
   const v=document.getElementById("vue-gardes");if(!v)return;
-  if(!v.dataset.pret){v.innerHTML=`<section><h2>Gardés / supprimés récemment</h2><p class="nt-regle" id="g-regle"></p><div id="g-corps"><p class="vide">Chargement…</p></div></section>`;v.dataset.pret="1"}
+  if(!v.dataset.pret){v.innerHTML=`<section><h2>Gardés / supprimés récemment<span id="g-regle-i"></span></h2><p class="d-bulle" id="g-regle" hidden></p><div id="g-corps"><p class="vide">Chargement…</p></div></section>`;v.dataset.pret="1"}
   let d;try{d=await j(`/w/gardes-supprimes?profil=${profil}`)}catch(e){document.getElementById("g-corps").innerHTML=`<p class="vide">Indisponible pour l'instant.</p>`;return}
-  document.getElementById("g-regle").textContent=d.regle||"";
-  const bloc=(t,sous,items,mode,vide)=>`<section><h2>${t}<span class="n"> ${items.length||""}</span></h2><p class="sous">${sous}</p><div class="nt-liste">${items.length?items.map(x=>ligne(x,mode)).join(""):`<p class="vide">${vide}</p>`}</div></section>`;
-  document.getElementById("g-corps").innerHTML=
-    bloc("Supprimés récemment","Retirés à la main depuis la télé, la page ou le téléphone. Les fichiers restent 14 jours en corbeille. « Le remettre » redemande le titre.",d.supprimes||[],"supprime","Rien n'a été supprimé récemment.")
-   +bloc("Gardés sur le disque","Copiés à l'identique sur le disque de la station, ou protégés du ménage. Le disque de la maison n'est jamais vidé automatiquement.",d.gardes||[],"garde","Aucun titre gardé récemment : ouvre une fiche, carte « Garder sur le disque ».")
-   +bloc("Tes dernières notes","Elles nourrissent « Pour toi » et l'assistant ; « Je n'aime pas » retire le titre des suggestions (jamais supprimé).",d.notes||[],"note","Aucune note pour l'instant : note un titre depuis sa fiche ou la rangée « À noter ».");
+  const rg=document.getElementById("g-regle"),ri=document.getElementById("g-regle-i");
+  if(rg&&rg.textContent!==(d.regle||""))rg.textContent=d.regle||"";
+  if(ri)ri.innerHTML=d.regle?aideG("g-regle","À propos des suppressions"):"";
+  const bloc=(id,t,sous,items,mode)=>items.length?`<section class="g-sec"><h2>${t}<span class="n"> ${items.length}</span>${aideG("g-b-"+id,"À propos de « "+t+" »")}</h2><p class="d-bulle" id="g-b-${id}" hidden>${sous}</p><ul class="g-grille" role="list">${items.map(x=>tuile(x,mode)).join("")}</ul></section>`:"";
+  const h=bloc("sup","Supprimés récemment","Retirés à la main depuis la télé, la page ou le téléphone. Les fichiers restent 14 jours en corbeille. Pour remettre un titre : ouvre sa fiche, « Le remettre » redemande le titre.",d.supprimes||[],"supprime")
+   +bloc("gar","Gardés sur le disque","Copiés à l'identique sur le disque de la station, ou protégés du ménage. Le disque de la maison n'est jamais vidé automatiquement. Pour garder un titre : ouvre sa fiche, « Garder sur le disque ».",d.gardes||[],"garde")
+   +bloc("not","Tes dernières notes","Elles nourrissent « Pour toi » et l'assistant ; « Je n'aime pas » retire le titre des suggestions (jamais supprimé).",d.notes||[],"note");
+  document.getElementById("g-corps").innerHTML=h||`<p class="vide">Rien de gardé, de supprimé ni de noté ces derniers temps. Pour garder un titre : ouvre sa fiche, « Garder sur le disque ».</p>`;
 }
+document.addEventListener("click",e=>{const a=e.target.closest("#vue-gardes [data-g-aide]");if(!a)return;const b=document.getElementById(a.dataset.gAide);if(!b)return;
+  b.hidden=!b.hidden;a.setAttribute("aria-expanded",String(!b.hidden))});
 window.chargerGardes=chargerGardes;
 window.noterTitre=noter;
 window.chargerANoter=chargerANoter;window.rendreNoteFiche=rendreFiche;   // pwa-vus-20261222 : rafraîchis par vus.js après « Annuler » / « Mes notes »
 
 creerRangee();chargerANoter();
-document.addEventListener("visibilitychange",()=>{if(!document.hidden)chargerANoter()});
+document.addEventListener("retour-app",()=>chargerANoter());   /* lot A 26/12 : retour au premier plan limité (page.html) */
 document.querySelectorAll(".profils button").forEach(b=>b.addEventListener("click",()=>setTimeout(()=>{chargerANoter();const v=document.getElementById("vue-gardes");if(v)delete v.dataset.pret},400)));
 if(typeof vueCour!=="undefined"&&vueCour==="gardes")chargerGardes();
 })();

@@ -3,7 +3,7 @@
 Chaque section compte ses vérifications ; la dernière ligne donne le total (« N vérifications »)."""
 import importlib.util, json, os, shutil, sys, tempfile
 
-PILE = "/srv/media-stack"
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 NB, KO = [0], []
 
 
@@ -56,7 +56,7 @@ def essai_liens_compat(t):
     cn.R.clear()
     cn.liens_compat(ser)
     ok(not cn.R[-1]["ok"] and "différent du dépôt" in cn.R[-1]["detail"], "tmpfiles.d différent du dépôt signalé")
-    ok(open("/srv/media-stack/scripts/media-liens-compat.tmpfiles.conf").read().count("\nL ") == 2, "fichier tmpfiles.d du dépôt : deux liens déclarés")
+    ok(open(PILE + "/scripts/media-liens-compat.tmpfiles.conf").read().count("\nL ") == 2, "fichier tmpfiles.d du dépôt : deux liens déclarés")
 
 
 def fonctions(chemin, noms, glob_):
@@ -217,7 +217,34 @@ def essai_garde_combinee(t):
     ok("OnCalendar=*-*-* 07,23:00,30:00" in tm and sum(1 for l in tm.splitlines() if l.startswith("OnCalendar=")) == 1, "arr-ntfy-nuit : 4 passages par jour (07:00, 07:30, 23:00, 23:30)")
 
 
-ESSAIS = [essai_liens_compat, essai_trident_liens_dossier, essai_seuils, essai_bilan_rattrapage, essai_garde_combinee]
+def essai_unites_rangees(t):
+    """correctif-20261226 : contrôle de la nuit, unités rangées dans un sous-dossier de scripts/ reconnues ; les vrais écarts restent signalés."""
+    cn = charger("controle_nuit3", PILE + "/scripts/controle-nuit.py")
+    etc, rep = t + "/etc", t + "/scripts"
+
+    def poser(racine, rel, texte="x"):
+        p = os.path.join(racine, rel)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        open(p, "w").write(texte)
+    for r in (etc, rep):
+        poser(r, "media-racine.service")
+    for sous, rel in (("fonctions", "media-calcul.timer"), ("sante/unites", "media-animes.service"), ("fonctions", "media-calcul.service.d/durcissement.conf")):
+        poser(etc, rel)
+        poser(rep, sous + "/" + rel)
+    ok(cn.ecarts_unites(etc, rep) == [], "unités et complément rangés dans un sous-dossier : aucun écart (%s)" % cn.ecarts_unites(etc, rep))
+    poser(etc, "media-calcul.timer", "autre")
+    poser(etc, "media-inconnue.service")
+    poser(etc, "media-inconnue.service.d/x.conf")
+    poser(etc, "media-retiree.service")
+    poser(rep, "archives/2026/media-retiree.service")
+    poser(rep, "push/media-oubliee.path")
+    poser(rep, "push/media-racine.service", "copie périmée")
+    attendu = ["media-calcul.timer (différent)", "media-inconnue.service (absent de scripts/)", "media-inconnue.service.d/x.conf (absent de scripts/)",
+               "media-oubliee.path (non installée)", "media-racine.service (différent)", "media-retiree.service (absent de scripts/)"]
+    ok(sorted(cn.ecarts_unites(etc, rep)) == attendu, "différente, absente, archivée, non installée et copie périmée : toutes signalées (%s)" % cn.ecarts_unites(etc, rep))
+
+
+ESSAIS = [essai_liens_compat, essai_unites_rangees, essai_trident_liens_dossier, essai_seuils, essai_bilan_rattrapage, essai_garde_combinee]
 
 
 def main():

@@ -16,6 +16,10 @@ sys.path.insert(0, SCRIPTS)
 os.environ.pop("NOTIFS_POLITIQUE", None)
 os.environ.pop("NTFY_ESSAI", None)
 import lib_commun as lc   # noqa: E402
+# essais-racine-20261227 : arbre de travail essayé sans montage : la garde des essais de lib_commun (racine et scripts réels figés sur
+# /srv/media-stack) le prendrait pour une copie et rangerait tout en « essai » ; elle voit ici cet arbre comme la pile (aucun effet la nuit)
+if os.path.realpath(SCRIPTS) != "/srv/media-stack/scripts":
+    lc.RACINE, lc.SCRIPTS_REELS = "/srv/media-stack", os.path.realpath(SCRIPTS) + "/"
 import nuit_calme as nc   # noqa: E402
 
 N, ECHECS = [0], []
@@ -259,6 +263,20 @@ ok, m = envoyer("Tests de la nuit : 1 rouge", "x", topic="autre-sujet")
 verifier("sujet imposé par l'appelant : respecté", m and m[0]["topic"] == "autre-sujet")
 ok, m = envoyer("Titre é", "msg", priorite=4, tags=["a"], clic="http://x")
 verifier("titre absent de la table : ancien format inchangé (JSON, priorité de l'appelant)", m and m[0]["topic"] == "media" and m[0]["priority"] == 4)
+# notifs-bruit-20261226 : sujet du bilan = chaque point une seule fois, entier, sans son ; les sujets du téléphone gardent la fusion
+n0 = len(MSG)
+for i in range(25):
+    envoyer("Remplacement à vérifier : Film %d" % i, "Film %d : détail\nsuite %d" % (i, i), 4, categorie="probleme")
+env = MSG[n0:]
+verifier("bilan : 25 points = 25 messages d'un point, aucune liste republiée", len(env) == 25 and not any("points à voir" in x["title"] or "• " in x["message"] for x in env))
+verifier("bilan : rien de perdu (25 suites distinctes, texte entier)", len({x["sequence_id"] for x in env}) == 25 and len({x["message"] for x in env}) == 25 and all("\nsuite" in x["message"] for x in env))
+verifier("bilan : jamais au-dessus de la priorité 2", {x["topic"] for x in env} == {lc.SUJET_BILAN} and max(x["priority"] for x in env) <= 2)
+ok, m = envoyer("Remplacement à vérifier : Film 3", "Film 3 : détail\nsuite 3", 4, categorie="probleme")
+verifier("bilan : même texte dans les 10 min -> rien de plus", ok and m == [])
+n0 = len(MSG)
+envoyer("Alerte : 1 point à voir", "- Pool presque plein : 4 % libres", 4, categorie="probleme")
+envoyer("Alerte : 1 point à voir", "- Disque Trident : 30 Go libres (< 50 Go)", 4, categorie="probleme")
+verifier("téléphone : vraies pannes toujours sonnantes et fusionnées comme avant", all(x["topic"] == "media" and x["priority"] >= 4 for x in MSG[n0:]) and MSG[-1]["title"].endswith("problèmes"))
 lc.heures_calmes_maintenant = lambda maintenant=None: True
 ok, m = envoyer("Nouvel épisode : Dune S01E01", "Dune S01E01 est disponible dans Kodi.", 3, ["tv"], categorie="ajout")
 verifier("nuit : nouvel épisode -> bilan du matin", m and m[0]["topic"] == lc.SUJET_BILAN)

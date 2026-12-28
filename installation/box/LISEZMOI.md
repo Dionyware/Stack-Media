@@ -98,6 +98,14 @@ sudo ./installer-box.sh --appliquer
 
 **Ne rien lire sur la box pendant ce temps.** Le kit refuse de démarrer si un film est en cours.
 
+**Première installation sur une box neuve** : le serveur web de Kodi n'est pas encore activé, Kodi ne peut donc pas dire si quelque chose est lu. Le kit s'arrête alors avec « Kodi tourne mais ne répond pas en JSON-RPC ». Vérifier que **rien n'est lu sur la télé**, puis relancer en tapant soi-même, au terminal :
+
+```
+sudo ./installer-box.sh --appliquer --forcer
+```
+
+`--forcer` n'est accepté que tapé au terminal par une personne (pas depuis une tâche automatique) ; il ne passe jamais outre une lecture vue ni la pause d'absence. Aux installations suivantes, Kodi répond : `--forcer` est inutile.
+
 Ce qui se passe, et ce qu'on voit à l'écran :
 1. **Sauvegarde complète** de la box telle qu'elle était, sur la box et sur le serveur. Elle n'est faite qu'une fois. L'écran devient noir quelques secondes : Kodi s'arrête.
 2. Pose des add-ons, de l'habillage, des réglages, des profils et des sources. Chaque élément est vérifié par empreinte.
@@ -150,6 +158,9 @@ La box retrouve **exactement** son état d'avant le kit : add-ons, réglages, pr
 | « ÉCHEC du téléchargement » / « EMPREINTE DIFFÉRENTE » | site officiel momentanément indisponible ou fichier changé : réessayer plus tard. Si l'empreinte reste différente, ne pas forcer : prévenir la personne qui maintient le kit |
 | « source … injoignable » | le serveur est-il allumé ? `BOX_IP` est-il juste dans `maison.env`, et `sudo ./installer.sh --appliquer` a-t-il été relancé depuis (c'est lui qui ouvre le partage à la box) ? |
 | « une lecture est en cours » | arrêter la lecture, relancer |
+| « Kodi tourne mais ne répond pas en JSON-RPC » | box neuve (serveur web de Kodi pas encore activé) : si **rien n'est lu** sur la télé, relancer au terminal avec `--forcer` (voir étape 5). Box déjà installée : Kodi est peut-être figé, le redémarrer depuis la télécommande puis relancer |
+| « KODI-VERROU déjà pris sur la station » | une autre opération touche Kodi : attendre qu'elle finisse, puis relancer |
+| « box en pause d'absence » | la box est déclarée absente sur la station (`config/BOX-ABSENTE`) : la retirer seulement si la box est bien de retour |
 | La barre affiche « DOLBY DIGITAL » au lieu de « ATMOS » sur un film TrueHD | téléviseur : sortie eARC + Passthrough. Sinon, relancer `sudo ./installer-box.sh --appliquer --questionnaire` et choisir le branchement « barre-hdmi » après avoir rebranché |
 | Pas de Dolby Vision à travers la barre | brancher la box directement sur le téléviseur et relier le téléviseur à la barre en eARC, puis `sudo ./installer-box.sh --appliquer --questionnaire` (choix « tv-earc ») |
 | Son coupé une seconde au début des films | comportement connu des barres Samsung au changement de format ; le kit laisse déjà 2 s de pause au changement d'image |

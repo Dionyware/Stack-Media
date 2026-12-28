@@ -17,7 +17,11 @@ Routes (identifiants web ; écritures : mêmes contrôles anti-CSRF que /w/noter
   POST /w/vus/annuler {id}
   GET  /w/vus/notes                     toutes les notes du profil (vue « Mes notes »)
   GET  /w/vus/masques                   titres retirés de Reprendre (vus.db) et « Ne plus proposer » (table ignore de gouts.py) du profil
-  POST /w/vus/masquer {type,tmdb,ou:reprendre|suggestions,retirer?,titre?}   suggestions = même table que « Ne plus proposer »"""
+  POST /w/vus/masquer {type,tmdb,ou:reprendre|suggestions,retirer?,titre?}   suggestions = même table que « Ne plus proposer »
+  POST /w/vus/telephone {type,tmdb,saison?,episode?,titre?,choix:pas_fini|retirer}   vague 3, lot 9 : « Où en es-tu ? » après une lecture
+                                        dans VLC / Infuse ; « Pas fini » = à reprendre SANS position (commencé sur le téléphone), par profil,
+                                        table « telephone » de vus.db ; « retirer » l'enlève (« Fini », « Annuler »). Rien n'est envoyé à la box.
+                                        « Fini » passe par /w/vus/marquer (le « vu » existant, annulable). Profil Enfants : refusé (403)."""
 import datetime, json, os, sqlite3, sys, threading, time, urllib.parse
 
 E = os.environ
@@ -66,6 +70,8 @@ def con():
     c.execute("CREATE TABLE IF NOT EXISTS actions (id INTEGER PRIMARY KEY AUTOINCREMENT, quand INTEGER, genre TEXT, tmdb INTEGER, portee TEXT, saison INTEGER, "
               "episode INTEGER, action TEXT, titre TEXT, etat TEXT, message TEXT, avant TEXT, fait_quand INTEGER, ref INTEGER, origine TEXT)")
     c.execute("CREATE TABLE IF NOT EXISTS masques (profil TEXT, ou TEXT, genre TEXT, tmdb INTEGER, titre TEXT, quand INTEGER, PRIMARY KEY (profil, ou, genre, tmdb))")
+    c.execute("CREATE TABLE IF NOT EXISTS telephone (profil TEXT, genre TEXT, tmdb INTEGER, saison INTEGER, episode INTEGER, titre TEXT, quand INTEGER, "
+              "PRIMARY KEY (profil, genre, tmdb))")      # vague 3, lot 9 : « Pas fini » sur le téléphone (une ligne par titre, la plus récente)
     return c
 
 
@@ -169,6 +175,43 @@ def recentes(genre, tmdb, secondes=120):
 
 
 # ---------------------------------------------------------------- masques (Retirer de Reprendre, Pas pour moi)
+TEL_GARDE_S = 60 * 86400      # même garde que « Reprendre » (reprises.py, GARDE_JOURS)
+
+
+def telephone(profil, genre, tmdb, choix, saison=None, episode=None, titre=""):
+    """vague 3, lot 9 : « Pas fini » (à reprendre, sans position) ou retrait d'un titre commencé sur le téléphone. Rien vers la box."""
+    if genre not in ("movie", "tv") or choix not in ("pas_fini", "retirer"):
+        raise ValueError("requête invalide")
+    if choix == "pas_fini" and genre == "tv" and (saison is None or episode is None):
+        raise ValueError("saison ou épisode manquant")
+    with VERROU:
+        c = con()
+        try:
+            if choix == "retirer":
+                c.execute("DELETE FROM telephone WHERE profil=? AND genre=? AND tmdb=?", (profil, genre, int(tmdb)))
+            else:
+                c.execute("INSERT OR REPLACE INTO telephone (profil, genre, tmdb, saison, episode, titre, quand) VALUES (?,?,?,?,?,?,?)",
+                          (profil, genre, int(tmdb), saison if genre == "tv" else None, episode if genre == "tv" else None, str(titre or "")[:120], int(time.time())))
+            c.execute("DELETE FROM telephone WHERE quand < ?", (int(time.time()) - TEL_GARDE_S,))
+            c.commit()
+        finally:
+            c.close()
+
+
+def reprises_telephone(profil):
+    """[{genre, tmdb, s, e, titre, quand}] des titres « Pas fini » sur le téléphone du profil (60 jours), le plus récent d'abord."""
+    try:
+        c = con()
+        try:
+            r = c.execute("SELECT genre, tmdb, saison, episode, titre, quand FROM telephone WHERE profil=? AND quand >= ? ORDER BY quand DESC LIMIT 40",
+                          (profil, int(time.time()) - TEL_GARDE_S)).fetchall()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return []
+    return [{"genre": g, "tmdb": int(t), "s": s, "e": e, "titre": ti or "", "quand": int(q)} for g, t, s, e, ti, q in r]
+
+
 def masques(profil):
     c = con()
     try:
@@ -323,6 +366,9 @@ def etat(genre, tmdb):
         if genre == "movie":
             d = (_kodi("VideoLibrary.GetMovieDetails", {"movieid": kid, "properties": ["playcount", "resume", "lastplayed"]}).get("moviedetails") or {})
             f = etat_item(d)
+            f["reprise_tele"] = f["etat"] == "encours"     # L1-fiche-film (28/12) : point de reprise de la box (tv.py ouvre alors avec resume) ; « Reprendre sur la TV » seulement dans ce cas
+            if f["reprise_tele"]:
+                f["reste_tele"] = f["reste_min"]           # L1 v3 : temps restant d'après la box (vues.accorder peut retirer reste_min si la station dit « vu »)
             a = [x for x in att if x["portee"] == "film"]
             if a:
                 f["attente"] = a[-1]["action"]
@@ -424,7 +470,7 @@ def etat_profil(profil, genre, tmdb):
         V = dict({k: v for k, v in base.items() if v in ("vu",) or isinstance(v, tuple)}, **V)
     def item(k, ancien):
         v = V.get(k)
-        x = {k_: ancien[k_] for k_ in ("titre", "attente") if k_ in ancien}
+        x = {k_: ancien[k_] for k_ in ("titre", "attente", "reprise_tele", "reste_tele") if k_ in ancien}   # L1 v3 : un seul profil Kodi, tv.py reprend pour tous les profils
         if v == "vu":
             x.update(etat="vu", pct=100)
         elif isinstance(v, (tuple, list)):
@@ -454,7 +500,7 @@ def _num(v):
     return int(v) if str(v if v is not None else "").isdigit() and 0 <= int(v) < 10 ** 9 else None
 
 
-ROUTES = ("/w/vus/etat", "/w/vus/marquer", "/w/vus/annuler", "/w/vus/notes", "/w/vus/masques", "/w/vus/masquer")
+ROUTES = ("/w/vus/etat", "/w/vus/marquer", "/w/vus/annuler", "/w/vus/notes", "/w/vus/masques", "/w/vus/masquer", "/w/vus/telephone")
 REFUS_ENFANTS = {"ok": False, "refuse": True, "message": "Profil Enfants : l'état vu n'est pas accessible."}
 
 
@@ -523,6 +569,21 @@ def route(h, meth, chemin):
         if _enf(profil):
             h.envoyer(403, REFUS_ENFANTS)
             return True
+        if chemin == "/w/vus/telephone":      # vague 3, lot 9 : « Où en es-tu ? » (aucune écriture vers la box)
+            g, t = c.get("type"), _num(c.get("tmdb"))
+            try:
+                if g not in ("movie", "tv") or not t:
+                    raise ValueError("requête invalide")
+                telephone(profil, g, t, c.get("choix"), _num(c.get("saison")), _num(c.get("episode")), c.get("titre") or "")
+            except ValueError:
+                h.envoyer(400, {"ok": False, "message": "Cette demande n'a pas été comprise."})
+                return True
+            try:
+                mod("portail")._MEMO.clear()
+            except Exception:
+                pass
+            h.envoyer(200, {"ok": True, "message": "Noté : à reprendre (commencé sur le téléphone)." if c.get("choix") == "pas_fini" else "Retiré."})
+            return True
         if profil != "parent" and chemin == "/w/vus/marquer":
             # pwa-suite-20261224 : un autre profil que Parent marque pour lui seul, dans data/profils (rien n'est envoyé à la box)
             g, t, por, act = c.get("type"), _num(c.get("tmdb")), c.get("portee"), c.get("action")
@@ -547,7 +608,7 @@ def route(h, meth, chemin):
             h.envoyer(400, {"ok": False, "message": "Cette demande n'a pas été comprise."})
             return True
         try:
-            i = ajouter(g, t, por, act, s, e, c.get("titre") or "")
+            i = ajouter(g, t, por, act, s, e, c.get("titre") or "", origine="PWA-telephone" if c.get("depuis") == "telephone" else "PWA")   # vague 3, lot 9 : « Fini »
         except ValueError as x:
             h.envoyer(400, {"ok": False, "message": str(x)})
             return True

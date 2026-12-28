@@ -10,7 +10,9 @@ const DOUX=matchMedia("(prefers-reduced-motion: reduce)");
 const maison=()=>location.port==="8480";   /* jamais via 8484 / Tailscale (navigator.connection absent de Safari) */
 const sobre=()=>{const c=navigator.connection||{};return DOUX.matches||!maison()||c.saveData===true||c.type==="cellular"||/(^|-)2g$/.test(c.effectiveType||"")};
 let IDX=null;
-const index=()=>IDX||(IDX=fetch("/w/medias/index",{credentials:"same-origin"}).then(r=>r.ok?r.json():{ba:[],logos:[]}).then(d=>({ba:new Set(d.ba||[]),logos:new Set(d.logos||[]),noms:d.noms||{}})).catch(()=>({ba:new Set(),logos:new Set(),noms:{}})));
+const enfantsP=()=>document.body.classList.contains("enfants")||(typeof profil!=="undefined"&&profil==="enfants");
+let IDXV=null;   /* ba-grand 27/12 : l'index une fois lu, lisible sans attente (le plein écran doit partir dans le geste même) */
+const index=()=>IDX||(IDX=fetch("/w/medias/index"+(enfantsP()?"?profil=enfants":""),{credentials:"same-origin"}).then(r=>r.ok?r.json():{ba:[],logos:[]}).then(d=>(IDXV={ba:new Set(d.ba||[]),logos:new Set(d.logos||[]),noms:d.noms||{}})).catch(()=>({ba:new Set(),logos:new Set(),noms:{}})));   /* ba-grand : profil Enfants dit aussi dans l'adresse (filtre commun) */
 /* revue design 24/12 : le logo est presque toujours au titre original ; on ne l'affiche que s'il dit la même chose que le titre de la page */
 const plat=x=>(x||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/&/g,"and").replace(/[^a-z0-9]+/g,"");
 const memeNom=(I,cle,titre)=>{const n=I.noms[cle];return !!n&&plat(n)===plat(titre)};
@@ -55,7 +57,7 @@ html{--violet:var(--t2)!important;--b-violet:var(--s3)!important}
 /* (15) barre du haut sur PC : 5 entrées (Accueil, Pour toi, Ma liste, Calendrier, Plus) ; le reste dans « Plus », sans doublon */
 @media(min-width:900px){
  nav.vues a[data-v="gardes"],nav.vues a[data-v="bilan"],nav.vues a[data-v="collections"],nav.vues a[data-v="chercher"]{display:none!important}
- #menu-plus [data-mv="pour-toi"]{display:none!important}
+ /* remise-en-etat-20261226 : « Pour toi » reste dans Plus : l'onglet du haut n'existe plus depuis la barre à cinq entrées (rail de gauche, 25/12) */
  body.enfants nav.vues .onglet-plus{display:flex!important}
 }
 /* (19) Enfants : « Plus » (apparence, changer de profil) au lieu de « Chercher » qui doublait la loupe ; pas de « Sagas à compléter » */
@@ -137,6 +139,7 @@ let minut=null,vu=null;
 async function une(){
   const u=$("#d-une");if(!u||u.hidden)return;const k=(u.querySelector("[data-k]")||{}).dataset;const cle=k&&k.k&&k.k.split("|")[0];const box0=u.querySelector(".d-une-img");if(!cle||!box0||box0.dataset.af===cle)return;box0.dataset.af=cle;u.dataset.af=cle;   /* une image refaite (nouveau rendu) = nouveau passage */
   const [g,t]=cle.split(":");const I=await index();
+  if(u.dataset.af===cle)baUne(u,g,+t,I);   /* ba-grand 27/12 : bouton « Bande-annonce » (fichier local seulement) */
   const h2=u.querySelector("h2");
   if(h2&&I.logos.has(cle)&&memeNom(I,cle,h2.textContent)&&!h2.querySelector(".af-logo")){const im=new Image();im.className="af-logo";im.alt="";im.decoding="async";im.src=`/w/medias/logo/${g}/${+t}.png`;
     im.onload=()=>{const txt=h2.textContent;h2.innerHTML="";const s=document.createElement("span");s.className="af-cache";s.textContent=txt;h2.append(im,s)}}
@@ -208,8 +211,89 @@ async function fiche(){
   im.onload=()=>{if(!t.isConnected||t.querySelector(".af-logo"))return;const txt=t.textContent;t.innerHTML="";const s=document.createElement("span");s.className="af-cache";s.textContent=txt;t.append(im,s)};
 }
 
-new MutationObserver(()=>{une();fiche();surveiller()}).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:["hidden","open","data-vue"]});
-document.addEventListener("DOMContentLoaded",()=>{une();setTimeout(topMaison,1200)});
+/* ---------- ba-grand (27/12, demande de jmorin : « la bande-annonce lancée en grand, pas seulement au-dessus de la page ») ----------
+   Bande-annonce LOCALE (/w/recap/ba/<tmdb>.mp4 : le fichier tel quel, aucune autre version) : un appui sur « Bande-annonce » (fiche,
+   « À la une », feuille d'une demande, tuiles) la lance AVEC le son, en plein écran natif, dans le geste même : iPhone webkitEnterFullscreen,
+   ailleurs requestFullscreen ; vidéo sans « playsinline » (l'iPhone passe de lui-même en plein écran si l'appel est refusé). À la sortie
+   du plein écran (ou Fermer, Échap, fin), tout est rendu : la fiche n'a pas été touchée. Plein écran refusé : la vidéo reste en grand dans
+   la page (image entière, object-fit contain). Titre sans fichier local, ou index pas encore lu : chemin d'avant, inchangé.
+   « Ouvrir dans VLC » (téléphones) : vlcUrl et absVlc de mobile.js, la même adresse que pour les films. L'aperçu muet d'« À la une » ne change pas. */
+const TEL=/iPhone|iPad|iPod|Android/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+const baChemin=id=>`/w/recap/ba/${+id}.mp4`;
+const baLocale=o=>!!(o&&o.type==="movie"&&+o.tmdb>0&&IDXV&&IDXV.ba.has(+o.tmdb));
+const baVlc=id=>TEL&&typeof window.vlcUrl==="function"&&typeof window.absVlc==="function"?window.vlcUrl(window.absVlc(baChemin(id))):"";
+const IC_=n=>`<svg class="ic" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const css2=document.createElement("style");css2.textContent=`
+#ba-grand{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#000;color:#F2EEE6;overflow:hidden}
+#ba-grand::backdrop{background:#000}
+#ba-grand video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+#ba-grand .bg-bts{position:absolute;top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));display:flex;gap:8px;z-index:1}
+#ba-grand .bg-bt,#f-corps .fiche-haut .af-vlc{min-height:44px;min-width:44px;padding:0 16px;border-radius:999px;background:rgba(0,0,0,.6);color:#F2EEE6;border:0;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-size:16px;font-weight:600;text-decoration:none}
+#ba-grand .bg-x{padding:0}#ba-grand .bg-bt .ic{width:22px;height:22px;color:#F2EEE6}
+#ba-grand .bg-err{position:absolute;left:16px;right:16px;top:50%;transform:translateY(-50%);text-align:center;margin:0;font-size:16px}
+#f-corps .fiche-haut .af-vlc{position:absolute;left:16px;bottom:16px;z-index:1}`;
+document.head.appendChild(css2);
+let BG=null;
+function grandFermer(){
+  const g=BG;if(!g)return;BG=null;
+  try{if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen().catch(()=>{});else if(document.webkitFullscreenElement&&document.webkitExitFullscreen)document.webkitExitFullscreen()}catch(e){}
+  const v=g.d.querySelector("video");if(v){try{if(v.webkitDisplayingFullscreen&&v.webkitExitFullscreen)v.webkitExitFullscreen()}catch(e){}try{v.pause();v.removeAttribute("src");v.load()}catch(e){}}
+  try{if(g.d.open)g.d.close()}catch(e){}g.d.remove();
+  if(g.b&&g.b.isConnected)try{g.b.focus({preventScroll:true})}catch(e){}
+}
+function pleinEcran(v){   /* appelé DANS le geste : aucun await avant */
+  try{
+    if(!document.fullscreenEnabled&&!document.webkitFullscreenEnabled&&typeof v.webkitEnterFullscreen==="function"){v.webkitEnterFullscreen();return "webkitEnterFullscreen"}   /* iPhone */
+    if(v.requestFullscreen){v.requestFullscreen({navigationUI:"hide"}).then(()=>{try{const o=screen.orientation;if(o&&o.lock&&TEL)o.lock("landscape").catch(()=>{})}catch(e){}}).catch(()=>{});return "requestFullscreen"}
+    if(v.webkitRequestFullscreen){v.webkitRequestFullscreen();return "webkitRequestFullscreen"}
+    if(typeof v.webkitEnterFullscreen==="function"){v.webkitEnterFullscreen();return "webkitEnterFullscreen"}
+  }catch(e){
+    /* iPhone, métadonnées pas encore là : la lecture sans playsinline passe en plein écran ; un second essai dès qu'elles arrivent */
+    v.addEventListener("loadedmetadata",()=>{try{if(BG&&!v.webkitDisplayingFullscreen&&v.webkitEnterFullscreen)v.webkitEnterFullscreen()}catch(x){}},{once:true});
+  }
+  return "";
+}
+function grand(o,b){
+  grandFermer();
+  const id=+o.tmdb,vlc=baVlc(id),d=document.createElement("dialog");
+  d.id="ba-grand";d.setAttribute("aria-label","Bande-annonce de "+(o.titre||""));
+  d.innerHTML=`<video controls preload="auto" src="${baChemin(id)}"></video><p class="bg-err" hidden>Bande-annonce illisible ici.</p><div class="bg-bts">${vlc?`<a class="bg-bt" href="${esc(vlc)}">${IC_("play")}Ouvrir dans VLC</a>`:""}<button type="button" class="bg-bt bg-x" aria-label="Fermer la bande-annonce">${IC_("x")}</button></div>`;
+  const v=d.querySelector("video");v.muted=false;v.defaultMuted=false;v.volume=1;
+  document.body.appendChild(d);BG={d,b,fs:false};
+  try{d.showModal()}catch(e){d.setAttribute("open","")}
+  const p=v.play();if(p&&p.catch)p.catch(()=>{});
+  BG.mode=pleinEcran(v);
+  v.addEventListener("webkitendfullscreen",grandFermer);   /* iPhone : « Terminé » du lecteur natif */
+  v.addEventListener("ended",grandFermer);
+  v.addEventListener("error",()=>{const m=d.querySelector(".bg-err");if(m)m.hidden=false;try{if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})}catch(e){}});
+  d.addEventListener("close",grandFermer);
+  d.addEventListener("click",e=>{if(e.target.closest(".bg-x"))grandFermer()});
+}
+const finPlein=()=>{if(!BG)return;const f=document.fullscreenElement||document.webkitFullscreenElement;if(f){if(BG.d.contains(f))BG.fs=true}else if(BG.fs)grandFermer()};
+document.addEventListener("fullscreenchange",finPlein);document.addEventListener("webkitfullscreenchange",finPlein);
+document.addEventListener("click",e=>{
+  if(apOuvert||!e.isTrusted)return;   /* clic simulé (lien profond #…/ba) : chemin d'avant */
+  const b=e.target.closest&&e.target.closest('[data-a="ba"][data-k],[data-a="ba-ici"][data-k]');if(!b)return;
+  const o=typeof CARTES!=="undefined"&&CARTES.get?CARTES.get(b.dataset.k):null;if(!baLocale(o))return;
+  e.preventDefault();e.stopImmediatePropagation();
+  grand(o,b);
+},true);
+function baUne(u,g,t,I){
+  const z=u.querySelector(".d-une-bt");if(!z||g!=="movie"||!I.ba.has(t)||z.querySelector(".af-ba"))return;
+  const k=(u.querySelector("[data-k]")||{}).dataset;if(!k||!k.k)return;
+  const b=document.createElement("button");b.type="button";b.className="d-rond af-ba";b.dataset.a="ba";b.dataset.k=k.k;
+  b.setAttribute("aria-label","Bande-annonce");b.title="Bande-annonce";b.innerHTML=IC_("play");
+  z.insertBefore(b,z.querySelector(".d-rond"));
+}
+async function baFiche(){   /* « Ouvrir dans VLC » à côté de « Bande-annonce », en tête de fiche (téléphones, fichier local) */
+  const h=$("#fiche[open] #f-haut");if(!TEL||!h||h.dataset.afba)return;const l=h.querySelector('.lire[data-a="ba-ici"][data-k]');if(!l)return;h.dataset.afba="1";
+  await index();const o=typeof CARTES!=="undefined"&&CARTES.get?CARTES.get(l.dataset.k):null;
+  if(!h.isConnected||!l.isConnected||!baLocale(o)||h.querySelector(".af-vlc"))return;const u=baVlc(+o.tmdb);if(!u)return;
+  const a=document.createElement("a");a.className="af-vlc";a.href=u;a.innerHTML=IC_("play")+"Ouvrir dans VLC";h.appendChild(a);
+}
+
+new MutationObserver(()=>{une();fiche();baFiche();surveiller()}).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:["hidden","open","data-vue"]});
+document.addEventListener("DOMContentLoaded",()=>{une();setTimeout(topMaison,1200);setTimeout(index,1500)});   /* ba-grand : index lu tôt (une lecture par ouverture, comme avant) */
 })();
 
 /* ---------- pwa-suite-20261224 : home cinéma (données du chantier home-cinema-v1-20261224, lecture seule) ----------
@@ -244,29 +328,7 @@ document.addEventListener("DOMContentLoaded",()=>{une();setTimeout(topMaison,120
     h.insertAdjacentHTML("afterend",(im?`<p class="hc-l"${imT?` title="${e_(imT)}"`:""}><b>Image</b>${e_(im)}${imT?`<span class="hc-ph">${e_(imT)}</span>`:""}</p>`:"")+al.map(x=>`<p class="hc-al">${e_(x)}</p>`).join("")+(son?`<p class="hc-l"><b>Son</b>${e_(son)}</p>`:""));
   }
   const fc=document.querySelector("#f-corps");if(fc)new MutationObserver(()=>{clearTimeout(fiche.t);fiche.t=setTimeout(fiche,200)}).observe(fc,{childList:true,subtree:true});
-  async function carte(f){
-    if(document.body.classList.contains("enfants"))return;
-    const c=f.querySelector(".d-feuille-c")||f;if(c.querySelector(".hc-carte"))return;
-    const d=await hc();if(!d||!d.ok||c.querySelector(".hc-carte"))return;
-    const ch=d.chaine||{},court=t=>String(t||"").split(/[,(]/)[0].trim();
-    const dec=(d.formats||[]).filter(x=>x.decode).map(x=>x.nom.replace(/\s*\(.*\)/,"")),av=(d.formats||[]).filter(x=>!x.decode).map(x=>x.phrase);
-    const ds=d.dts||{};
-    const html=`<h3 class="d-groupe">Ma chaîne home cinéma</h3><div class="hc-carte">
-      <p>TV : ${e_(court(ch.tv))}<br>Lecteur : ${e_(court(ch.lecteur))}<br>Barre de son : ${e_(court(ch.barre))}</p>
-      <p>La barre décode : ${e_(dec.join(", "))}.</p>${av.length?`<p class="hc-n">${av.map(e_).join("<br>")}</p>`:""}
-      ${ds.sans_perte?`<p>${+ds.sans_perte} films sont en DTS sans perte (son de qualité studio)${ds.series&&ds.series.length?", et "+ds.series.length+" série"+(ds.series.length>1?"s":""):""}.</p>`:""}
-      <p class="hc-n">Relevé chaque matin${d.maj?", profil de la chaîne du "+e_(String(d.maj).split("-").reverse().join("/")):""}. « À vérifier » : pas encore vu sur l'afficheur de la barre pendant une lecture.</p></div>`;
-    /* pwa-suite-20261224 : « Ta chaîne d'image » : build de la box et sa lignée, mode, réglages Dolby Vision relevés (datés), « à vérifier à l'écran » */
-    const R=d.dvreg;
-    const html2=R?`<h3 class="d-groupe">Ta chaîne d'image</h3><div class="hc-carte">
-      <p>Box : ${e_(R.build||"?")}${R.lignee?` <span class="hc-n">(lignée ${e_(R.lignee)})</span>`:""}</p>
-      ${R.phrase?`<p>${e_(R.phrase)}</p>`:""}
-      <ul>${(R.reglages||[]).map(r=>`<li>${e_(r.libelle)} : ${e_(r.valeur)}${r.ecart?` <b style="color:var(--bad)">· ${e_(r.ecart)}</b>`:""}</li>`).join("")}</ul>
-      <p class="hc-n">${R.conforme===true?"Conforme au relevé de référence.":R.conforme===false?"Écart avec le relevé de référence : voir « À ton retour ».":""} Réglages ${e_(R.mention||("relevés le "+(R.releve_du||"?")))} : à vérifier à l'écran tant que l'essai n'est pas fait (« À ton retour »).</p>
-      ${(R.conseils||[]).length?`<p class="hc-n">${R.conseils.map(x=>e_(typeof x==="string"?x:(x.texte||""))).join("<br>")}</p>`:""}</div>`:"";
-    const aide=[...c.querySelectorAll("h3.d-groupe")].find(h=>/Aide/.test(h.textContent));
-    if(aide)aide.insertAdjacentHTML("beforebegin",html+html2);else c.insertAdjacentHTML("beforeend",html+html2);
-  }
-  new MutationObserver(()=>{const f=document.querySelector("dialog.d-reglages[open]");if(f)carte(f)}).observe(document.body,{subtree:true,attributes:true,attributeFilter:["open"]});
+  /* carte « Ma chaîne home cinéma » des Réglages : dans affiche_suite.js, au second paquet (28/12) ; même code, avec : */
+  window.afficheInterne={hc,e_};
 })();
 

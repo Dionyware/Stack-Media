@@ -1,0 +1,1127 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""st-traduire-nuit.py (lingarr-20261227, accord de jmorin du 27/12 « oui installe lingarr avec qwen4 ») : traduction LOCALE, la nuit,
+de sous-titres anglais vers le français pour les épisodes et films qui n'ont toujours pas de sous-titre français après 48 h.
+
+Chaîne : ce script -> Bazarr (PATCH /api/subtitles action=translate, fr) -> Lingarr (conteneur media-lingarr) -> relais
+media-lingarr-relais (172.31.90.1:11435) -> Ollama 127.0.0.1:11434, modèle qwen4:35b-a3b. Bazarr écrit « <vidéo>.fr.srt » à côté
+de la vidéo, avec une première réplique « # Subtitles translated with Lingarr # » (translator_info), et l'inscrit dans son historique
+(action « traduit », score = default_score 50 %) : la mise à niveau de Bazarr (upgrade_subs, upgrade_manual, days_to_upgrade_subs)
+le remplace par un vrai sous-titre français dès qu'un fournisseur en propose un.
+
+Choix (préférences de la maison) :
+  - Bazarr dit qu'il MANQUE le français (non forcé) ; la vidéo est là depuis plus de AGE_MIN_H heures (date de l'entrée sur le disque) ;
+  - langue d'origine (Sonarr/Radarr, lecture seule) : prise de vues réelles en VO ANGLAISE (piste anglaise présente),
+    ou animé JAPONAIS (série « anime » ou origine japonaise, piste japonaise présente) ;
+  - écartés : fichier entendu tout en français (langues_entendues.py), origine française, et dessins animés (genre Animation, hors animés japonais) qui ont déjà une piste française (MULTi) ;
+  - il faut un sous-titre anglais TEXTE non forcé : externe .srt, ou intégré en texte (subrip, ass…) ; jamais PGS ni VobSub ;
+  - un élément déjà tenté ESSAIS_MAX fois n'est plus repris ; un échec est retenté après RELANCE_J jours.
+  Ordre (st-films-20261228, par paliers) : 0. épisodes des séries EN COURS (vues sur la box depuis 30 jours d'après bazarr-prioritaires,
+    ou « série en cours » de intelligence/anticiper/priorite.json) ; 1. films « à voir » (Ma liste de tous les profils, priorite.json) ou
+    ajoutés depuis moins de FILM_RECENT_J jours ; 2. le reste (épisodes et films). Dans un palier : rang de priorite.json (reconnu par sa
+    clé TMDB, pas seulement par le titre), puis le plus récent. Tout est lu, rien n'est écrit hors de l'état de ce script.
+Garde : UN par UN, au plus N par nuit (6, puis 20 si les contrôles du matin sont tous bons : rythme()), dont FILMS_MAX_NUIT (2) films au plus ;
+rien de nouveau après 06:30 (MARGE_MIN avant HEURE_FIN 07:00), aucun film commencé après 06:00 (MARGE_FILM_MIN : fini avant le bilan de 07:05) ;
+arrêt dès que la station est occupée (GET /etat du relais :
+modèle réseau pro chargé, GPU occupé, images ComfyUI…) ou qu'une lecture est en cours sur la box (JSON-RPC Player.GetActivePlayers,
+LECTURE SEULE ; box en pause d'absence ou injoignable = pas de lecture). Rien n'est modifié sur la box, ni dans Sonarr ou Radarr.
+Trace : /var/lib/media-st-traduire/journal.log (et la sortie standard) ; état : etat.json. Au plus UNE notification ntfy récapitulative.
+
+usage : python3 -I st-traduire-nuit.py --simuler [--n N] [--tous]
+        python3 -I st-traduire-nuit.py --simuler --couverture-films
+        python3 -I st-traduire-nuit.py --appliquer [--n N] [--hors-nuit]
+        python3 -I st-traduire-nuit.py --retour [--appliquer]
+        python3 -I st-traduire-nuit.py --bilan --simuler | --bilan --appliquer
+  --simuler   : liste ce qui serait traduit cette nuit (et les raisons d'écart avec --tous) ; n'envoie rien.
+  --couverture-films : (avec --simuler, lecture seule) couverture française des films en VO : FR texte, FR image (OCR de st-ocr-pgs.py
+                fait ou à faire), EN seul (dans la file de nuit ou pourquoi pas), EN en image seulement, rien.
+  --appliquer : traduit. Hors de la nuit (07:00 -> 01:00), refuse sauf --hors-nuit (essai à la main).
+  --retour    : arrête la minuterie media-st-traduire.timer et liste les traductions encore en place (marque Lingarr) ;
+                avec --appliquer, les fait aussi supprimer par Bazarr (DELETE, inscrit dans son historique) ; arrête aussi
+                media-st-traduire-bilan.timer.
+  --bilan     : (notifs-20261227, point 3 ; minuterie media-st-traduire-bilan.timer, 07:05) contrôle de qualité de chaque traduction de
+                la nuit contre sa source anglaise : même nombre de répliques, horodatages identiques, aucune réplique vide ni restée en
+                anglais, aucun texte parasite (balise inconnue, « Voici la traduction »…), longueur raisonnable. Traduction ratée : Bazarr
+                la supprime (DELETE, comme --retour) et l'élément est remis en file pour la nuit suivante (ESSAIS_MAX essais au plus).
+                Puis UNE notification « Sous-titres de la nuit : N traduits, R réussis, X retirés » avec les titres.
+                --simuler : contrôle et affiche, ne supprime rien, n'écrit rien, n'envoie rien.
+                Quand cette minuterie est posée, le passage de nuit n'envoie plus sa propre notification (une seule par matin)."""
+import datetime, json, os, re, subprocess, sys, time, unicodedata, urllib.error, urllib.parse, urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import langues_entendues as LE   # noqa: E402
+import lib_commun as lc   # noqa: E402
+import st_controle_langue as SL   # noqa: E402  (st-qualite-20261228)
+
+RACINE = lc.RACINE
+DOSSIER = os.environ.get("ST_TRADUIRE_ETAT", "/var/lib/media-st-traduire")
+ETAT, JOURNAL = DOSSIER + "/etat.json", DOSSIER + "/journal.log"
+BAZARR = "http://127.0.0.1:6767"
+SONARR, RADARR = "http://127.0.0.1:8989/api/v3", "http://127.0.0.1:7878/api/v3"
+RELAIS = os.environ.get("ST_TRADUIRE_RELAIS", "http://172.31.90.1:11435")
+PRIORITE = RACINE + "/config/demandes/data/intelligence/anticiper/priorite.json"
+N_DEFAUT, AGE_MIN_H, HEURE_FIN, HEURE_DEBUT = 6, 48, 7, 1
+ATTENTE_MAX_S, SONDE_S, MARGE_MIN = 45 * 60, 15, 30
+ESSAIS_MAX, RELANCE_J = 2, 7
+DEPASSE_S = 30                  # st-source-20261228 : au-delà, la source anglaise n'est pas celle de cette vidéo
+# st-rythme-20261228 : N_RAPIDE par nuit quand les dernières traductions contrôlées au bilan sont toutes bonnes, sinon N_DEFAUT
+N_RAPIDE, PREUVES_MIN, PREUVES_J = 20, 5, 4
+# st-films-20261228 : paliers de la file (séries en cours, puis films récents ou « à voir », puis le reste) et films limités par nuit
+FILMS_MAX_NUIT = 2              # un film est long (jusqu'à une demi-heure de traduction) : 2 au plus par nuit, dans le plafond N
+MARGE_FILM_MIN = 60             # aucun film commencé après 06:00 : fini avant 07:00, donc contrôlé par le bilan de 07:05
+FILM_RECENT_J = 30              # film « ajouté récemment » : entré sur le disque depuis moins de 30 jours
+PRIO_SERIES = os.environ.get("ST_TRADUIRE_PRIO_SERIES", "/var/lib/media-bazarr-prio/etat.json")   # ancres des séries vues (lecture)
+MA_LISTE = os.environ.get("ST_TRADUIRE_MA_LISTE", RACINE + "/config/demandes/data/ma-liste.json")  # « à voir » de tous les profils (lecture)
+PALIERS = {0: "série en cours", 1: "film à voir ou récent", 2: "reste"}
+# notifs-20261227 (point 3) : bilan du matin et contrôle de qualité des traductions
+BILAN_TIMER = "/etc/systemd/system/media-st-traduire-bilan.timer"   # posée : le passage de nuit ne notifie plus (le bilan le fait)
+BILAN_FENETRE_H = 20            # premier bilan (aucun bilan précédent) : traductions des 20 dernières heures
+SEUIL_ANGLAIS = (3, 0.03)       # au plus max(3 répliques, 3 %) restées en anglais (noms propres, chansons, onomatopées)
+SEUIL_LONGUEUR = (0.6, 2.0)     # longueur totale traduite / source
+SEUIL_ECARTS = (2, 0.02)        # répliques de longueur aberrante : au plus max(2, 2 %)
+BALISES_SRT = {"i", "b", "u", "font"}
+PARASITES = (r"voici (la|une|ma|votre) traduction", r"here(?:'s| is) (?:the |your )?translation", r"^\s*(traduction|translation)\s*:",
+             r"</?think>", r"```", r"en tant qu'(ia|assistant|intelligence)", r"\bas an ai\b", r"<\|", r"\[/?inst\]",
+             r"^\s*(note|remarque) ?:", r"je ne peux pas (traduire|aider)", r"\bi cannot translate\b", r"texte (original|source) ?:",
+             r"subtitles translated with lingarr")
+MOTS_EN = set("""the and you to is it that of what i'm don't this with have are was not for my your we he she me be do can know
+just it's i'll you're that's there they them his her him our will would could should been were did does want need get got gonna going
+here where when why how who all about out up if so from but or because yeah okay oh hey well right now think thank thanks sorry please
+let's can't won't didn't isn't aren't wasn't we're they're i've you've""".split())
+MOTS_FR = set("""le la les de des du et je tu il elle on nous vous ils elles est sont suis es pas ne que qui quoi un une ce ça cette
+ces mais pour dans avec sur au aux en mon ma mes ton ta tes son sa ses notre votre leur oui non c'est j'ai très bien fait
+faire être avoir tout tous rien plus moins où quand comment pourquoi alors donc parce merci voilà vais va allez""".split())
+MARQUE = "Subtitles translated with Lingarr"
+CODECS_TEXTE = {"subrip", "srt", "ass", "ssa", "webvtt", "mov_text", "text"}
+HOTE_VERS_CONTENEUR = (("/srv/media/trident/Films", "/data/trident/films"), ("/srv/media/trident/Séries", "/data/trident/series"),
+                       ("/srv/media/library", "/data/library"), ("/srv/media/debrid", "/mnt/debrid"))   # = bazarr-series-vo.py
+ANGLAIS, JAPONAIS, FRANCAIS = ("en", "eng"), ("ja", "jpn"), ("fr", "fre", "fra")
+INCONNUES = ("und", "unk", "unknown", "")
+
+
+# ------------------------------------------------------------------------------------------------------------------ outils
+SIMULATION = [False]   # notifs-20261227 : --bilan --simuler n'écrit pas dans le journal
+
+
+def log(m):
+    lc.journal(m, None if SIMULATION[0] else JOURNAL)
+
+
+def cle_bazarr():
+    with open(RACINE + "/config/bazarr/config/config.yaml", encoding="utf-8") as f:
+        for l in f:
+            m = re.match(r"^\s*apikey: *['\"]?([^'\"\s]+)", l)
+            if m:
+                return m.group(1)
+    raise SystemExit("clé d'API Bazarr introuvable")
+
+
+def http(url, entetes=None, methode="GET", donnees=None, delai=60):
+    r = urllib.request.Request(url, data=donnees, method=methode, headers=entetes or {})
+    with urllib.request.urlopen(r, timeout=delai) as rep:
+        b = rep.read()
+        return rep.status, (json.loads(b) if b and b[:1] in (b"{", b"[") else None)
+
+
+class Bazarr:
+    def __init__(self):
+        self.h = {"X-API-KEY": cle_bazarr()}
+
+    def get(self, chemin, params=None):
+        q = ("?" + urllib.parse.urlencode(params, doseq=True)) if params else ""
+        return http(BAZARR + chemin + q, self.h, delai=120)[1]
+
+    def patch(self, chemin, champs):
+        return http(BAZARR + chemin, dict(self.h, **{"Content-Type": "application/x-www-form-urlencoded"}), "PATCH",
+                    urllib.parse.urlencode(champs).encode(), delai=60)[0]
+
+    def delete(self, chemin, champs):
+        return http(BAZARR + chemin, dict(self.h, **{"Content-Type": "application/x-www-form-urlencoded"}), "DELETE",
+                    urllib.parse.urlencode(champs).encode(), delai=60)[0]
+
+
+def arr(base, cle, chemin):
+    """Sonarr / Radarr en LECTURE seule (GET)."""
+    return http(base + chemin, {"X-Api-Key": lc.env(cle)}, delai=120)[1]
+
+
+def vers_hote(chemin):
+    for h, c in HOTE_VERS_CONTENEUR:
+        if chemin == c or chemin.startswith(c + "/"):
+            return h + chemin[len(c):]
+    return chemin
+
+
+def age_h(chemin_hote, maintenant):
+    """Âge de l'entrée sur le disque (lstat : un lien de la bibliothèque compte à sa création). None si absente."""
+    try:
+        st = os.lstat(chemin_hote)
+    except OSError:
+        return None
+    return (maintenant - max(st.st_mtime, st.st_ctime)) / 3600
+
+
+def charger():
+    try:
+        with open(ETAT, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {"tentatives": {}, "faits": []}
+
+
+def sauver(e):
+    os.makedirs(DOSSIER, mode=0o700, exist_ok=True)
+    tmp = ETAT + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(e, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, ETAT)
+
+
+def compter_repliques(chemin):
+    try:
+        with open(chemin, encoding="utf-8", errors="replace") as f:
+            return sum(1 for l in f if "-->" in l)
+    except OSError:
+        return -1
+
+
+def marque_lingarr(chemin):
+    try:
+        with open(chemin, encoding="utf-8", errors="replace") as f:
+            return MARQUE in f.read(4000)
+    except OSError:
+        return False
+
+
+# ------------------------------------------------------------------------------------------------------------------ gardes
+def station_libre():
+    """(libre, raison) d'après le relais (même logique que l'assistant de la page). Relais muet = occupé (prudence)."""
+    try:
+        d = http(RELAIS + "/etat", delai=15)[1] or {}
+    except Exception as e:
+        return False, "relais injoignable (%s)" % type(e).__name__
+    return bool(d.get("pret")), d.get("raison") or ""
+
+
+def lecture_en_cours():
+    """(lecture, détail). LECTURE SEULE : Player.GetActivePlayers. Pause d'absence ou box injoignable : pas de lecture."""
+    if lc.box_absente():
+        return False, "box en pause d'absence"
+    try:
+        r = lc.rpc("Player.GetActivePlayers", timeout=8)
+    except Exception as e:
+        return False, "box injoignable (%s)" % type(e).__name__
+    return bool(r), ("lecture en cours" if r else "aucune lecture")
+
+
+def avant_fin(maintenant=None, marge=None):
+    """Assez de temps avant HEURE_FIN pour UNE traduction : MARGE_MIN (rien de nouveau après 06:30) ; un film demande MARGE_FILM_MIN."""
+    t = datetime.datetime.fromtimestamp(maintenant or time.time()) + datetime.timedelta(minutes=MARGE_MIN if marge is None else marge)
+    return HEURE_DEBUT <= t.hour < HEURE_FIN or t.hour < HEURE_DEBUT
+
+
+def de_nuit(maintenant=None):
+    t = datetime.datetime.fromtimestamp(maintenant or time.time())
+    return HEURE_DEBUT <= t.hour < HEURE_FIN
+
+
+# ------------------------------------------------------------------------------------------------------------------ choix
+def langues(liste):
+    return {(x.get("code2") or x.get("code3") or "").lower() for x in liste or []} | {(x.get("code3") or "").lower() for x in liste or []}
+
+
+def origine(o):
+    n = ((o or {}).get("originalLanguage") or {}).get("name") or ""
+    return n.strip().lower()
+
+
+def decision(genre_anime, orig, genres, audio):
+    """-> (retenu, raison). genre_anime : série « anime » de Sonarr. audio : codes des pistes d'après Bazarr."""
+    animation = "animation" in {g.lower() for g in genres or []}
+    if orig == "french":
+        return False, "origine française"
+    if genre_anime or orig == "japanese":
+        if audio & set(JAPONAIS) or not (audio - set(INCONNUES)):
+            return True, "animé japonais"
+        return False, "animé sans piste japonaise"
+    if animation and audio & set(FRANCAIS):
+        return False, "dessin animé avec VF (MULTi)"
+    if orig not in ("english", ""):
+        return False, "VO %s (ni anglaise ni japonaise)" % (orig or "?")
+    if audio & set(ANGLAIS) or not (audio - set(INCONNUES)):
+        return True, "VO anglaise"
+    return False, "pas de piste anglaise"
+
+
+def codecs_integres(chemin_conteneur):
+    """{index: codec} des pistes de sous-titres, par ffprobe DANS le conteneur Bazarr (lecture seule)."""
+    try:
+        p = subprocess.run(["docker", "exec", "media-bazarr", "ffprobe", "-v", "error", "-select_streams", "s", "-show_entries",
+                            "stream=index,codec_name", "-of", "json", chemin_conteneur], capture_output=True, text=True, timeout=60)
+        return {int(s["index"]): s.get("codec_name", "") for s in json.loads(p.stdout or "{}").get("streams", [])}
+    except (OSError, ValueError, subprocess.SubprocessError, KeyError):
+        return {}
+
+
+def duree_video(chemin_conteneur):
+    """Durée en secondes (ffprobe dans le conteneur Bazarr, lecture seule) ; None si inconnue."""
+    try:
+        p = subprocess.run(["docker", "exec", "media-bazarr", "ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                            chemin_conteneur], capture_output=True, text=True, timeout=60)
+        return float(p.stdout.strip()) or None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def autre_version(texte, duree):
+    """st-source-20261228 : vrai si ce .srt ne va pas avec la vidéo : dernière réplique plus de DEPASSE_S après la fin (décalé ou autre
+    version : Naruto Shippuden 13x12, 16x6), ou avant la moitié (fichier tronqué : 18x3). Mesuré : bonnes sources au plus 3 s après la
+    fin, mauvaises au moins 62 s. Durée ou horodatages inconnus : faux, on ne bloque pas."""
+    fins = [int(h) * 3600 + int(m) * 60 + int(s) for h, m, s in re.findall(r"-->\s*(\d+):(\d+):(\d+)", texte or "")]
+    return bool(duree and fins) and (max(fins) > duree + DEPASSE_S or max(fins) < duree / 2)
+
+
+def externe_convient(srt_hote, chemin_video):
+    try:
+        with open(srt_hote, encoding="utf-8", errors="replace") as f:
+            return not autre_version(f.read(), duree_video(chemin_video))
+    except OSError:
+        return False
+
+
+def source_anglaise(subs, chemin_video):
+    """-> (champs Bazarr, description, chemin hôte du .srt source ou None) ou None. Externe .srt d'abord, puis intégré texte."""
+    en = [s for s in subs or [] if (s.get("code2") or "") == "en" and not s.get("forced")]
+    for s in en:
+        if s.get("path") and s["path"].lower().endswith(".srt") and os.path.exists(vers_hote(s["path"])) and externe_convient(vers_hote(s["path"]), chemin_video):
+            return {"path": s["path"]}, "externe " + os.path.basename(s["path"]), vers_hote(s["path"])
+    integres = [s for s in en if s.get("embedded_track_id") is not None and s.get("id") is not None]
+    if integres:
+        codecs = codecs_integres(chemin_video)
+        for s in integres:
+            c = codecs.get(int(s["embedded_track_id"]), "")
+            if c in CODECS_TEXTE:
+                return {"subtitles_id": str(s["id"])}, "intégré piste %s (%s)" % (s["embedded_track_id"], c), None
+    return None
+
+
+def lire_json(chemin):
+    try:
+        with open(chemin, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def norm(t):
+    """Titre comparable : sans accents, minuscules, ponctuation réduite (« L'Attaque des Titans » = « l attaque des titans »)."""
+    t = unicodedata.normalize("NFKD", str(t or "")).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", " ", t).strip()
+
+
+def rangs():
+    """Rang de priorite.json (anticiper). st-films-20261228 : la clé « serie-<tmdb> » / « film-<tmdb> » compte d'abord (le titre y est
+    en français, « L'Attaque des Titans », quand Sonarr dit « Attack on Titan » : la série tombait en fin de file) ; titre normalisé ensuite.
+    Les séries notées « série en cours » sont reprises par series_en_cours()."""
+    p = lire_json(PRIORITE) or {}
+    out = {}
+    for n, t in enumerate(p.get("titres") or [] if isinstance(p, dict) else []):
+        if not isinstance(t, dict):
+            continue
+        g = re.match(r"^(serie|film)-(\d+)$", str(t.get("cle") or ""))
+        if g:
+            out.setdefault("%s:%s" % ("tv" if g.group(1) == "serie" else "movie", g.group(2)), n)
+        for k in ("tvdbId", "tmdbId"):
+            if t.get(k):
+                out.setdefault(str(t[k]).lower(), n)
+        for k in ("titre", "title"):
+            if t.get(k):
+                out.setdefault(norm(t[k]), n)
+    return out
+
+
+def rang_de(r, *cles):
+    """Plus petit rang parmi les clés données (identifiants « tv:<tmdb> », « movie:<tmdb> », ou titres, normalisés ici)."""
+    vus = []
+    for c in cles:
+        if not c:
+            continue
+        c = str(c)
+        k = c if re.match(r"^(tv|movie):\d+$", c) else norm(c)
+        if k in r:
+            vus.append(r[k])
+    return min(vus or [10**6])
+
+
+def series_en_cours():
+    """st-films-20261228 : séries regardées en ce moment, LECTURE seule. -> ensemble de clés « tvdb:<id> », « tv:<tmdb> » et titres
+    normalisés. Sources : ancres de bazarr-prioritaires.py (épisodes vus sur la box depuis 30 jours : la même définition que
+    « séries en cours » du bilan de santé) et priorite.json (« série en cours »)."""
+    out = set()
+    e = lire_json(PRIO_SERIES) or {}
+    for tvdb, v in ((e.get("ancres") or {}) if isinstance(e, dict) else {}).items():
+        if str(tvdb).isdigit():
+            out.add("tvdb:%s" % tvdb)
+        elif str(tvdb).startswith("t:"):
+            out.add(norm(tvdb[2:]))
+        if isinstance(v, list) and len(v) > 2 and v[2]:
+            out.add(norm(v[2]))
+    p = lire_json(PRIORITE) or {}
+    for t in (p.get("titres") or [] if isinstance(p, dict) else []):
+        if isinstance(t, dict) and "série en cours" in str(t.get("pourquoi_bientot") or ""):
+            g = re.match(r"^serie-(\d+)$", str(t.get("cle") or ""))
+            if g:
+                out.add("tv:%s" % g.group(1))
+            if t.get("titre"):
+                out.add(norm(t["titre"]))
+    return out
+
+
+def en_cours(ec, s, titre_bazarr=""):
+    """Série Sonarr s (dict) dans l'ensemble series_en_cours() ? Identifiants d'abord, puis titres (titre, titres alternatifs, dossier)."""
+    if s.get("tvdbId") and "tvdb:%s" % s["tvdbId"] in ec or s.get("tmdbId") and "tv:%s" % s["tmdbId"] in ec:
+        return True
+    noms = [titre_bazarr, s.get("title"), os.path.basename((s.get("path") or "").rstrip("/"))]
+    noms += [a.get("title") for a in s.get("alternateTitles") or [] if isinstance(a, dict)]
+    return any(n and norm(n) in ec for n in noms)
+
+
+def films_a_voir():
+    """st-films-20261228 : identifiants TMDB des films de « Ma liste » (tous profils), LECTURE seule."""
+    d = lire_json(MA_LISTE) or {}
+    out = set()
+    for liste in (d.values() if isinstance(d, dict) else [d]):
+        for x in liste if isinstance(liste, list) else []:
+            if isinstance(x, dict) and x.get("type") == "movie" and x.get("tmdb"):
+                out.add(str(x["tmdb"]))
+    return out
+
+
+def deja_vf(entendues, chemin):
+    """st-vf-20261228 : vrai si TOUTES les pistes du fichier ont été entendues en français (confiance haute, fichier inchangé). Une piste
+    sans étiquette est « japonaise » pour Bazarr (Pokémon, Naruto) ou mal étiquetée (House) : pas de sous-titre à traduire pour une VF.
+    Fichier pas écouté, doute, ou autre langue présente : faux, on garde les étiquettes."""
+    try:
+        taille = os.path.getsize(vers_hote(chemin))
+    except OSError:
+        return False
+    return LE.langues_fichier(entendues, chemin, taille) == {"fre"}
+
+
+def candidats(bz, etat, maintenant, garder_ecartes=False):
+    """Liste triée de dicts {type, id, titre, chemin, champs, source, source_hote, raison}. Écartés (si demandé) : (titre, raison)."""
+    r, retenus, ecartes = rangs(), [], []
+    entendues = LE.charger()
+    ec, voir = series_en_cours(), films_a_voir()
+
+    def ecarter(t, raison):
+        if garder_ecartes:
+            ecartes.append((t, raison))
+
+    def deja(cle):
+        t = etat["tentatives"].get(cle)
+        if not t:
+            return None
+        if t.get("essais", 0) >= ESSAIS_MAX:
+            return "déjà tenté %d fois" % t["essais"]
+        if t.get("relancer"):                     # notifs-20261227 : traduction ratée retirée au bilan -> nouvel essai la nuit suivante
+            return None
+        if maintenant - t.get("dernier", 0) < RELANCE_J * 86400:
+            return "tenté il y a moins de %d jours" % RELANCE_J
+        return None
+
+    # ---- épisodes
+    son = {s["id"]: s for s in arr(SONARR, "SONARR_API_KEY", "/series") or []}
+    voulus = (bz.get("/api/episodes/wanted", {"start": 0, "length": -1}) or {}).get("data") or []
+    voulus = [w for w in voulus if any(m.get("code2") == "fr" and not m.get("forced") for m in w.get("missing_subtitles") or [])]
+    ids = [w["sonarrEpisodeId"] for w in voulus]
+    details = {}
+    for i in range(0, len(ids), 100):
+        for e in (bz.get("/api/episodes", {"episodeid[]": ids[i:i + 100]}) or {}).get("data") or []:
+            details[e["sonarrEpisodeId"]] = e
+    for w in voulus:
+        e = details.get(w["sonarrEpisodeId"]) or {}
+        s = son.get(w.get("sonarrSeriesId")) or {}
+        titre = "%s %s" % (w.get("seriesTitle"), w.get("episode_number"))
+        cle = "e%d" % w["sonarrEpisodeId"]
+        if not e.get("path"):
+            ecarter(titre, "chemin inconnu"); continue
+        a = age_h(vers_hote(e["path"]), maintenant)
+        if a is None:
+            ecarter(titre, "fichier absent"); continue
+        if a < AGE_MIN_H:
+            ecarter(titre, "arrivé il y a %.0f h" % a); continue
+        ok, raison = decision(w.get("seriesType") == "anime", origine(s), s.get("genres"), langues(e.get("audio_language")))
+        if not ok:
+            ecarter(titre, raison); continue
+        if deja_vf(entendues, e["path"]):
+            ecarter(titre, "déjà doublé en français (langue entendue)"); continue
+        d = deja(cle)
+        if d:
+            ecarter(titre, d); continue
+        retenus.append({"type": "episode", "id": w["sonarrEpisodeId"], "cle": cle, "titre": titre, "chemin": e["path"],
+                        "subs": e.get("subtitles"), "raison": raison, "age_h": a, "groupe": "s%s" % w.get("sonarrSeriesId"),
+                        "ordre": tuple(int(x) for x in re.findall(r"\d+", str(w.get("episode_number") or "0"))[:2]),
+                        "rang": rang_de(r, "tv:%s" % s["tmdbId"] if s.get("tmdbId") else None, s.get("tvdbId"), w.get("seriesTitle"),
+                                        s.get("title")),
+                        "palier": 0 if en_cours(ec, s, w.get("seriesTitle")) else 2})
+    # ---- films
+    rad = {m["id"]: m for m in arr(RADARR, "RADARR_API_KEY", "/movie") or []}
+    voulus = (bz.get("/api/movies/wanted", {"start": 0, "length": -1}) or {}).get("data") or []
+    voulus = [w for w in voulus if any(m.get("code2") == "fr" and not m.get("forced") for m in w.get("missing_subtitles") or [])]
+    ids = [w["radarrId"] for w in voulus]
+    details = {}
+    for i in range(0, len(ids), 100):
+        for m in (bz.get("/api/movies", {"radarrid[]": ids[i:i + 100]}) or {}).get("data") or []:
+            details[m["radarrId"]] = m
+    for w in voulus:
+        m = details.get(w["radarrId"]) or {}
+        f = rad.get(w["radarrId"]) or {}
+        titre = "%s (film)" % w.get("title")
+        cle = "m%d" % w["radarrId"]
+        if not m.get("path"):
+            ecarter(titre, "chemin inconnu"); continue
+        a = age_h(vers_hote(m["path"]), maintenant)
+        if a is None:
+            ecarter(titre, "fichier absent"); continue
+        if a < AGE_MIN_H:
+            ecarter(titre, "arrivé il y a %.0f h" % a); continue
+        ok, raison = decision(False, origine(f), f.get("genres"), langues(m.get("audio_language")))
+        if not ok:
+            ecarter(titre, raison); continue
+        if deja_vf(entendues, m["path"]):
+            ecarter(titre, "déjà doublé en français (langue entendue)"); continue
+        d = deja(cle)
+        if d:
+            ecarter(titre, d); continue
+        rg = rang_de(r, "movie:%s" % f["tmdbId"] if f.get("tmdbId") else None, f.get("tmdbId"), w.get("title"))
+        a_voir = str(f.get("tmdbId") or "") in voir
+        retenus.append({"type": "movie", "id": w["radarrId"], "cle": cle, "titre": titre, "chemin": m["path"], "subs": m.get("subtitles"),
+                        "raison": raison, "age_h": a, "groupe": cle, "ordre": (0,), "rang": rg, "a_voir": a_voir or rg < 10**6,
+                        "palier": 1 if a_voir or rg < 10**6 or a <= FILM_RECENT_J * 24 else 2})
+    return ordonner(retenus), ecartes
+
+
+def ordonner(retenus):
+    """st-films-20261228 : palier d'abord (0 épisodes des séries en cours, 1 films « à voir » (Ma liste, priorite.json) ou ajoutés depuis
+    moins de FILM_RECENT_J jours, 2 le reste, épisodes et films mêlés), puis rang de priorite.json, puis « à voir » avant « récent »,
+    puis la série (ou le film) arrivée le plus récemment, puis saisons et épisodes dans l'ordre. Pure (essai hors ligne)."""
+    recent = {}
+    for x in retenus:
+        recent[x["groupe"]] = min(recent.get(x["groupe"], 1e9), x["age_h"])
+    return sorted(retenus, key=lambda x: (x.get("palier", 2), x["rang"], not x.get("a_voir", False), recent[x["groupe"]], x["groupe"], x["ordre"]))
+
+
+def film_refuse(c, films, maintenant=None, hors_nuit=False):
+    """st-films-20261228 : raison de ne PAS prendre ce film cette nuit (None = permis). films : nombre de films déjà pris cette nuit."""
+    if c.get("type") != "movie":
+        return None
+    if films >= FILMS_MAX_NUIT:
+        return "déjà %d film(s) cette nuit (un film est long)" % FILMS_MAX_NUIT
+    if not hors_nuit and not avant_fin(maintenant, MARGE_FILM_MIN):
+        return "moins de %d min avant %02d:00 : pas de film" % (MARGE_FILM_MIN, HEURE_FIN)
+    return None
+
+
+def avec_source(liste, n, garder_ecartes=False, ecartes=None, maintenant=None, hors_nuit=True):
+    """Ajoute la source anglaise aux premiers candidats (ffprobe seulement là où il le faut), jusqu'à n retenus, FILMS_MAX_NUIT films au plus
+    (la simulation de jour ne juge pas l'heure : hors_nuit=True)."""
+    out = []
+    vus = set()
+    for c in liste:
+        if len(out) >= n:
+            break
+        if c["chemin"] in vus:                    # deux épisodes dans un fichier : une seule traduction (comme le passage réel)
+            continue
+        refus = film_refuse(c, sum(x.get("type") == "movie" for x in out), maintenant, hors_nuit)
+        if refus:
+            if garder_ecartes and ecartes is not None:
+                ecartes.append((c["titre"], refus))
+            continue
+        s = source_anglaise(c["subs"], c["chemin"])
+        if not s:
+            if garder_ecartes and ecartes is not None:
+                ecartes.append((c["titre"], "pas de sous-titre anglais texte qui aille avec la vidéo (image, aucun, décalé ou tronqué)"))
+            continue
+        c["champs"], c["source"], c["source_hote"] = s
+        vus.add(c["chemin"])
+        out.append(c)
+    return out
+
+
+# ------------------------------------------------------------------------------------------------------------------ action
+def travail_de_traduction(nom, video=""):
+    """st-integres-20261228 : noms successifs relevés dans Bazarr 1.6. Fichier externe : « Translating from … using Lingarr ». Piste
+    intégrée : « Extracting and translating from … », puis « Extracted <vidéo>.en.ass » pendant TOUTE la traduction, et à la fin
+    seulement « Translated from … using Lingarr »."""
+    nom, base = nom or "", os.path.splitext(video or "")[0]
+    return "Lingarr" in nom or nom.startswith("Extracting and translating") or bool(base) and nom.startswith("Extracted " + base)
+
+
+def travaux(bz):
+    j = bz.get("/api/system/jobs") or []
+    return [x for x in (j.get("data", j) if isinstance(j, dict) else j) if x]
+
+
+def attendre_travail(bz, debut, avant, video):
+    """Attend la fin de la traduction demandée. `avant` : plus grand job_id d'avant la demande. Le travail est reconnu une fois par son
+    nom parmi les nouveaux, puis suivi par son NUMÉRO (Bazarr le renomme en route). -> (completed|failed|introuvable|délai, détail)."""
+    limite = time.time() + ATTENTE_MAX_S
+    vu = None
+    while time.time() < limite:
+        time.sleep(SONDE_S)
+        try:
+            jobs = travaux(bz)
+        except Exception:
+            continue
+        if vu is None:
+            vu = max((j["job_id"] for j in jobs if (j.get("job_id") or 0) > avant and travail_de_traduction(j.get("job_name"), video)),
+                     default=None)
+        mien = next((j for j in jobs if vu is not None and j.get("job_id") == vu), None)
+        if mien and mien.get("status") in ("completed", "failed"):
+            return mien["status"], mien.get("progress_message") or ""
+        if vu is None and time.time() - debut > 120:
+            return "introuvable", "aucun travail de traduction dans la file de Bazarr"
+    return "délai", "plus de %d min" % (ATTENTE_MAX_S // 60)
+
+
+def destination(c):
+    base = os.path.splitext(vers_hote(c["chemin"]))[0]
+    return base + ".fr.srt"
+
+
+def traduire(bz, c, etat):
+    t0 = time.time()
+    dest = destination(c)
+    if os.path.exists(dest):
+        log("  %s : %s existe déjà, rien à faire" % (c["titre"], os.path.basename(dest)))
+        return "existe"
+    champs = dict(c["champs"], action="translate", language="fr", type=c["type"], id=str(c["id"]), forced="False", hi="False")
+    tent = etat["tentatives"].setdefault(c["cle"], {"essais": 0})
+    tent["essais"] = tent.get("essais", 0) + 1
+    tent["dernier"] = int(t0)
+    tent.pop("relancer", None)
+    sauver(etat)
+    try:
+        avant = max((j.get("job_id") or 0 for j in travaux(bz)), default=0)
+        code = bz.patch("/api/subtitles", champs)
+    except urllib.error.HTTPError as e:
+        code = e.code
+    except Exception as e:
+        log("  %s : Bazarr injoignable (%s)" % (c["titre"], type(e).__name__))
+        return "echec"
+    if code not in (200, 204):
+        log("  %s : Bazarr refuse la demande (HTTP %s)" % (c["titre"], code))
+        return "echec"
+    statut, detail = attendre_travail(bz, t0, avant, c["chemin"])
+    duree = time.time() - t0
+    if statut == "completed" and os.path.exists(dest) and marque_lingarr(dest):
+        n_src = compter_repliques(c["source_hote"]) if c.get("source_hote") else None
+        n_dst = compter_repliques(dest) - 1          # moins la réplique de marque
+        egal = "" if n_src is None else (" (source %d : %s)" % (n_src, "identique" if n_src == n_dst else "ÉCART"))
+        log("  %s : TRADUIT en %.1f min, %d répliques%s -> %s" % (c["titre"], duree / 60, n_dst, egal, os.path.basename(dest)))
+        tent["resultat"] = "traduit"
+        etat["faits"].append({"cle": c["cle"], "titre": c["titre"], "fichier": dest, "quand": int(time.time()), "type": c["type"],
+                              "id": c["id"], "duree_s": int(duree),
+                              # notifs-20261227 : source gardée pour le contrôle de qualité du bilan (chemins, jamais de texte)
+                              "video": c["chemin"], "source": c.get("source") or "", "source_hote": c.get("source_hote")})
+        sauver(etat)
+        return "ok"
+    log("  %s : ÉCHEC (%s : %s) après %.1f min" % (c["titre"], statut, detail[:200], duree / 60))
+    tent["resultat"] = statut
+    sauver(etat)
+    return "echec"
+
+
+def notifier(faits, echecs, arret):
+    if not faits and not echecs:
+        return
+    lignes = ["%s" % f for f in faits] + ["échec : %s" % e for e in echecs]
+    titre = "Sous-titres traduits cette nuit : %d" % len(faits)
+    msg = "Traduction locale (qwen4) en attendant un vrai sous-titre français :\n" + "\n".join(lignes[:12])
+    if arret:
+        msg += "\nArrêt : %s" % arret
+    lc.ntfy(titre, msg, categorie="soustitres", regrouper=False)
+
+
+def rythme(etat, maintenant):
+    """st-rythme-20261228 : (nombre par nuit, raison). N_RAPIDE seulement si au moins PREUVES_MIN traductions des PREUVES_J derniers
+    jours ont passé le contrôle du matin, sans aucune ratée ni échec la nuit d'avant. Le moindre doute ramène à N_DEFAUT."""
+    recents = [f for f in etat.get("faits") or [] if maintenant - f.get("quand", 0) <= PREUVES_J * 86400]
+    rates = sum(f.get("controle") == "rate" for f in recents)
+    bons = sum(f.get("controle") == "ok" for f in recents)
+    if rates:
+        return N_DEFAUT, "%d traduction(s) ratée(s) récemment" % rates
+    if (etat.get("derniere_nuit") or {}).get("echecs"):
+        return N_DEFAUT, "échec(s) la nuit précédente"
+    if bons < PREUVES_MIN:
+        return N_DEFAUT, "%d traduction(s) contrôlée(s) bonne(s), il en faut %d" % (bons, PREUVES_MIN)
+    return N_RAPIDE, "%d traduction(s) contrôlée(s), toutes bonnes" % bons
+
+
+def passage(n, hors_nuit):
+    maintenant = time.time()
+    if not de_nuit(maintenant) and not hors_nuit:
+        log("hors de la nuit (%02d:00 -> %02d:00) : rien (--hors-nuit pour un essai à la main)" % (HEURE_DEBUT, HEURE_FIN))
+        return 0
+    bz, etat = Bazarr(), charger()
+    if n is None:
+        n, pourquoi = rythme(etat, maintenant)
+        log("rythme : %d par nuit (%s)" % (n, pourquoi))
+    log("début : au plus %d traduction(s), arrêt à %02d:00" % (n, HEURE_FIN))
+    faits, echecs, arret, films = [], [], "", 0
+    libre, raison = station_libre()
+    lecture, detail = lecture_en_cours()
+    if not libre or lecture:
+        arret = raison if not libre else detail
+        log("arrêt avant de commencer : %s" % arret)
+        return 0
+    liste, _ = candidats(bz, etat, maintenant)
+    log("%d candidat(s) avant contrôle des sous-titres anglais" % len(liste))
+    for c in liste:
+        if len(faits) >= n:
+            break
+        if hors_nuit is False and not avant_fin():
+            arret = "moins de %d min avant %02d:00" % (MARGE_MIN, HEURE_FIN); break
+        if film_refuse(c, films, None, hors_nuit):   # st-films-20261228 : 2 films au plus, aucun après 06:00 ; les épisodes continuent
+            continue
+        libre, raison = station_libre()
+        if not libre:
+            arret = "station occupée (%s)" % raison; break
+        lecture, detail = lecture_en_cours()
+        if lecture:
+            arret = "lecture en cours sur la box"; break
+        s = source_anglaise(c["subs"], c["chemin"])
+        if not s:
+            continue
+        c["champs"], c["source"], c["source_hote"] = s
+        log("%s (%s, %s, source %s)" % (c["titre"], PALIERS.get(c.get("palier"), "?"), c["raison"], c["source"]))
+        r = traduire(bz, c, etat)
+        if c["type"] == "movie" and r in ("ok", "echec"):
+            films += 1
+        if r == "ok":
+            faits.append(c["titre"])
+        elif r == "echec":
+            echecs.append(c["titre"])
+            libre, raison = station_libre()
+            if not libre:
+                arret = "station occupée (%s)" % raison; break
+            if len(echecs) >= 2:
+                arret = "deux échecs"; break
+    log("fin : %d traduit(s), %d échec(s)%s" % (len(faits), len(echecs), (" ; arrêt : " + arret) if arret else ""))
+    if os.path.exists(BILAN_TIMER):               # notifs-20261227 : le bilan de 07:05 fera UNE notification (contrôle compris)
+        etat["derniere_nuit"] = {"quand": int(maintenant), "echecs": echecs, "arret": arret}
+        sauver(etat)
+        log("notification laissée au bilan du matin (%s)" % os.path.basename(BILAN_TIMER))
+    else:
+        notifier(faits, echecs, arret)
+    return 0
+
+
+def heure_limite(marge):
+    t = datetime.datetime(2000, 1, 1, HEURE_FIN) - datetime.timedelta(minutes=marge)
+    return "%02d:%02d" % (t.hour, t.minute)
+
+
+def simuler(n, tous):
+    bz, etat = Bazarr(), charger()
+    if n is None:
+        n, pourquoi = rythme(etat, time.time())
+        print("Rythme : %d par nuit (%s)" % (n, pourquoi))
+    liste, ecartes = candidats(bz, etat, time.time(), garder_ecartes=tous)
+    choisis = avec_source(liste, n, tous, ecartes)
+    par_palier = {}
+    for c in liste:
+        par_palier[c.get("palier", 2)] = par_palier.get(c.get("palier", 2), 0) + 1
+    print("SIMULATION : rien n'est demandé à Bazarr. Station : %s ; box : %s" % (
+        "libre" if station_libre()[0] else "occupée (%s)" % station_libre()[1], lecture_en_cours()[1]))
+    print("%d candidat(s) avant contrôle des sous-titres anglais (%s)" % (len(liste), ", ".join(
+        "%s : %d" % (PALIERS[k], par_palier[k]) for k in sorted(par_palier))))
+    print("Cette nuit (au plus %d, dont %d film(s) au plus, aucun film après %s, rien de nouveau après %s) :" % (
+        n, FILMS_MAX_NUIT, heure_limite(MARGE_FILM_MIN), heure_limite(MARGE_MIN)))
+    for c in choisis:
+        print("  - %s [%s ; %s] source %s -> %s" % (c["titre"], PALIERS.get(c.get("palier"), "?"), c["raison"], c["source"],
+                                                   os.path.basename(destination(c))))
+    if tous:
+        par = {}
+        for t, r in ecartes:
+            par.setdefault(r if not r.startswith("arrivé") else "arrivé depuis moins de 48 h", []).append(t)
+        print("Écartés :")
+        for r, ts in sorted(par.items(), key=lambda x: -len(x[1])):
+            print("  %4d  %s (ex. %s)" % (len(ts), r, ", ".join(ts[:3])))
+    return 0
+
+
+def retour(appliquer):
+    subprocess.run(["systemctl", "disable", "--now", "media-st-traduire.timer"], check=False)
+    subprocess.run(["systemctl", "disable", "--now", "media-st-traduire-bilan.timer"], check=False, stderr=subprocess.DEVNULL)   # notifs-20261227
+    log("retour : minuteries media-st-traduire.timer et media-st-traduire-bilan.timer arrêtées")
+    bz, etat = Bazarr(), charger()
+    for f in etat.get("faits", []):
+        p = f["fichier"]
+        if not (os.path.exists(p) and marque_lingarr(p)):
+            continue
+        if not appliquer:
+            print("encore en place : %s" % p)
+            continue
+        code = supprimer_par_bazarr(bz, f)
+        log("retour : %s supprimé par Bazarr (HTTP %s)" % (os.path.basename(p), code))
+    return 0
+
+
+def supprimer_par_bazarr(bz, f):
+    """Fait supprimer par Bazarr (DELETE, inscrit dans son historique) la traduction f (entrée de etat["faits"]). -> code HTTP."""
+    p = f["fichier"]
+    cont = next((c + p[len(h):] for h, c in HOTE_VERS_CONTENEUR if p.startswith(h + "/")), p)
+    champs = {"language": "fr", "forced": "False", "hi": "False", "path": cont}
+    try:
+        if f["type"] == "episode":
+            ep = (bz.get("/api/episodes", {"episodeid[]": [f["id"]]}) or {}).get("data") or [{}]
+            champs.update(seriesid=str(ep[0].get("sonarrSeriesId", "")), episodeid=str(f["id"]))
+            return bz.delete("/api/episodes/subtitles", champs)
+        champs.update(radarrid=str(f["id"]))
+        return bz.delete("/api/movies/subtitles", champs)
+    except urllib.error.HTTPError as e:
+        return e.code
+    except Exception as e:
+        return type(e).__name__
+
+
+# ------------------------------------------------------------------------------------------------------------------ bilan (notifs-20261227, point 3)
+RE_HORO = re.compile(r"(\d+):(\d+):(\d+)[,.](\d+)\s*-->\s*(\d+):(\d+):(\d+)[,.](\d+)")
+
+
+def lire_srt(texte):
+    """Texte SRT -> [(début_ms, fin_ms, texte)] ; la réplique de marque de Lingarr est écartée. Tolérant (BOM, fins de ligne, numéros absents)."""
+    out = []
+    for bloc in re.split(r"\n\s*\n", texte.replace("\r\n", "\n").replace("\r", "\n").lstrip("\ufeff")):
+        lignes = bloc.strip("\n").split("\n")
+        for i, l in enumerate(lignes):
+            g = RE_HORO.search(l)
+            if g:
+                v = [int(x) for x in g.groups()]
+                deb = ((v[0] * 60 + v[1]) * 60 + v[2]) * 1000 + v[3]
+                fin = ((v[4] * 60 + v[5]) * 60 + v[6]) * 1000 + v[7]
+                out.append((deb, fin, "\n".join(lignes[i + 1:]).strip()))
+                break
+    if out and MARQUE.lower() in out[0][2].lower():
+        out = out[1:]
+    return out
+
+
+def mots(t):
+    return re.findall(r"[a-zà-öø-ÿ]+(?:'[a-z]+)?", re.sub(r"<[^>]*>|\{[^}]*\}", " ", t.lower()))
+
+
+def reste_anglais(t):
+    """Réplique restée en anglais : au moins 4 mots, dont une nette majorité de mots anglais courants et presque aucun mot français courant."""
+    m = mots(t)
+    if len(m) < 4:
+        return False
+    en, fr = sum(w in MOTS_EN for w in m), sum(w in MOTS_FR for w in m)
+    return en >= 2 and en >= 2 * fr + 1
+
+
+def texte_nu(t):
+    return re.sub(r"<[^>]*>|\{[^}]*\}", "", t).strip()
+
+
+def controle_qualite(src, dst):
+    """Compare une traduction (liste lire_srt) à sa source (liste ou None si introuvable). -> liste de défauts (vide = bonne)."""
+    d, n = [], len(dst)
+    if n == 0:
+        return ["traduction vide"]
+    if src is not None:
+        if len(src) != n:
+            d.append("répliques : %d au lieu de %d" % (n, len(src)))
+        else:
+            ecarts = sum(1 for a, b in zip(src, dst) if (a[0], a[1]) != (b[0], b[1]))
+            if ecarts:
+                d.append("horodatages différents (%d répliques)" % ecarts)
+    vides = sum(1 for i, x in enumerate(dst) if not texte_nu(x[2]) and (src is None or len(src) != n or texte_nu(src[i][2])))
+    if vides:
+        d.append("%d réplique(s) vide(s)" % vides)
+    anglais = sum(1 for x in dst if reste_anglais(x[2]))
+    if anglais > max(SEUIL_ANGLAIS[0], int(SEUIL_ANGLAIS[1] * n)):
+        d.append("%d répliques restées en anglais" % anglais)
+    meme = len(src) == n if src is not None else False
+    parasites = balises = 0
+    balises_vues = set()
+    for i, x in enumerate(dst):
+        bas = x[2].lower()
+        autre = src[i][2].lower() if meme else ""
+        if any(re.search(p, bas, re.M) and not re.search(p, autre, re.M) for p in PARASITES):
+            parasites += 1
+        for b in re.findall(r"</?([a-z][\w-]*)", bas):
+            if b not in BALISES_SRT and ("<" + b) not in autre and ("</" + b) not in autre:
+                balises += 1
+                balises_vues.add(b)
+    if parasites:
+        d.append("texte parasite dans %d réplique(s)" % parasites)
+    if balises:
+        d.append("balises inconnues (%s)" % ", ".join(sorted(balises_vues)[:4]))
+    if src:
+        ls, ld = sum(len(texte_nu(x[2])) for x in src), sum(len(texte_nu(x[2])) for x in dst)
+        if ls and not SEUIL_LONGUEUR[0] <= ld / ls <= SEUIL_LONGUEUR[1]:
+            d.append("longueur totale %.0f %% de la source" % (100.0 * ld / ls))
+        if meme:
+            aberrantes = sum(1 for a, b in zip(src, dst) if len(texte_nu(a[2])) >= 20 and not 0.2 <= len(texte_nu(b[2])) / len(texte_nu(a[2])) <= 4)
+            if aberrantes > max(SEUIL_ECARTS[0], int(SEUIL_ECARTS[1] * n)):
+                d.append("%d répliques de longueur aberrante" % aberrantes)
+    else:
+        moy = sum(len(texte_nu(x[2])) for x in dst) / float(n)
+        if moy > 120:
+            d.append("répliques anormalement longues (moyenne %.0f caractères)" % moy)
+    return d
+
+
+def lire_source(f):
+    """Texte SRT de la source anglaise de l'entrée f de etat["faits"] : fichier externe, sinon piste intégrée extraite par ffmpeg DANS le conteneur
+    Bazarr (lecture seule). None si introuvable."""
+    h = f.get("source_hote")
+    if h:
+        try:
+            with open(h, encoding="utf-8", errors="replace") as fh:
+                return fh.read()
+        except OSError:
+            return None
+    g = re.search(r"intégré piste (\d+)", f.get("source") or "")
+    if g and f.get("video"):
+        try:
+            p = subprocess.run(["docker", "exec", "media-bazarr", "ffmpeg", "-v", "error", "-i", f["video"], "-map", "0:" + g.group(1), "-f", "srt", "-"],
+                               capture_output=True, text=True, timeout=120)
+            return p.stdout if p.returncode == 0 and p.stdout.strip() else None
+        except (OSError, subprocess.SubprocessError):
+            return None
+    return None
+
+
+def verifier_fait(f):
+    """-> (défauts, avec_source). Fichier absent : défaut « traduction absente »."""
+    try:
+        with open(f["fichier"], encoding="utf-8", errors="replace") as fh:
+            dst = lire_srt(fh.read())
+    except OSError:
+        return ["traduction absente"], False
+    t = lire_source(f)
+    src = lire_srt(t) if t else None
+    return controle_qualite(src, dst), src is not None
+
+
+def signaler_langue(f):
+    """st-qualite-20261228 : mots inexistants ou restés en anglais dans la traduction f. -> (à relire, mots). SIGNALE seulement : ne change
+    ni le résultat du contrôle, ni le rythme, ni le fichier. Toute erreur : rien à signaler."""
+    try:
+        with open(f["fichier"], encoding="utf-8", errors="replace") as fh:
+            dst = [x[2] for x in lire_srt(fh.read())]
+        t = lire_source(f)
+        relire, m = SL.a_relire(dst, [x[2] for x in lire_srt(t)] if t else None)
+    except Exception as e:
+        log("    contrôle de langue impossible (%s)" % type(e).__name__)
+        return False, []
+    if m is None:
+        log("    contrôle de langue impossible (dictionnaire absent)")
+    elif m:
+        log("    mots douteux (%d)%s : %s" % (len(m), ", à relire" if relire else "", ", ".join(m[:12])))
+    return relire, m or []
+
+
+def liste_titres(titres, max_=8):
+    t = sorted(titres)
+    return ", ".join(t[:max_]) + (" et %d autre(s)" % (len(t) - max_) if len(t) > max_ else "")
+
+
+def bilan(appliquer):
+    """Contrôle de qualité des traductions de la nuit, retrait des ratées par Bazarr, UNE notification. --simuler : ne modifie ni n'envoie rien."""
+    maintenant = time.time()
+    SIMULATION[0] = not appliquer
+    bz, etat = (Bazarr() if appliquer else None), charger()
+    a_voir = [f for f in etat.get("faits", []) if f.get("controle") is None and maintenant - f.get("quand", 0) <= BILAN_FENETRE_H * 3600
+              or f.get("controle") == "rate" and f.get("retire") is False]
+    log("bilan%s : %d traduction(s) à contrôler" % ("" if appliquer else " (simulation)", len(a_voir)))
+    reussis, retires, restants, a_relire = [], [], [], []
+    for f in a_voir:
+        if f.get("controle") == "rate":
+            defauts, avec = f.get("defauts") or ["défaut déjà constaté"], True
+        else:
+            defauts, avec = verifier_fait(f)
+        if not defauts:
+            log("  %s : bonne%s" % (f["titre"], "" if avec else " (source introuvable : comparaison aux horodatages impossible)"))
+            f["controle"] = "ok"
+            reussis.append(f["titre"])
+            relire, douteux = signaler_langue(f)
+            f["mots_douteux"] = len(douteux)
+            if relire:
+                a_relire.append((f["titre"], douteux))
+            continue
+        log("  %s : RATÉE (%s)" % (f["titre"], " ; ".join(defauts)))
+        tent = etat["tentatives"].setdefault(f["cle"], {"essais": 1})
+        essais = tent.get("essais", 1)
+        suite = "nouvel essai la nuit suivante" if essais < ESSAIS_MAX else "abandon après %d essais" % essais
+        if not appliquer:
+            retires.append((f["titre"], defauts[0], suite + " (simulation : rien n'est supprimé)"))
+            continue
+        code = supprimer_par_bazarr(bz, f) if os.path.exists(f["fichier"]) else 200
+        if os.path.exists(f["fichier"]):
+            log("    suppression par Bazarr refusée (HTTP %s) : le fichier reste, nouvel essai demain matin" % code)
+            f.update(controle="rate", retire=False, defauts=defauts)
+            restants.append((f["titre"], defauts[0]))
+            continue
+        log("    supprimée par Bazarr (HTTP %s) ; %s" % (code, suite))
+        f.update(controle="rate", retire=True, defauts=defauts)
+        if essais < ESSAIS_MAX:
+            tent["relancer"] = True
+        retires.append((f["titre"], defauts[0], suite))
+    nuit = etat.get("derniere_nuit") or {}
+    echecs = nuit.get("echecs") or [] if maintenant - nuit.get("quand", 0) <= BILAN_FENETRE_H * 3600 and not nuit.get("signale") else []
+    if appliquer:
+        if nuit:
+            nuit["signale"] = True
+        sauver(etat)
+    n = len(reussis) + len(retires) + len(restants)
+    if not n and not echecs:
+        log("bilan : rien à dire, aucune notification")
+        return 0
+    titre = "Sous-titres de la nuit : %d traduit%s, %d réussi%s, %d retiré%s" % (n, "s" if n > 1 else "", len(reussis), "s" if len(reussis) > 1 else "",
+                                                                                 len(retires) + len(restants), "s" if len(retires) + len(restants) > 1 else "")
+    lignes = []
+    if reussis:
+        lignes.append("Réussis : %s." % liste_titres(reussis))
+    if a_relire:
+        lignes.append("Français à relire (mots douteux, rien n'est retiré) : %s." % " ; ".join(
+            "%s (%s)" % (t, ", ".join(m[:4])) for t, m in a_relire[:5]) + (" Et %d autre(s)." % (len(a_relire) - 5) if len(a_relire) > 5 else ""))
+    for t, raison, suite in retires:
+        lignes.append("Retirée : %s (%s) ; %s." % (t, raison, suite))
+    for t, raison in restants:
+        lignes.append("À retirer : %s (%s), Bazarr n'a pas pu la supprimer." % (t, raison))
+    if echecs:
+        lignes.append("Pas traduits (échec de Bazarr ou Lingarr) : %s." % liste_titres(echecs))
+    if nuit.get("arret") and echecs:
+        lignes.append("Arrêt : %s." % nuit["arret"])
+    msg = "\n".join(lignes)
+    if not appliquer:
+        print("SIMULATION, notification non envoyée :\n  " + titre + "\n  " + msg.replace("\n", "\n  "))
+        return 0
+    envoye = lc.ntfy(titre, msg, categorie="soustitres", regrouper=False)
+    log("bilan : notification %s" % ("envoyée" if envoye else "NON envoyée"))
+    return 0
+
+
+# ------------------------------------------------------------------------------------------------------------------ couverture des films (st-films-20261228)
+OCR_DONNEES = os.environ.get("ST_TRADUIRE_OCR", RACINE + "/donnees/st-ocr")   # données de st-ocr-pgs.py, LECTURE seule
+CODECS_IMAGE = {"hdmv_pgs_subtitle", "pgs", "dvd_subtitle", "vobsub", "dvb_subtitle"}
+MKVMERGE_CODECS = {"SubRip/SRT": "subrip", "SubStationAlpha": "ass", "WebVTT": "webvtt", "Timed Text": "mov_text", "HDMV PGS": "pgs",
+                   "VobSub": "vobsub"}
+
+
+def classer_film(subs, codecs):
+    """-> « fr-texte » | « fr-image » | « en-seul » | « en-image » | « rien » pour un film (sous-titres Bazarr ; codecs {index: codec},
+    None = inconnus). FR et EN non forcés seulement ; un .srt externe est du texte ; une piste intégrée de codec inconnu compte comme texte
+    pour FR (on ne promet pas d'OCR) et comme « en-seul » pour EN (la nuit vérifie le codec avant de traduire). Pure (essai hors ligne)."""
+    def nature(s):
+        if s.get("path"):
+            return "texte"
+        c = (codecs or {}).get(int(s["embedded_track_id"])) if s.get("embedded_track_id") is not None else None
+        return "image" if c in CODECS_IMAGE else "texte"
+    fr = [nature(s) for s in subs or [] if (s.get("code2") or "") == "fr" and not s.get("forced")]
+    if "texte" in fr:
+        return "fr-texte"
+    if fr:
+        return "fr-image"
+    en = [nature(s) for s in subs or [] if (s.get("code2") or "") == "en" and not s.get("forced")]
+    if "texte" in en:
+        return "en-seul"
+    return "en-image" if en else "rien"
+
+
+def codecs_film(chemin_conteneur, cache):
+    """Codecs des pistes de sous-titres : cache-pistes.json de st-ocr-pgs.py (mkvmerge -J, même empreinte), sinon ffprobe dans Bazarr."""
+    h = vers_hote(chemin_conteneur)
+    try:
+        st_ = os.stat(h)
+        t = cache.get("%s|%d|%d" % (h, st_.st_size, st_.st_mtime_ns))
+    except OSError:
+        return None
+    if t:
+        return {x["id"]: MKVMERGE_CODECS.get(x.get("codec"), x.get("codec") or "") for x in t if x.get("type") == "subtitles"}
+    return codecs_integres(chemin_conteneur) or None
+
+
+def couverture_films():
+    """LECTURE seule : couverture française des films en VO (origine non française d'après Radarr, fichier présent)."""
+    bz, etat, maintenant = Bazarr(), charger(), time.time()
+    rad = {m["id"]: m for m in arr(RADARR, "RADARR_API_KEY", "/movie") or [] if m.get("hasFile")}
+    d = bz.get("/api/movies", {"start": 0, "length": -1}) or {}
+    films = {m["radarrId"]: m for m in (d.get("data", []) if isinstance(d, dict) else d)}
+    cache = lire_json(OCR_DONNEES + "/cache-pistes.json") or {}
+    ocr = {k for k, v in ((lire_json(OCR_DONNEES + "/index.json") or {}).get("entrees") or {}).items() if v.get("type") == "movie" and not v.get("forcee")}
+    liste, _ = candidats(bz, etat, maintenant)
+    entendues = LE.charger()
+    file_ = {c["id"]: c for c in liste if c["type"] == "movie"}
+    cases, ex = {}, {}
+    for rid, f in rad.items():
+        if origine(f) == "french":
+            continue
+        m = films.get(rid) or {}
+        if not m.get("path"):
+            k = "absent de Bazarr"
+        else:
+            emb = any(s.get("embedded_track_id") is not None for s in m.get("subtitles") or [])
+            k = classer_film(m.get("subtitles"), codecs_film(m["path"], cache) if emb else {})
+        if k == "fr-image":
+            k += " (OCR fait)" if "movie:%d" % rid in ocr else " (OCR à faire)"
+        if k == "en-seul":
+            c = file_.get(rid)
+            fait = (etat["tentatives"].get("m%d" % rid) or {}).get("resultat")
+            k += " : " + ("dans la file de nuit, " + PALIERS[c["palier"]] if c else "traduit (en attente de Bazarr)" if fait == "traduit"
+                          else "hors file (%s)" % raison_hors_file(f, m, etat, maintenant, entendues))
+        cases[k] = cases.get(k, 0) + 1
+        ex.setdefault(k, []).append(f.get("title") or "?")
+    total = sum(cases.values())
+    print("Films en VO (origine non française, fichier présent) : %d" % total)
+    for k in sorted(cases, key=lambda x: (x.split(" ")[0], -cases[x])):
+        print("  %4d  %5.1f %%  %s (ex. %s)" % (cases[k], 100.0 * cases[k] / max(total, 1), k, ", ".join(sorted(ex[k])[:3])))
+    return 0
+
+
+def raison_hors_file(f, m, etat, maintenant, entendues=None):
+    """Pourquoi un film « EN seul » n'est pas dans la file de nuit. Fichier entendu tout en français d'abord : Bazarr ne cherche alors pas
+    de français (profil audio), et la préférence est tenue (VF, pas de sous-titre)."""
+    if entendues is not None and deja_vf(entendues, m["path"]):
+        return "fichier en VF (entendu en français) : pas de sous-titre à traduire"
+    if not any((x.get("code2") or "") == "fr" and not x.get("forced") for x in m.get("missing_subtitles") or []):
+        return "Bazarr ne cherche pas de français pour ce film (profil ou audio)"
+    a = age_h(vers_hote(m["path"]), maintenant)
+    if a is None:
+        return "fichier absent"
+    if a < AGE_MIN_H:
+        return "arrivé depuis moins de %d h" % AGE_MIN_H
+    ok, r = decision(False, origine(f), f.get("genres"), langues(m.get("audio_language")))
+    if not ok:
+        return r
+    t = etat["tentatives"].get("m%d" % f["id"]) or {}
+    if t:
+        return "déjà tenté (%s)" % (t.get("resultat") or "?")
+    return "autre raison"
+
+
+def main(a):
+    if a and a[0] == "--bilan" and len(a) > 1 and a[1] in ("--simuler", "--appliquer"):   # notifs-20261227 (point 3)
+        return bilan(a[1] == "--appliquer")
+    if not a or a[0] not in ("--simuler", "--appliquer", "--retour"):
+        print(__doc__.split("usage :")[1] if "usage :" in __doc__ else "", file=sys.stderr)
+        return 2
+    n = None                                      # rythme() décide selon les contrôles du matin ; --n force
+    if "--n" in a:
+        n = max(1, min(int(a[a.index("--n") + 1]), 20))
+    if a[0] == "--simuler" and "--couverture-films" in a:   # st-films-20261228 : lecture seule
+        return couverture_films()
+    if a[0] == "--simuler":
+        return simuler(n, "--tous" in a)
+    if a[0] == "--retour":
+        return retour("--appliquer" in a)
+    return passage(n, "--hors-nuit" in a)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

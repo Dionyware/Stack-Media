@@ -180,7 +180,8 @@ try:
         E_ = ecrans(tm, pid)
         verifier("%s : accueil, Reprendre, fiche et télécommande identiques" % nom, set(E_.values()) == {att}, E_)
     QUI["v"] = "parent"
-    verifier("assistant et télécommande : « Reprendre » sans la télé", portail.reprendre("parent")["kodi"] is True and "S01E01 · reste 7 min" in [x["sous"] for x in portail.reprendre("parent")["items"]])
+    verifier("assistant et télécommande : « Reprendre » sans la télé",   # audits-20261227 (constat 16) : « S1 · É1 » à l'écran
+              portail.reprendre("parent")["kodi"] is True and "S1 · É1 · reste 7 min" in [x["sous"] for x in portail.reprendre("parent")["items"]])
     verifier("chacun les siens : la reprise du second adulte n'est pas chez le titulaire", not [x for x in accueil.reprises("parent") if x["tmdb"] == CLINIQUE] and accueil.reprises("enfants", True) == [])
     K = {"ok": True, "type": "tv", "tmdb": PHARE, "kodi": True, "saisons": {"1": {"episodes": {str(e): ({"etat": "encours", "pct": 78, "deja_vu": True, "reste_min": 12} if e == 3 else {"etat": "vu", "pct": 100, "lu": ""})
          for e in range(1, 9)}}}, "serie": {"vus": 8, "total": 8, "prochain": {"s": 1, "e": 3, "pct": 78, "entame": True}}}

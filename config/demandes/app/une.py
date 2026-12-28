@@ -148,7 +148,7 @@ def _fanart_cache(genre, tmdb):
 
 
 def _se(txt):
-    m = re.search(r"S(\d+)\s*[EÉ](\d+)", txt or "")
+    m = re.search(r"S(\d+)\s*(?:·\s*)?[EÉ](\d+)", txt or "")   # vague 3 lot 12 : « S01E02 » et « S1 · É2 »
     return (int(m.group(1)), int(m.group(2))) if m else (None, None)
 
 

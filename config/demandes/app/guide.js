@@ -23,8 +23,8 @@ const ENFANT=[
 ];
 const ADULTE=[
  {i:"search",q:"Demander un film ou une série",p:["Touche la loupe, écris le titre, ouvre la fiche.","Touche « Demander » : la station cherche la meilleure version et prévient quand c'est prêt."],b:"Chercher",f:rech},
- {i:"hourglass",q:"Savoir où en est une demande",p:["Accueil › En cours : touche la ligne.","La feuille dit l'étape et ce que la station fait seule."]},
- {i:"tv",q:"Regarder sur la télé",p:["Dans la fiche, touche « Regarder » : la box lance la lecture.","Langue, sous-titres et pause : bouton TV de la barre du bas."],b:"Ouvrir la télécommande",f:clic("tv-pastille")},
+ {i:"hourglass",q:"Savoir où en est une demande",p:["Plus › Demandes : touche la ligne.","La feuille dit l'étape et ce que la station fait seule."]},
+ {i:"tv",q:"Regarder sur la télé",p:["Dans la fiche, touche « Regarder » : la box lance la lecture.","Langue, sous-titres et pause : bouton TV en haut, à côté de la loupe."],b:"Ouvrir la télécommande",f:clic("tv-pastille")},
  {i:"smartphone",q:"Regarder sur ce téléphone",p:["Dans la fiche, rubrique « Sur ce téléphone » : regarder ici, ou ouvrir dans VLC.","Le fichier est toujours l'original, en pleine qualité."]},
  {i:"bookmark",q:"Garder une idée pour plus tard",p:["Dans la fiche, touche « Ma liste ».","Elle apparaît sur l'Accueil, rayon « Ma liste »."]},
  {i:"heart",q:"Noter ce que tu as vu",p:["Dans la fiche : « Je n'aime pas », « J'aime » ou « J'adore ».","Les suggestions « Pour toi » suivent tes notes, et seulement les tiennes."]},

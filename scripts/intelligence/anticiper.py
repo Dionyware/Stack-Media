@@ -378,7 +378,7 @@ def espace(ctx):
     plaf = C.lire_json(os.path.join(C.RACINE, "config/plafond-nuit.json"), {}) or {}
     wd_libre, wd_taille = _libre(LIB)
     tr_libre, tr_taille = _libre(TRIDENT)
-    jours_corb = 14          # environnement-20261225 : recycleBinCleanupDays de Radarr et Sonarr 30 -> 14 (accord jmorin du 25/12)
+    jours_corb = 7           # recycleBinCleanupDays de Radarr et Sonarr : 30 -> 14 le 25/12, 14 -> 7 le 26/12 (correctifs B, accord jmorin)
     cb = corbeille(t)
     nuits = sorted(cb["par_jour"].items())[-7:]
     rythme = sorted(v for _, v in nuits) or [0]

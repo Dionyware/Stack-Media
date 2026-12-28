@@ -14,6 +14,10 @@ des saisons et des épisodes.
 Recherche : Bazarr seul (PATCH /api/episodes/subtitles, fr, non forcé, non malentendant), synchronisation habituelle de Bazarr ;
 aucun sous-titre généré, aucun fichier vidéo touché, rien d'écrasé. Rythme : PAR_PASSAGE recherches par passage, PAUSE s d'écart,
 PASSAGES_JOUR passages par jour. Un épisode sans résultat est relancé après RELANCE_J jours, ESSAIS_MAX fois au plus.
+audits-20261227 : au-delà, il est inscrit dans <DOSSIER>/introuvables.json (série, SxxEyy, chemin vu de Sonarr), à reprendre par
+sous-titres-ia ou à la main (--etat l'affiche) ; jamais d'orientation vers un remplacement du fichier. Rendement noté par passage.
+audits-20261227 (reprise après contre-vérification) : aucun autre script ne lit introuvables.json (ni sous-titres-ia, outil manuel, ni le
+Bilan du matin) : la liste est montrée par --etat et sert à lancer sous-titres-ia à la main.
 usage : python3 -I bazarr-series-vo.py --etat | --simuler [--n N] [--json FICHIER] | --appliquer [--n N] | --retour
         --retour : arrête la minuterie (les .srt déjà posés restent : fichiers à côté, sans effet sur la vidéo)."""
 import importlib.util, json, os, re, subprocess, sys, time, urllib.error, urllib.parse
@@ -25,6 +29,7 @@ JE = BFV.JE                                                       # ia-autour-20
 DOSSIER = os.environ.get("BAZARR_SERIES_VO_ETAT", "/var/lib/media-bazarr-series-vo")
 ETAT = DOSSIER + "/etat.json"
 JOURNAL = DOSSIER + "/series-vo.log"
+INTROUVABLES = DOSSIER + "/introuvables.json"     # audits-20261227 : épisodes sans sous-titre français après ESSAIS_MAX recherches
 RECALES = os.environ.get("RECALER_JOURNAL", "/var/lib/autre-service/sauvegardes/recaler-sous-titres/journal.jsonl")
 PRIO = os.environ.get("BAZARR_PRIO_ETAT", "/var/lib/media-bazarr-prio/etat.json")
 HOTE_VERS_CONTENEUR = (("/srv/media/trident/Films", "/data/trident/films"), ("/srv/media/trident/Séries", "/data/trident/series"),
@@ -141,7 +146,7 @@ def candidats(series, episodes_par_serie, bazarr_par_episode, etat, rangs, enten
             if maintenant - (prio.get(str(e["id"])) or 0) < RELANCE_J * 86400:
                 cpt["prio"] += 1; continue
             out.append({"sid": s["id"], "eid": e["id"], "serie": s.get("title"), "s": e["seasonNumber"], "e": e["episodeNumber"],
-                        "palier": palier, "rang": rang, "essais": d.get("essais", 0)})
+                        "palier": palier, "rang": rang, "essais": d.get("essais", 0), "chemin": f.get("path")})
     out.sort(key=lambda x: (x["palier"], x["rang"], x["essais"], x["serie"] or "", x["s"], x["e"]))
     return out, cpt
 
@@ -195,7 +200,9 @@ def bilan():
     t = sum(1 for v in e["episodes"].values() if v.get("res") == "trouve")
     print("épisodes cherchés : %d ; .srt français trouvés : %d ; derniers passages :" % (len(e["episodes"]), t))
     for p in e["passages"][-6:]:
-        print("  %s : %s cherchés, %s trouvés, %s restants" % (p.get("date"), p.get("cherches"), p.get("trouves"), p.get("restants")))
+        print("  %s : %s cherchés, %s trouvés, %s restants" % (p.get("date"), p.get("cherches"), p.get("trouves"), p.get("restants"))
+              + (" (rendement %d %%)" % round(100 * p["rendement"]) if p.get("rendement") is not None else ""))
+    BFV.montrer_introuvables(INTROUVABLES)
 
 
 def retour():
@@ -263,7 +270,8 @@ def main(a):
             time.sleep(10)
         d = etat["episodes"].get(str(x["eid"])) or {}
         etat["episodes"][str(x["eid"])] = {"t": time.time(), "date": time.strftime("%F %T"), "res": "trouve" if ok else "rien",
-                                           "essais": d.get("essais", 0) + (0 if ok else 1), "serie": x["serie"], "code": "S%02dE%02d" % (x["s"], x["e"])}
+                                           "essais": d.get("essais", 0) + (0 if ok else 1), "serie": x["serie"], "code": "S%02dE%02d" % (x["s"], x["e"]),
+                                           "chemin": x.get("chemin")}
         sauver(etat)
         if ok:
             trouves.append("%s S%02dE%02d" % (x["serie"], x["s"], x["e"]))
@@ -272,10 +280,19 @@ def main(a):
         log("  %s S%02dE%02d : %s%s" % (x["serie"], x["s"], x["e"], "TROUVÉ" if ok else "rien pour l'instant", "" if res == "ok" or ok else " [" + res + "]"))
         if i < min(n, len(liste)) - 1:
             time.sleep(max(0, PAUSE - (time.time() - debut)))
-    etat["passages"] = etat["passages"][-60:] + [{"date": time.strftime("%F %T"), "cherches": min(n, len(liste)), "trouves": len(trouves),
-                                                  "restants": max(0, len(liste) - n)}]
+    # audits-20261227 : épisodes sans résultat après ESSAIS_MAX recherches -> liste « introuvables » (sous-titres-ia ou à la main)
+    chemins = {str(e_["id"]): (f or {}).get("path") for lst in eps.values() for e_, f in lst}
+    perdus = BFV.introuvables(etat["episodes"], ESSAIS_MAX, resolus={str(k) for k, b in bz.items() if fr_present(b)})
+    for x in perdus:
+        x["chemin"] = x.get("chemin") or chemins.get(x["cle"])
+    BFV.ecrire_introuvables(INTROUVABLES, "episodes", perdus, ESSAIS_MAX)
+    cherches = min(n, len(liste))
+    etat["passages"] = etat["passages"][-60:] + [{"date": time.strftime("%F %T"), "cherches": cherches, "trouves": len(trouves),
+                                                  "restants": max(0, len(liste) - n), "rendement": round(len(trouves) / cherches, 2) if cherches else None,
+                                                  "introuvables": len(perdus)}]
     sauver(etat)
-    log("passage : %d cherchés, %d trouvés, %d restants" % (min(n, len(liste)), len(trouves), max(0, len(liste) - n)))
+    log("passage : %d cherchés, %d trouvés, %d restants ; introuvables après %d recherches : %d (%s)"
+        % (cherches, len(trouves), max(0, len(liste) - n), ESSAIS_MAX, len(perdus), INTROUVABLES))
     if trouves:
         BFV.lc.ntfy("Sous-titres français ajoutés (épisodes) : %d" % len(trouves), ", ".join(trouves[:8]) + (" …" if len(trouves) > 8 else ""),
                     categorie="soustitres")

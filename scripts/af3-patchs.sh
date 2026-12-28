@@ -11,6 +11,12 @@
 #                         française complète (skin-francais/francais.py verifier) ; XML bien formé ; 0 « Misplaced [ » depuis le
 #                         dernier chargement du skin. Code 0 = conforme ; 1 = écart (à corriger par --appliquer, en particulier après
 #                         une mise à jour manuelle).
+#   --lint                contrôle statique AVANT la pose, SANS LA BOX : joue les patchs sur un double jetable de la copie locale du skin
+#                         ($AF3_COPIE, défaut sauvegardes/af3-copie/skin.arctic.fuse.3) puis scripts/af3-lint.py compare avant/après.
+#                         Code 0 = rien de nouveau (ou pas de copie locale) ; 1 = défaut bloquant ; 2 = contrôle impossible. Fait aussi par
+#                         --simuler et --appliquer si la copie existe ET a la version de la box ; --appliquer refuse alors la pose sur un
+#                         défaut bloquant (XML, include, variable, expression, constante, condition) ; police, couleur, image, texte :
+#                         signalés seulement (Kodi a un repli). AF3_LINT=0 : contrôle sauté.
 #   --simuler             ce que ferait --appliquer, sans rien écrire.
 #   --appliquer           (hors lecture, sous KODI-VERROU pris par l'outil) pose les règles absentes, rejoue TOUT ce que --verifier
 #                         contrôle et qui manque (I-10) : DEMANDES puis DISPO, traduction, les 8 patchs maison du skin (joués sur des
@@ -40,28 +46,40 @@ SKIN=${AF3_SKIN:-/storage/.kodi/addons/skin.arctic.fuse.3}   # AF3_SKIN : copie 
 DB=/storage/.kodi/userdata/Database/Addons33.db
 TS=$(date +%Y%m%d-%H%M%S)
 # fichiers du skin touchés par les patchs maison (copiés par sauvegarder() avant toute écriture)
-FICHIERS_MAISON=(Custom_1123_Dialog_Trailer.xml Includes_Actions.xml Includes_Images.xml MyVideoNav.xml Custom_1143_OSD_NextOverlay.xml Includes_DialogInfo.xml Includes_InfoLine.xml Includes_Paths.xml DialogSeekBar.xml Custom_1148_OSD_VideoStreams.xml Includes_Maps_MPAA.xml Includes_Font.xml Includes_Animations.xml Dialog_Parts.xml Includes_Labels.xml Includes_OSD.xml VideoOSD.xml Includes_Layouts.xml Includes_Buttons.xml DialogVideoInfo.xml)   # + design TV (22/12)
+FICHIERS_MAISON=(Custom_1123_Dialog_Trailer.xml Includes_Actions.xml Includes_Images.xml MyVideoNav.xml Custom_1143_OSD_NextOverlay.xml Includes_DialogInfo.xml Includes_InfoLine.xml Includes_Paths.xml DialogSeekBar.xml Custom_1148_OSD_VideoStreams.xml Includes_Maps_MPAA.xml Includes_Info.xml Includes_Font.xml Includes_Animations.xml Dialog_Parts.xml Includes_Labels.xml Includes_OSD.xml VideoOSD.xml Includes_Layouts.xml Includes_Buttons.xml DialogVideoInfo.xml Includes_Background.xml Includes_Hubs.xml Includes_Search.xml)   # + design TV (22/12), fond noir (27/12)
 
-usage() { echo "usage : $0 --verifier | --simuler | --appliquer | --retour [regles|skin|maison|uiux|tmdbh|tout]" >&2; exit 2; }
+usage() { echo "usage : $0 --verifier | --lint | --simuler | --appliquer | --retour [regles|skin|maison|uiux|tmdbh|tout]" >&2; exit 2; }
 MODE=${1:-}; QUOI=${2:-regles}
-case $MODE in --verifier|--simuler|--appliquer) [[ $# -eq 1 ]] || usage ;; --retour) [[ $QUOI =~ ^(regles|skin|maison|uiux|tmdbh|tout)$ && $# -le 2 ]] || usage ;; *) usage ;; esac
+case $MODE in --verifier|--lint|--simuler|--appliquer) [[ $# -eq 1 ]] || usage ;; --retour) [[ $QUOI =~ ^(regles|skin|maison|uiux|tmdbh|tout)$ && $# -le 2 ]] || usage ;; *) usage ;; esac
+# audits-20261227 (MATRICE n°100) : pause d'absence de la box (config/BOX-ABSENTE) respectée comme par kodi-appliquer.sh : garde-kodi.sh
+# sourcé, refus (code 75, « pas maintenant ») AVANT toute connexion SSH ou JSON-RPC, quel que soit le mode (tous joignent la box).
+. "$PILE/scripts/garde-kodi.sh"
+[[ $MODE != --lint && -e $GK_ABSENTE ]] && gk_refuser "box en pause d'absence (config/BOX-ABSENTE) : rien n'est envoyé (af3-patchs.sh $MODE)"
 
 sec() { grep -m1 "^$1=" "$PILE/secrets/$2" | cut -d= -f2- | tr -d '\r\n'; }
 TMP=$(mktemp -d /dev/shm/af3-patchs.XXXXXX 2>/dev/null || mktemp -d); chmod 700 "$TMP"
 VERROU_PRIS=0
 fin() { local rc=$?; [[ $VERROU_PRIS == 1 ]] && grep -q '^af3-patchs' "$VERROU" 2>/dev/null && rm -f "$VERROU"; rm -rf "$TMP"; exit $rc; }
 trap fin EXIT
+if [[ $MODE != --lint ]]; then   # --lint : ni secret lu, ni connexion
 sec COREELEC_PASSWORD media.env > "$TMP/pw"; printf '#!/bin/sh\ncat %s\n' "$TMP/pw" > "$TMP/ap"; chmod 700 "$TMP/ap"; chmod 600 "$TMP/pw"
 printf 'user = "%s:%s"\n' "$(sec KODI_WEB_USER apps.env)" "$(sec KODI_WEB_PASSWORD apps.env)" > "$TMP/curl"; chmod 600 "$TMP/curl"
 H=$(sec COREELEC_HOST media.env)
+fi
 rssh() { SSH_ASKPASS=$TMP/ap SSH_ASKPASS_REQUIRE=force ssh -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new \
   -o UserKnownHostsFile=$PILE/config/kodi-ssh/known_hosts -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive \
   -o NumberOfPasswordPrompts=1 -o LogLevel=ERROR -o ControlMaster=auto -o "ControlPath=$TMP/cm" -o ControlPersist=120 root@"$H" "$@"; }
 rpc() { curl -s -m 10 -K "$TMP/curl" -H 'Content-Type: application/json' -d "$1" "http://$H:8080/jsonrpc" || true; }
 die() { echo "ERREUR : $*" >&2; exit 1; }
 
+if [[ $MODE != --lint ]]; then
 [[ $(rssh hostname </dev/null) == CoreELEC ]] && rssh 'grep -qi coreelec /etc/os-release' </dev/null || die "hôte $H non CoreELEC : arrêt"
 echo "cible : CoreELEC confirmé ($H)"
+# af3-suivi (27/12/2026) : la classification est dans Includes_Maps_MPAA.xml jusqu'à la 3.8.6 d'AF3, dans Includes_Info.xml ensuite
+MPAA_F=$(rssh "[ -f $SKIN/1080i/Includes_Maps_MPAA.xml ] && echo Includes_Maps_MPAA.xml || echo Includes_Info.xml" </dev/null)
+else   # --lint : même choix d'après la copie locale
+  MPAA_F=Includes_Info.xml; [[ -f ${AF3_COPIE:-$PILE/sauvegardes/af3-copie/skin.arctic.fuse.3}/1080i/Includes_Maps_MPAA.xml ]] && MPAA_F=Includes_Maps_MPAA.xml
+fi
 
 ECARTS=0
 ecart() { echo "  ÉCART : $*"; ECARTS=$((ECARTS+1)); }
@@ -107,10 +125,13 @@ verifier() {
   verif_local "ligne technique de la fiche lisible : HEVC • 4K • 16:9 • DTS-HD MA (design 22/12)" "$KIT/af3-patchs/patch-ligne-tech.py" "$SKIN/1080i/Includes_DialogInfo.xml"
   verif_local "repli de police CJK : japonais et coréen lisibles (design 22/12, DESIGN-CJK)" "$KIT/af3-patchs/patch-cjk.py" "$SKIN/1080i/Includes_Font.xml"
   cjk_polices verifier
-  verif_local "classification en français (design 20/12)" "$KIT/af3-patchs/patch-classification.py" "$SKIN/1080i/Includes_Maps_MPAA.xml"
+  verif_local "classification en français (design 20/12)" "$KIT/af3-patchs/patch-classification.py" "$SKIN/1080i/$MPAA_F"
   verif_local "bouton ⏭ de l'OSD = épisode suivant (OSD-SUIVANT, box-episodes-20261222)" "$KIT/af3-patchs/patch-osd-suivant.py" "$SKIN/1080i/Includes_Actions.xml"
+  verif_local "fond noir pur gardé noir sur AF3 3.8+ (FOND-NOIR, 27/12 ; sans objet en 3.7)" "$KIT/af3-patchs/patch-fond-noir.py" "$SKIN/1080i/Includes_Background.xml"
+  verif_local "« 1 élément » au singulier (UN-ELEMENT, 28/12)" "$KIT/af3-patchs/patch-un-element.py" "$SKIN/1080i/Includes_Labels.xml" "$SKIN/1080i/Includes_Search.xml" "$SKIN/1080i/Includes_Hubs.xml"
   verif_local "pastille de disponibilité A/H et bandeau vert de la fiche masqué (design 20/12, lot 4)" "$KIT/af3-patchs/patch-pastille.py" "$SKIN/1080i/Includes_Layouts.xml" "$SKIN/1080i/DialogVideoInfo.xml"
   design_tv verif_local
+  verif_local "disque USB débranché : affiche et bouton Lecture (DISQUE-ABSENT, 28/12)" "$KIT/af3-patchs/patch-disque-absent.py" "$SKIN/1080i/Includes_Layouts.xml" "$SKIN/1080i/Includes_Actions.xml" "$SKIN/1080i/Includes_Labels.xml"
   echo "== correctifs d'add-ons tiers (finitions 19/12, à rejouer après une mise à jour : CONFIG-APPLIQUEE § 42)"
   r=$(rssh "grep -c 'FINITIONS-20261219' /storage/.kodi/addons/service.languagepreferencemanager/resources/lib/prefutils.py 2>/dev/null" </dev/null || true)
   [[ ${r:-0} -ge 2 ]] && ok "LPM : sous-titres régionaux (Canadian/Québec) après la variante de référence" || ecart "LPM : correctif sous-titres régionaux absent (rejouer plan/am6b/kit/lpm-regional/)"
@@ -138,12 +159,12 @@ prendre_verrou() {
 }
 sauvegarder() {
   local B=/storage/backup-claude-$TS-af3-patchs L=$PILE/sauvegardes/af3-patchs/$TS
-  rssh "set -e; mkdir -p $B; sqlite3 $DB \".backup $B/Addons33.db\"; cp -p $SKIN/1080i/Includes_Layouts.xml $SKIN/1080i/DialogVideoInfo.xml $SKIN/language/resource.language.fr_fr/strings.po $B/; for f in ${FICHIERS_MAISON[*]}; do cp -p $SKIN/1080i/\$f $B/; done; sqlite3 -readonly $DB 'select * from update_rules' > $B/update_rules.avant.txt; mkdir -p $B/tmdbh; for f in monitor/common.py items/listitem.py monitor/listitemfinaliser.py; do cp -p $TMDBH/resources/tmdbhelper/lib/\$f $B/tmdbh/\$(echo \$f | tr / _); done" </dev/null
+  rssh "set -e; mkdir -p $B; sqlite3 $DB \".backup $B/Addons33.db\"; cp -p $SKIN/1080i/Includes_Layouts.xml $SKIN/1080i/DialogVideoInfo.xml $SKIN/language/resource.language.fr_fr/strings.po $B/; for f in ${FICHIERS_MAISON[*]}; do [ ! -f $SKIN/1080i/\$f ] || cp -p $SKIN/1080i/\$f $B/; done; sqlite3 -readonly $DB 'select * from update_rules' > $B/update_rules.avant.txt; mkdir -p $B/tmdbh; for f in monitor/common.py items/listitem.py monitor/listitemfinaliser.py; do cp -p $TMDBH/resources/tmdbhelper/lib/\$f $B/tmdbh/\$(echo \$f | tr / _); done" </dev/null
   mkdir -p "$L"; SSH_ASKPASS=$TMP/ap SSH_ASKPASS_REQUIRE=force scp -rq -o UserKnownHostsFile=$PILE/config/kodi-ssh/known_hosts -o ControlPath="$TMP/cm" "root@$H:$B/*" "$L/"
   echo "copie : box $B ; station $L"
 }
 recharger() { au_repos || { echo "  lecture démarrée entre-temps : rechargement du skin NON fait (à faire hors lecture)"; return 0; }
-  [[ $(rpc '{"jsonrpc":"2.0","method":"XBMC.GetInfoBooleans","params":{"booleans":["System.ScreenSaverActive","System.IdleTime(600)"]},"id":1}') == *'":true'* ]] || { echo "  écran pas au repos : rechargement du skin NON fait (à refaire quand personne ne regarde, n° 18)"; return 0; }
+  python3 -I "$PILE/scripts/kodi-ecran-repos.py" || { echo "  écran pas au repos ou fenêtre ouverte : rechargement du skin NON fait (à refaire quand personne ne regarde, n° 18)"; return 0; }   # fiabilite-20261228
   rssh 'kodi-send --action="ReloadSkin()" >/dev/null 2>&1' </dev/null; echo "  ReloadSkin() demandé"; }
 
 appliquer() {   # $1 = 1 pour écrire
@@ -174,14 +195,7 @@ appliquer() {   # $1 = 1 pour écrire
     rssh "[ -e $F.avant-francais ] || cp -p $F $F.avant-francais; cat > $F.claude-new && mv -f $F.claude-new $F" < "$TMP/fr.po"; skin_change=1
   else echo "  français : serait complété"; fi
   echo "== patchs maison sur copie locale (I-10, revue 19/12)"
-  patch_local "provenance A/H" "$KIT/skin-provenance/patch-provenance.py" "$SKIN/1080i/Includes_Layouts.xml" "$SKIN/1080i/DialogVideoInfo.xml"
-  patch_local "bande-annonce plein écran" "$KIT/ba-plein-ecran/patch-ba.py" "$SKIN/1080i/Custom_1123_Dialog_Trailer.xml"
-  patch_local "séance au départ du film" "$KIT/seance-depart/patch-lecture.py" "$SKIN/1080i/Includes_Actions.xml"
-  patch_local "logos de studios" "$KIT/v3-logos/patch-logos.py" "$SKIN/1080i/Includes_Images.xml"
-  cjk_polices poser
-  uiux_patchs patch_local
-  patch_local "pastille de disponibilité A/H (design 20/12, après la provenance)" "$KIT/af3-patchs/patch-pastille.py" "$SKIN/1080i/Includes_Layouts.xml" "$SKIN/1080i/DialogVideoInfo.xml"
-  design_tv patch_local
+  maison_patchs patch_local
   echo "== correctifs d'add-ons tiers"
   local L=/storage/.kodi/addons/service.languagepreferencemanager v
   r=$(rssh "grep -c FINITIONS-20261219 $L/resources/lib/prefutils.py 2>/dev/null || true" </dev/null)
@@ -189,8 +203,12 @@ appliquer() {   # $1 = 1 pour écrire
   if [[ ${r:-0} -ge 2 ]]; then echo "  LPM : déjà posé"
   elif [[ $v != 1.1.0 ]]; then echo "  LPM $v : correctif NON reposé (écrit pour 1.1.0) : à refaire à la main (kit lpm-regional)"
   elif [[ $ecr == 1 ]]; then rssh "cp -p $L/resources/lib/prefutils.py $L/resources/lib/prefutils.py.avant-af3; cat > $L/resources/lib/prefutils.py.n && mv $L/resources/lib/prefutils.py.n $L/resources/lib/prefutils.py && rm -rf $L/resources/lib/__pycache__" < "$KIT/lpm-regional/prefutils.py"
-    rpc '{"jsonrpc":"2.0","method":"Addons.SetAddonEnabled","params":{"addonid":"service.languagepreferencemanager","enabled":false},"id":1}' >/dev/null; sleep 2
-    rpc '{"jsonrpc":"2.0","method":"Addons.SetAddonEnabled","params":{"addonid":"service.languagepreferencemanager","enabled":true},"id":1}' >/dev/null; echo "  LPM : correctif reposé, service relancé"
+    # reprise-20261227 (lot kodi-verrous, MATRICE P3) : la lecture n'était vérifiée qu'au début du passage (plusieurs minutes avant) ; relancer le
+    # service des langues pendant un film coupe ses choix de pistes : nouvelle vérification juste avant, comme tmdbh_relancer
+    if au_repos; then
+      rpc '{"jsonrpc":"2.0","method":"Addons.SetAddonEnabled","params":{"addonid":"service.languagepreferencemanager","enabled":false},"id":1}' >/dev/null; sleep 2
+      rpc '{"jsonrpc":"2.0","method":"Addons.SetAddonEnabled","params":{"addonid":"service.languagepreferencemanager","enabled":true},"id":1}' >/dev/null; echo "  LPM : correctif reposé, service relancé"
+    else echo "  LPM : correctif reposé ; lecture démarrée (ou Kodi muet) : service NON relancé (effet au prochain démarrage de Kodi)"; fi
   else echo "  LPM : serait reposé"; fi
   local AC=/storage/.kodi/addons/script.module.autocompletion/lib/AutoCompletion.py
   r=$(rssh "grep -c 'client=firefox' $AC 2>/dev/null || true" </dev/null)
@@ -206,12 +224,63 @@ appliquer() {   # $1 = 1 pour écrire
   return 0
 }
 
+# maison_patchs patch_local|patch_copie : les patchs maison, dans l'ordre de pose (même liste pour la box et pour le contrôle avant pose).
+maison_patchs() {
+  "$1" "provenance A/H" "$KIT/skin-provenance/patch-provenance.py" "$SKIN/1080i/Includes_Layouts.xml" "$SKIN/1080i/DialogVideoInfo.xml"
+  "$1" "bande-annonce plein écran" "$KIT/ba-plein-ecran/patch-ba.py" "$SKIN/1080i/Custom_1123_Dialog_Trailer.xml"
+  "$1" "séance au départ du film" "$KIT/seance-depart/patch-lecture.py" "$SKIN/1080i/Includes_Actions.xml"
+  "$1" "logos de studios" "$KIT/v3-logos/patch-logos.py" "$SKIN/1080i/Includes_Images.xml"
+  if [[ $1 == patch_local ]]; then cjk_polices poser; else cp "$KIT"/af3-patchs/polices-cjk/*.ttf "$LC/fonts/"; fi
+  uiux_patchs "$1"
+  "$1" "pastille de disponibilité A/H (design 20/12, après la provenance)" "$KIT/af3-patchs/patch-pastille.py" "$SKIN/1080i/Includes_Layouts.xml" "$SKIN/1080i/DialogVideoInfo.xml"
+  design_tv "$1"
+  "$1" "disque USB débranché : affiche et bouton Lecture (DISQUE-ABSENT, 28/12)" "$KIT/af3-patchs/patch-disque-absent.py" "$SKIN/1080i/Includes_Layouts.xml" "$SKIN/1080i/Includes_Actions.xml" "$SKIN/1080i/Includes_Labels.xml"
+}
+
+# --- contrôle avant la pose (af3-lint, 27/12) : tout se passe sur un double jetable, la copie locale n'est jamais modifiée.
+COPIE=${AF3_COPIE:-$PILE/sauvegardes/af3-copie/skin.arctic.fuse.3}
+LC=$TMP/lint/skin
+patch_copie() {   # même signature que patch_local ; $SKIN/... devient le double
+  local nom=$1 sc=$2 x; shift 2
+  x=$(python3 -I "$sc" verifier "${@/#$SKIN/$LC}" 2>&1 || true)
+  [[ $x == *present* && $x != *absent* ]] && return 0
+  python3 -I "$sc" appliquer "${@/#$SKIN/$LC}" >/dev/null 2>&1 || echo "  lint : « $nom » ne se pose pas sur la copie (la pose l'écarterait aussi)"
+}
+version_skin() { python3 -I -c 'import sys,xml.etree.ElementTree as E;print(E.parse(sys.argv[1]).getroot().get("version"))' "$1/addon.xml" 2>/dev/null || true; }
+lint_avant_pose() {   # 0 = rien de bloquant ou contrôle sans objet ; 1 = défaut bloquant ; 2 = contrôle impossible
+  local s x rc=0
+  [[ ${AF3_LINT:-1} != 0 && -f $COPIE/addon.xml && -d $COPIE/1080i ]] || { [[ $MODE == --lint ]] && echo "lint : pas de copie locale du skin ($COPIE), rien à contrôler"; return 0; }
+  if [[ $MODE != --lint ]]; then
+    x=$(rssh "cat $SKIN/addon.xml" </dev/null | python3 -I -c 'import sys,xml.etree.ElementTree as E;print(E.parse(sys.stdin).getroot().get("version"))' 2>/dev/null || true)
+    [[ $x == "$(version_skin "$COPIE")" ]] || { echo "== lint sauté : copie locale $(version_skin "$COPIE"), box ${x:-?} (rafraîchir $COPIE)"; return 0; }
+  fi
+  echo "== contrôle statique avant la pose (af3-lint, copie locale $(version_skin "$COPIE"))"
+  mkdir -p "$LC"
+  for x in "$COPIE"/*; do case ${x##*/} in 1080i|fonts|language) cp -r "$x" "$LC/" ;; *) ln -s "$(realpath "$x")" "$LC/" ;; esac; done
+  for s in skin-demandes skin-dispo; do   # ces deux scripts ont le chemin de la box en dur
+    sed "s|/storage/.kodi/addons/skin.arctic.fuse.3|$LC|g" "$KIT/$s/patch-skin.py" > "$TMP/lint/$s.py"
+    python3 -I "$TMP/lint/$s.py" appliquer >/dev/null 2>&1 || echo "  lint : « $s » ne se pose pas sur la copie"
+  done
+  x=$LC/language/resource.language; python3 -I "$KIT/skin-francais/francais.py" appliquer "$x.fr_fr/strings.po" "$x.en_gb/strings.po" >/dev/null 2>&1 || echo "  lint : traduction non posée sur la copie"
+  maison_patchs patch_copie
+  python3 -I "$PILE/scripts/af3-lint.py" "$LC" --reference "$COPIE" --json > "$TMP/lint/r.json" 2> "$TMP/lint/err" || rc=$?
+  [[ $rc -le 1 && -s $TMP/lint/r.json ]] || { echo "  lint : contrôle impossible ($(tail -1 "$TMP/lint/err"))"; return 2; }
+  python3 -I - "$TMP/lint/r.json" <<'PY' || return 1
+import json, sys
+n = json.load(open(sys.argv[1], encoding='utf-8'))['nouveaux']
+b = [d for d in n if d['type'] in ('xml', 'include', 'variable', 'expression', 'constante', 'condition')]
+for d in n: print('  %s : %s %s:%s  %s  %s' % ('BLOQUANT' if d in b else 'à voir', d['type'], d['fichier'], ','.join(map(str, d['lignes'][:6])), d['quoi'], d['detail']))
+print('  lint : %d défaut(s) apporté(s) par les patchs, dont %d bloquant(s)' % (len(n), len(b)))
+sys.exit(bool(b))
+PY
+}
+
 # patch_local NOM SCRIPT FICHIER [FICHIER2] : patch maison joué sur la STATION sur des copies des fichiers de la box (les scripts du kit
 # prennent les chemins en argument), renvoyé seulement s'il manquait ; copie d'origine gardée une fois (*.avant-af3).
 patch_local() {
   local nom=$1 sc=$2; shift 2; local f locaux=() i=0 etat
   for f in "$@"; do rssh "cat $f" </dev/null > "$TMP/pl$i.xml"; locaux+=("$TMP/pl$i.xml"); i=$((i+1)); done
-  etat=$(python3 -I "$sc" verifier "${locaux[@]}" 2>&1)
+  etat=$(python3 -I "$sc" verifier "${locaux[@]}" 2>&1 || true)   # code 1 = « à poser » : sans « || true », set -e arrêtait toute la pose
   if [[ $etat == *present* && $etat != *absent* ]]; then echo "  $nom : déjà posé"; return 0; fi
   if [[ $ecr != 1 ]]; then echo "  $nom : serait posé ($etat)"; return 0; fi
   python3 -I "$sc" appliquer "${locaux[@]}" >/dev/null || { ecart "$nom : échec du patch sur copie, rien envoyé"; return 0; }
@@ -247,8 +316,10 @@ uiux_patchs() {
   "$1" "date de sortie « Sortie » (design 20/12)" "$KIT/af3-patchs/patch-sortie.py" "$SKIN/1080i/Includes_InfoLine.xml"
   "$1" "ligne technique de la fiche lisible (design 22/12)" "$KIT/af3-patchs/patch-ligne-tech.py" "$SKIN/1080i/Includes_DialogInfo.xml"
   "$1" "repli de police CJK (design 22/12)" "$KIT/af3-patchs/patch-cjk.py" "$SKIN/1080i/Includes_Font.xml"
-  "$1" "classification en français (design 20/12)" "$KIT/af3-patchs/patch-classification.py" "$SKIN/1080i/Includes_Maps_MPAA.xml"
+  "$1" "classification en français (design 20/12)" "$KIT/af3-patchs/patch-classification.py" "$SKIN/1080i/$MPAA_F"
   "$1" "bouton ⏭ de l'OSD = épisode suivant (OSD-SUIVANT, 22/12)" "$KIT/af3-patchs/patch-osd-suivant.py" "$SKIN/1080i/Includes_Actions.xml"
+  "$1" "fond noir pur gardé noir sur AF3 3.8+ (FOND-NOIR, 27/12)" "$KIT/af3-patchs/patch-fond-noir.py" "$SKIN/1080i/Includes_Background.xml"
+  "$1" "« 1 élément » au singulier (UN-ELEMENT, 28/12)" "$KIT/af3-patchs/patch-un-element.py" "$SKIN/1080i/Includes_Labels.xml" "$SKIN/1080i/Includes_Search.xml" "$SKIN/1080i/Includes_Hubs.xml"
 }
 
 # TMDBH-FR (20/12/2026) : francisation de TMDb Helper (langues, récompenses, montants), kit/tmdbh-fr. Arbre local reconstitué depuis les 3 fichiers de la box.
@@ -325,6 +396,7 @@ retour() {
     skin_change=1
   fi
   if [[ $QUOI == maison || $QUOI == uiux || $QUOI == tout ]]; then   # la pastille se retire AVANT la provenance (elle s'appuie dessus)
+    retour_local "disque USB débranché (DISQUE-ABSENT)" "$KIT/af3-patchs/patch-disque-absent.py" "$SKIN/1080i/Includes_Layouts.xml" "$SKIN/1080i/Includes_Actions.xml" "$SKIN/1080i/Includes_Labels.xml"   # posé en dernier, retiré en premier
     design_tv retour_local   # design TV (22/12) : retirée la première (elle s'appuie sur la pastille, la provenance et V3)
     retour_local "pastille de disponibilité A/H" "$KIT/af3-patchs/patch-pastille.py" "$SKIN/1080i/Includes_Layouts.xml" "$SKIN/1080i/DialogVideoInfo.xml"
   fi
@@ -344,7 +416,9 @@ retour() {
 
 case $MODE in
   --verifier) verifier; echo "== bilan : $ECARTS écart(s)"; [[ $ECARTS == 0 ]] ;;
-  --simuler) appliquer 0 ;;
-  --appliquer) prendre_verrou; sauvegarder; appliquer 1; echo "== contrôle"; verifier; echo "== bilan : $ECARTS écart(s)"; [[ $ECARTS == 0 ]] ;;
+  --lint) lint_avant_pose ;;
+  --simuler) lint_avant_pose || true; appliquer 0 ;;
+  --appliquer) L=0; lint_avant_pose || L=$?; [[ $L != 1 ]] || die "défaut bloquant trouvé par af3-lint : rien n'est posé (détail ci-dessus ; AF3_LINT=0 pour passer outre)"
+    prendre_verrou; sauvegarder; appliquer 1; echo "== contrôle"; verifier; echo "== bilan : $ECARTS écart(s)"; [[ $ECARTS == 0 ]] ;;
   --retour) prendre_verrou; sauvegarder; retour ;;
 esac

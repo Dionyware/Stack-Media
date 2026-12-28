@@ -2,7 +2,7 @@
 """Essai hors ligne (qualite-lot-20261225) : garder-vf-series.py (dossier voisin, fichiers d'accompagnement, plan par épisode prouvé,
 refus si destination occupée ou autre disque, contrôle d'image 4:3 progressif). Aucun réseau, aucun fichier touché."""
 import importlib.util, os, sys, tempfile
-PILE = "/srv/media-stack"
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 os.environ["GVS_REGISTRE"] = tempfile.mkdtemp(prefix="gvs-") + "/registre.json"
 os.environ["GVS_SAUVE"] = tempfile.mkdtemp(prefix="gvs-s-")
 sys.path.insert(0, PILE + "/scripts/qualite")

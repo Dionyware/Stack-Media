@@ -12,6 +12,9 @@ def charger(nom, chemin):
     sp = importlib.util.spec_from_file_location(nom, chemin); m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m); return m
 fk = charger("fk", os.path.join(HOTE, "faux-kodi-telecommande.py"))
 D = tempfile.mkdtemp(prefix="notes-essai-")
+# essais-donnees-20261227 : identifiants FACTICES pour le faux Kodi local quand secrets/apps.env est absent (arbre de travail) ;
+# lib_commun.env() lit d'abord secrets/, donc en production rien ne change. Le faux Kodi ne vérifie pas l'authentification.
+os.environ.setdefault("KODI_WEB_USER", "essai"); os.environ.setdefault("KODI_WEB_PASSWORD", "essai")
 os.environ["NOTES_DB"] = os.path.join(D, "notes.db")
 notes = charger("notes", os.path.join(PILE, "config", "demandes", "app", "notes.py"))
 srv, ETAT = fk.demarrer(18081)
@@ -97,6 +100,30 @@ verif("pas d'import tant que la note est en file", ligne("movie", 98)[0] == 5 an
 ETAT["idle"] = True
 out = synchro()
 verif("puis écrite : userrating 10", ETAT["films"][1]["userrating"] == 10 and ligne("movie", 98)[3] == "synchro", (out, ligne("movie", 98)))
+
+print("5b. KODI-VERROU (reprise-20261227, lot kodi-verrous) : réservation de soirée ou autre écrivain = rien d'écrit, verrou pris puis rendu")
+VERROU_ESSAI = os.path.join(D, "KODI-VERROU-essai")      # notes-synchro.py : chemin d'essai à côté de NOTES_DB quand NOTES_SYNCHRO_HOTE est donné
+ETAT["joueur"] = None; ETAT["idle"] = True
+notes.noter("parent", "movie", 98, etoiles=3, titre="Gladiator", source="PWA")      # 3 étoiles -> userrating 6 (Kodi : 10), en file
+open(VERROU_ESSAI, "w").write("soiree-maison 2026-12-27T19:45:00+01:00 pid 1 (visionnage : ne rien écrire sur Kodi)\n")
+n0 = len(ecritures())
+out = synchro()
+verif("verrou tenu (soirée) : aucune écriture vers Kodi", len(ecritures()) == n0, (ecritures()[n0:], out))
+verif("verrou tenu : la note reste en file", ligne("movie", 98)[3] == "a_ecrire", ligne("movie", 98))
+verif("verrou tenu : dit dans le journal", "KODI-VERROU tenu" in out, out)
+verif("verrou de l'autre laissé intact", open(VERROU_ESSAI).read().startswith("soiree-maison"))
+os.remove(VERROU_ESSAI)
+out = synchro()
+e = ecritures()[n0:]
+verif("verrou libre : la note est écrite (userrating 6)", any(a == "VideoLibrary.SetMovieDetails" and p == {"movieid": 2, "userrating": 6} for a, p in e), (e, out))
+verif("verrou rendu après l'écriture (aucun fichier laissé)", not os.path.exists(VERROU_ESSAI))
+notes.noter("parent", "movie", 98, etoiles=2, titre="Gladiator", source="PWA")          # 2 étoiles -> userrating 4
+os.environ["KODI_VERROU_CHEMIN"] = os.path.join(D, "dossier-absent", "KODI-VERROU")      # dossier non inscriptible (unité ProtectSystem=strict)
+out = synchro()
+del os.environ["KODI_VERROU_CHEMIN"]
+verif("verrou impossible à poser (lecture seule) : pas de plantage, écrit sans verrou, dit", "non posé" in out
+      and any(a == "VideoLibrary.SetMovieDetails" and p == {"movieid": 2, "userrating": 4} for a, p in ecritures()), out)
+verif("jamais le vrai verrou de la pile pendant un essai", not os.path.exists(os.path.join(PILE, "KODI-VERROU")) or "notes-synchro" not in open(os.path.join(PILE, "KODI-VERROU")).read())
 
 print("6. notes.py n'appelle jamais Kodi")
 src = open(os.path.join(PILE, "config", "demandes", "app", "notes.py"), encoding="utf-8").read()

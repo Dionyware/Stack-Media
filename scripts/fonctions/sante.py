@@ -89,7 +89,7 @@ SONARR_DB = os.environ.get("SANTE_SONARR_DB", os.path.join(F.RACINE, "config/son
 SEUIL_HD = "2009-01-01"
 SEUIL_HD_GRANDS_US = "2007-09-01"
 SEUIL_HD_ANIME = "2011-07-24"
-GRANDS_US = {"abc (us)", "cbs", "nbc", "fox", "the cw", "hbo"}
+GRANDS_US = {"abc (us)", "cbs", "nbc", "fox", "the cw", "hbo", "syfy"}   # syfy : accord jmorin du 26/12 (Stargate Atlantis)
 
 
 def premieres_saisons(chemin=None):

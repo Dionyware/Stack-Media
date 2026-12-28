@@ -384,6 +384,11 @@ def titre_ok_enfants(genre, tmdb, titre=""):
 def lire(genre, tmdb, s=None, e=None, profil="parent", confirmer=False, titre="", annee="", version=""):
     if genre not in ("movie", "tv") or not tmdb or (genre == "tv" and (s is None or not e)):
         return {"ok": False, "message": "Cette demande n'a pas été comprise."}
+    he = sys.modules.get("heures_enfants")      # idée C (26/12) : heures permises du profil Enfants, refus en mots, rien n'est envoyé à la box
+    enf_h = bool(he) and (profil == "enfants" or he.enfant_courant())
+    r_h = he.refus() if enf_h else None
+    if r_h:
+        return r_h
     with _VERROU:
         if time.time() - _DERNIER["t"] < 3:
             return {"ok": False, "message": "Un ordre vient d'être envoyé à la télé : patiente quelques secondes."}
@@ -468,6 +473,8 @@ def lire(genre, tmdb, s=None, e=None, profil="parent", confirmer=False, titre=""
             return {"ok": False, "message": "La box a refusé la lecture (%s)." % str(x)[:80]}
         _DERNIER["t"] = time.time()
     CTX["journaliser"]("tv" + ("-enfants" if profil == "enfants" else ""), genre, (nom or titre or str(tmdb))[:80], "lancé sur la TV (%s)" % src)
+    if enf_h:
+        he.lecture_lancee()      # idée C : « encore un épisode » : cette lecture est la dernière
     return {"ok": True, "source": src, "message": ("« %s » démarre sur la télé." % nom if src in ("bibliotheque", "fichier") else
                                                    "Lancé sur la TV en streaming : la box cherche la meilleure version prête (quelques secondes).")}
 

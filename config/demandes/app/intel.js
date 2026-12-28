@@ -61,7 +61,7 @@ function dessinerSuite(acc,it){
   s.querySelector("#c-suite").textContent=" "+it.length;
 }
 suite();
-document.addEventListener("visibilitychange",()=>{if(!document.hidden)setTimeout(suite,1600)});
+document.addEventListener("retour-app",()=>setTimeout(suite,1600));   /* lot A 26/12 : retour au premier plan limité (page.html) */
 
 /* ---------- Réglages : « La station » et « Journal des décisions » ---------- */
 async function reglages(f){

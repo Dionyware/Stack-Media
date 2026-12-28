@@ -15,6 +15,16 @@ const cle=()=>"voyage:"+(window.QUI||(()=>{try{return localStorage.getItem("qui"
 function liste(){try{const l=JSON.parse(localStorage.getItem(cle())||"[]");return Array.isArray(l)?l.filter(x=>x&&x.id).slice(0,MAX):[]}catch(e){return []}}
 function garder(l){try{localStorage.setItem(cle(),JSON.stringify(l.slice(0,MAX)))}catch(e){}}
 const dit=(t,k)=>{if(typeof window.msg==="function")window.msg(t,k)};
+/* L4-ecrans 27/12 : petite mémoire par profil de la dernière vérification réussie (durée, poids, format), pour dire juste hors connexion
+   au lieu de « le fichier n'est pas sur la station ». Rien d'autre n'est gardé ; bornée aux films de la liste. */
+const cleVu=()=>cle().replace(/^voyage:/,"voyage-vu:");
+function vus(){try{const o=JSON.parse(localStorage.getItem(cleVu())||"{}");return o&&typeof o==="object"&&!Array.isArray(o)?o:{}}catch(e){return {}}}
+function noterVus(o){const ids=new Set(liste().map(x=>String(+x.id))),r={};for(const k of Object.keys(o))if(ids.has(k))r[k]=o[k];
+  try{const t=JSON.stringify(r);if(localStorage.getItem(cleVu())!==t)localStorage.setItem(cleVu(),t)}catch(e){}}
+const resume=m=>[m.duree_txt,m.taille_txt,String(m.ext||"").toUpperCase()].filter(Boolean).join(" · ");
+/* L4-ecrans v2 27/12 : message envoyé par la station avec une réponse non 2xx (502 « service indisponible », 401…) : affiché tel quel */
+const phrase=t=>{t=String(t||"").trim().slice(0,160);return t?t[0].toUpperCase()+t.slice(1)+(/[.!?]$/.test(t)?"":"."):""};
+let attente=false;   // vrai si la dernière ouverture a trouvé le téléphone hors connexion : une seule revérification au retour du réseau
 /* fiche : bouton dans « Sur ce téléphone » (film seulement) */
 function bouton(el){
   let v;try{v=JSON.parse(el.dataset.vg||"null")}catch(e){v=null}if(!v||!v.id||enf())return;
@@ -43,19 +53,29 @@ async function ouvrir(){
     :`<div class="vg-vide">${ic_("smartphone")}<b>Rien pour le voyage</b><p>Dans la fiche d'un film, rubrique « Sur ce téléphone », touche « Pour le voyage ». Trois films au plus.</p></div>`;
   c.onclick=ev=>{const r=ev.target.closest("[data-vg-retirer]");if(!r)return;garder(liste().filter(x=>+x.id!==+r.dataset.vgRetirer));ouvrir()};
   if(!f.open)f.showModal();
-  let total=0,n=0;
+  let total=0,n=0,anciens=0,hors=false;const V=vus();attente=false;
   await Promise.all(l.map(async x=>{
     const row=c.querySelector(`[data-vg-id="${+x.id}"]`);if(!row)return;
-    let d=null;try{const r=await fetch(`/w/mobile/info?type=movie&id=${+x.id}`,{credentials:"same-origin"});d=r.ok?await r.json():null}catch(e){}
-    const s=row.querySelector("small"),b=row.querySelector(".vg-b");
-    if(!d||!d.ok||!d.original||!d.original.lien){s.textContent=(d&&d.message)||"Pas disponible pour l'instant (le fichier n'est pas sur la station).";return}
-    s.textContent=[d.duree_txt,d.original.taille_txt,String(d.original.ext||"").toUpperCase()].filter(Boolean).join(" · ");
+    /* L4-ecrans 27/12 : « pas de réponse » (hors connexion, station injoignable) n'est plus confondu avec « le fichier n'est pas sur la station » */
+    let d=null,muet=false,dit_="";try{const r=await fetch(`/w/mobile/info?type=movie&id=${+x.id}`,{credentials:"same-origin"});
+      if(r.ok)d=await r.json();else{muet=true;try{const j=await r.json();if(j&&typeof j==="object")dit_=phrase(typeof j.message==="string"&&j.message?j.message:typeof j.erreur==="string"?j.erreur:"")}catch(e){}}}catch(e){muet=true}
+    const s=row.querySelector("small"),b=row.querySelector(".vg-b"),k=String(+x.id);
+    if(muet||!d||typeof d!=="object"){const m=V[k],h=!dit_&&navigator.onLine===false;if(h)hors=true;
+      /* L4-ecrans v2 : texte vrai dans tous les cas (la page marche aussi en 4G par Tailscale : pas de « Wi-Fi ») */
+      s.textContent=(dit_||(h?"Hors connexion : nouvelle vérification dès le retour du réseau.":"La station ne répond pas pour l'instant. Rouvre « Pour le voyage » dans un moment pour vérifier."))+(m&&resume(m)?" Dernière vérification : "+resume(m)+".":"");
+      if(m&&+m.taille>0){total+=+m.taille;n++;anciens++}return}
+    if(!d.ok||!d.original||!d.original.lien){delete V[k];s.textContent=d.message||"Pas disponible pour l'instant (le fichier n'est pas sur la station).";return}
+    V[k]={duree_txt:String(d.duree_txt||""),taille_txt:String(d.original.taille_txt||""),ext:String(d.original.ext||""),taille:+d.original.taille||0};
+    s.textContent=resume(V[k]);
     b.innerHTML=(window.mobileTelecharger?window.mobileTelecharger(d):"")+(window.mobileSrt?window.mobileSrt(d):"");   /* lot C : + le .srt français quand ta règle veut des sous-titres */total+=d.original.taille||0;n++;
   }));
+  noterVus(V);attente=hors;
   const t=c.querySelector(".vg-total");
-  if(t&&n){const go=total/1e9;t.textContent=`${n} film${n>1?"s":""} · ${go>=10?Math.round(go):go.toFixed(1).replace(".",",")} Go en tout : vérifie la place libre du téléphone (Réglages › Général › Stockage).`}
+  if(t&&n){const go=total/1e9;t.textContent=`${n} film${n>1?"s":""} · ${go>=10?Math.round(go):go.toFixed(1).replace(".",",")} Go en tout${anciens?" (d'après la dernière vérification)":""} : vérifie la place libre du téléphone (Réglages › Général › Stockage).`}
 }
 window.voyageOuvrir=ouvrir;
+/* L4-ecrans v2 27/12 : retour du réseau pendant que la feuille est ouverte : une seule revérification. Au repos, rien. */
+window.addEventListener("online",()=>{if(!attente)return;attente=false;const f=document.getElementById("d-voyage");if(f&&f.open&&!enf())ouvrir()});
 /* entrée dans Plus (groupe du bas, avec Réglages) */
 function entree(){
   const mp=document.getElementById("menu-plus");if(!mp||enf()||mp.querySelector("[data-vg-ouvrir]"))return;

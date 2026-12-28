@@ -14,6 +14,7 @@ Usage : --simuler | --appliquer [--max N] [--retablir] (--retablir remet le lien
 import base64, json, os, re, sys, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib_commun as lc
+import kodi_verrou as kv, verrous   # reprise-20261227 (lot kodi-verrous) : KODI-VERROU PRIS pendant les écritures, plus seulement testé
 
 PILE = "/srv/media-stack"
 def _media_env(cle):
@@ -78,7 +79,7 @@ def cible(fichier):
 
 
 def main():
-    if os.path.exists(PILE + "/KODI-VERROU") and "--ignorer-verrou" not in args:
+    if os.path.exists(kv.chemin()) and "--ignorer-verrou" not in args:
         log("KODI-VERROU présent : report"); return 0
     choisir_hote()
     try:
@@ -101,14 +102,30 @@ def main():
             yt = re.search(r"video_id=([A-Za-z0-9_-]{11})$", t)
             a_faire.append((f, f"{ADDON_BA}?type=movie&tmdb={tmdb}" + (f"&yt={yt.group(1)}" if yt else "")))
     log(f"{len(films)} films Kodi ; {len(a_faire)} fiche(s) à relier (fichier local, sinon service media-trailers)")
+    tient = None
+    if APPLIQUER and a_faire[:MAX] and "--ignorer-verrou" not in args:   # reprise-20261227 : verrou pris pour les écritures (--ignorer-verrou : l'appelant le tient)
+        verrous.sigterm()
+        tient = kv.prendre("trailarr-kodi", "bandes-annonces des fiches")
+        if not tient:
+            log("KODI-VERROU pris entre-temps (%s) : report" % kv.porteur()); return 0
+    try:
+        n = ecrire(a_faire)
+    finally:
+        kv.rendre(tient)
+    if APPLIQUER:
+        log(f"{n} fiche(s) mise(s) à jour")
+    return 0
+
+
+def ecrire(a_faire):
     n = 0
     for f, url in a_faire[:MAX]:
         log(f"  {'OK ' if APPLIQUER else 'à faire'} {f['title']} -> {url.split('/media/', 1)[1] if '/media/' in url else 'service media-trailers'}")
         if APPLIQUER:
+            if rpc("Player.GetActivePlayers"):          # fiabilite-20261228 : passage de 21:30, jusqu'à 20 s d'écritures ; un film lancé entre-temps passe avant
+                log("lecture démarrée : la suite au prochain passage"); break
             rpc("VideoLibrary.SetMovieDetails", {"movieid": f["movieid"], "trailer": url}); n += 1
-    if APPLIQUER:
-        log(f"{n} fiche(s) mise(s) à jour")
-    return 0
+    return n
 
 
 if __name__ == "__main__":

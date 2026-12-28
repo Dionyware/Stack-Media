@@ -2,6 +2,10 @@
 """Essais HORS LIGNE des NFO d'épisode écrits par kodi-biblio-file.py et de l'arrêt des remises en file de kodi-rattrapage.py (kodi-nfo-20261225).
 Faux Kodi, faux Sonarr et faux Ombi (titres français) HTTP locaux, dossier temporaire : ni la box, ni Sonarr, ni les vrais disques. Le faux Kodi se comporte comme le vrai :
 une analyse crée la fiche d'un fichier si son numéro est connu de « TMDb » ou s'il a un NFO d'épisode lisible, sinon il l'ignore sans rien dire.
+audits-20261227 : rattrapage sauté (code 0, rien lu, rien en file) quand la box est occupée (lecture, télécommande utilisée).
+kodi-rattrapage-20261228 : absent jamais abandonné tant que son fichier est sur la station (délai croissant 1 h, 6 h, 24 h, puis tous les jours),
+fichier introuvable jamais remis en file, rapport regroupé par série ou film (titre propre), passage --auto (complet une fois par jour, léger
+entre deux, rien lu quand rien n'est dû), « absent depuis N jours » et note du contrôle de la nuit après 3 jours, jamais urgente.
 usage : python3 -I kodi-nfo-test.py    (KODI_NFO_SCRIPTS=dossier : essayer une autre copie des deux scripts)"""
 import contextlib, http.server, importlib.util, io, json, os, re, shutil, sys, tempfile, threading, time
 import xml.etree.ElementTree as ET
@@ -43,10 +47,12 @@ class Monde:
     def __init__(s): s.vider()
     def vider(s):
         s.fiches, s.scans, s.series, s.fichiers, s.episodes, s.tmdb = {}, [], [], {}, {}, set()
-        s.lecture_apres_scan = s.lecture = s.sonarr_mort = False; s.sonarr_appels = []; s.n = 0
+        s.lecture_apres_scan = s.lecture = s.sonarr_mort = s.menus = False; s.sonarr_appels = []; s.n = 0
+        s.cache, s.relus, s.parent_vide = set(), [], False       # tele-complete-20261227 : dossiers que Kodi croit inexistants (liste en mémoire)
         s.ombi, s.ombi_appels, s.ombi_pause = None, [], 0
     def scan(s, d):
         s.scans.append(d)
+        if d in s.cache: return                             # « Process directory … does not exist - skipping scan »
         for base, _, noms in os.walk(local(d)):
             for n in sorted(noms):
                 if not n.endswith(".mkv"): continue
@@ -63,8 +69,13 @@ class Monde:
         if s.lecture_apres_scan: s.lecture = True
     def kodi(s, m, p):
         if m == "Player.GetActivePlayers": return [{"playerid": 1}] if s.lecture else []
-        if m == "XBMC.GetInfoBooleans": return {"Library.IsScanningVideo": False}
+        if m == "XBMC.GetInfoBooleans": return {"Library.IsScanningVideo": False, "System.IdleTime(120)": not s.menus}   # audits-20261227 : repos 2 min
         if m == "VideoLibrary.Scan": s.scan(p["directory"]); return "OK"
+        if m == "Files.GetDirectory":
+            d = p["directory"]; s.relus.append(d)
+            if s.parent_vide: return {"files": []}
+            s.cache = {c for c in s.cache if not c.startswith(d)}
+            return {"files": [{"file": d + n + "/", "filetype": "directory", "label": n} for n in sorted(os.listdir(local(d)))]}
         if m == "VideoLibrary.GetMovies": return {"movies": []}
         if m == "VideoLibrary.GetEpisodes":
             d = (p.get("filter") or {}).get("value", ""); return {"episodes": [f for k, f in s.fiches.items() if k.startswith(d)]}
@@ -109,14 +120,18 @@ KB.KODI_LOCAL = KB.NFO_RACINES
 KB.time.sleep = lambda s: None                          # module time partagé : aucune attente dans ce processus
 KB.verrous.surveiller = KR.verrous.surveiller = lambda *a, **k: True
 KR.FILE, KR.DVERROU, KR.JOURNAL, KR.FAITS = DATA + "/biblio-file.jsonl", T + "/DEMANDES-VERROU", T + "/rattrapage", JOURNAL + "/biblio-file.jsonl.fait-*"
-KR.ARR_LOCAL = [(ARRS[r], l) for r, l in RACINES.items()]
+KR.ARR_LOCAL = KR.ARR_DISQUE = [(ARRS[r], l) for r, l in RACINES.items()]
+KR.DEBRID = ("/mnt/debrid/", T + "/debrid/")          # kodi-rattrapage-20261228 : cibles des liens, vues de l'« hôte »
+HORLOGE = [None]
+KR.MAINTENANT = lambda: HORLOGE[0] if HORLOGE[0] is not None else time.time()
 NTFY = []
 KR.Q.ntfy = lambda *a, **k: NTFY.append(a)
 KR.Q.Arr = lambda nom: (lambda methode, chemin, corps=None, delai=0: [] if nom == "radarr" else M.sonarr(chemin))
 
 
 def neuf():
-    for d in ("trident", "library", "data", "journal", "rattrapage"): shutil.rmtree(T + "/" + d, ignore_errors=True)
+    for d in ("trident", "library", "data", "journal", "rattrapage", "debrid"): shutil.rmtree(T + "/" + d, ignore_errors=True)
+    HORLOGE[0] = None
     for d in list(RACINES.values()) + [DATA, JOURNAL]: os.makedirs(d)
     M.vider(); NTFY.clear()
 
@@ -246,26 +261,176 @@ verif("Ombi trop lent : abandon au délai, titre anglais", code == 0 and t == ["
 essai_fr(ombi(), numeros=((7, 1), (7, 2), (7, 3)))
 verif("une série : un jeton et une lecture d'Ombi pour tous ses fichiers", len(M.ombi_appels) == 2, M.ombi_appels)
 
-print("8. rattrapage")
-neuf(); ch = serie("trident/series/", "Rat", [(7, i) for i in range(1, 26)])
-code, o, e = passage(KR, ["--rattraper"])
-verif("jamais analysés : remis en file, code 0", code == 0 and "25 ajout(s)" in o and en_file(), (code, o))
-verif("liste : 20 lignes et plafond annoncé", o.count("  manque :") == 20 and "plafonnée à 20 lignes sur 25" in o, o)
+print("8. rattrapage (kodi-rattrapage-20261228 : jamais abandonné tant que le fichier est là)")
+def cibles():
+    """Les liens /mnt/debrid des séries d'essai deviennent lisibles (le débrideur a le fichier)."""
+    os.makedirs(T + "/debrid/essai", exist_ok=True)
+    for i in range(1, 200): open(T + "/debrid/essai/%d.mkv" % i, "a").close()
+def dernier_journal():
+    f = sorted(x for x in os.listdir(KR.JOURNAL) if x[0].isdigit())[-1]
+    return json.loads(open(KR.JOURNAL + "/" + f).read().splitlines()[-1])
+def etat(): return json.load(open(KR.JOURNAL + "/absents.json"))
 def fait(quand):
     os.replace(KB.FILES[0], JOURNAL + "/biblio-file.jsonl.fait-" + time.strftime("%Y%m%d-%H%M%S", time.localtime(quand)))
-fait(time.time() - 1000); code, o, e = passage(KR, ["--rattraper"])
-verif("analysés une fois sans résultat : une dernière remise, mais code 3", code == 3 and "25 ajout(s)" in o and "25 absent(s) DÉJÀ" in o and "25 épisode(s) sans NFO" in o, (code, o))
-fait(time.time() - 500); code, o, e = passage(KR, ["--rattraper"])
-verif("analysés deux fois : plus remis en file, code 3", code == 3 and not en_file() and "rien remis en file" in o, (code, o))
-code, o, e = passage(KR, ["--verifier"])
-verif("observation : code 3 et notification « déjà analysé(s) »", code == 3 and "25 déjà analysé(s)" in NTFY[-1][1], NTFY)
-der = json.loads(open(KR.JOURNAL + "/" + os.listdir(KR.JOURNAL)[0]).read().splitlines()[-1])
-verif("journal : liste complète, champ « deja »", len(der["manquants"]) == 25 and der["deja"] == 25)
-for x in os.listdir(JOURNAL): os.rename(JOURNAL + "/" + x, JOURNAL + "/biblio-file.jsonl.fait-20200101-00000%d" % len(x[-1:]))
-code, o, e = passage(KR, ["--rattraper"])
-verif("analyse antérieure à l'import (même nom) : ne compte pas", code == 0 and "25 ajout(s)" in o, (code, o))
-passage(); code, o, e = passage(KR, ["--rattraper"])
-verif("bout en bout : la file remise est réparée, plus aucun absent, code 0", code == 0 and "; 0 absents" in o and len(M.fiches) == 25, (code, o))
+neuf(); ch = serie("trident/series/", "Rat", [(7, i) for i in range(1, 26)])
+for quoi in ("lecture", "menus"):                       # audits-20261227 : box occupée : aucune lecture de la bibliothèque Kodi, rien en file
+    setattr(M, quoi, True); M.sonarr_appels = []
+    code, o, e = passage(KR, ["--rattraper"])
+    verif("rattrapage, box occupée (%s) : passage sauté, code 0, rien en file, Sonarr pas lu" % quoi,
+          code == 0 and "rattrapage sauté" in o and not en_file() and not M.sonarr_appels, (code, o))
+    setattr(M, quoi, False)
+hote = os.environ["KODI_RPC_HOTE"]; os.environ["KODI_RPC_HOTE"] = "127.0.0.1:1"; M.sonarr_appels = []   # audits-20261227 (reprise) : box injoignable
+code, o, e = passage(KR, ["--rattraper"]); os.environ["KODI_RPC_HOTE"] = hote
+verif("rattrapage, box injoignable : échec visible (code 1, message), rien en file, Sonarr pas lu",
+      code == 1 and "injoignable" in e and "sauté" not in o and not en_file() and not M.sonarr_appels, (code, o, e))
+RAT = ["--rattraper", "--heures", "9999"]             # l'horloge avance de plusieurs jours : fenêtre assez large
+T0 = time.time(); HORLOGE[0] = T0
+code, o, e = passage(KR, RAT)
+verif("fichiers introuvables sur la station (liens cassés) : rien en file, code 3, dit par titre",
+      code == 3 and not en_file() and "25 fichier(s) introuvable(s)" in o and "25 fichiers introuvables sur la station" in o, (code, o))
+cibles(); HORLOGE[0] = T0 + 60
+code, o, e = passage(KR, RAT)
+verif("fichiers présents, jamais essayés (même si vus introuvables avant) : remis en file, code 0", code == 0 and "25 ajout(s)" in o and en_file(), (code, o))
+verif("(b) rapport regroupé : UNE ligne, titre propre, « 1 série entière absente (25 épisodes) »",
+      o.count("  manque :") == 1 and "1 série entière absente (25 épisodes)" in o and "manque : Rat & Cie : série entière (25 épisodes)" in o, o)
+der = dernier_journal()
+verif("(b) journal : titre d'un fichier = série + SxxEyy (sans le nom répété), groupe entier, résumé",
+      der["manquants"][0]["titre"] == "Rat & Cie S07E01" and der["groupes"][0]["entier"] and der["groupes"][0]["total"] == 25
+      and der["resume"] == "1 série entière absente (25 épisodes)" and der["remis"] == 25, (der["manquants"][0]["titre"], der.get("groupes")))
+verif("état : premier vu absent au 1er passage, un essai", all(x["essais"] == 1 and x["premier"] == int(T0) for x in etat().values()) and len(etat()) == 25, list(etat().values())[:1])
+fait(T0 + 100)
+suite = [(T0 + 60 + 1800, False, "30 min après : pas encore (délai 1 h)"), (T0 + 60 + 3600, True, "1 h après : 2e essai"),
+         (T0 + 60 + 3600 + 3600, False, "1 h après le 2e : pas encore (délai 6 h)"), (T0 + 60 + 3600 + 6 * 3600, True, "6 h après le 2e : 3e essai"),
+         (T0 + 60 + 7 * 3600 + 12 * 3600, False, "12 h après le 3e : pas encore (délai 24 h)"), (T0 + 60 + 7 * 3600 + 24 * 3600 - 600, True, "24 h après le 3e (à 10 min près) : 4e essai"),
+         (T0 + 60 + 7 * 3600 + 48 * 3600, True, "le lendemain : 5e essai (tous les jours, jamais abandonné)")]
+for quand, attendu, nom in suite:
+    HORLOGE[0] = quand; code, o, e = passage(KR, RAT)
+    verif("(a) " + nom, code == 3 and en_file() == attendu and ("25 ajout(s)" in o) == attendu and "DÉJÀ analysé" in o, (code, o))
+    if en_file(): fait(quand + 120)
+verif("(a) analysés 4 fois et plus : toujours suivis (5 essais), dits « absent depuis 2 jours »",
+      all(x["essais"] == 5 for x in etat().values()) and "absente depuis 2 jours" in o and dernier_journal()["deja"] == 25, (list(etat().values())[:1], o))
+verif("délai croissant : tolérance de 15 min, pas plus", KR.du({"essais": 4, "dernier": 0}, 24 * 3600 - 900) and not KR.du({"essais": 4, "dernier": 0}, 24 * 3600 - 901)
+      and KR.du({"essais": 0, "dernier": 10 ** 10}, 0) and not KR.du({"essais": 1, "dernier": 0}, 2699))
+n = len(NTFY); code, o, e = passage(KR, ["--verifier"])
+verif("observation : code 3, rien en file, notification regroupée « 1 série entière absente … déjà analysé(s) »",
+      code == 3 and not en_file() and len(NTFY) == n + 1 and "1 série entière absente (25 épisodes)" in NTFY[-1][1] and "25 déjà analysé(s)" in NTFY[-1][1]
+      and "• Rat & Cie : série entière (25 épisodes), absente depuis 2 jours" in NTFY[-1][1], NTFY[-1:])
+HORLOGE[0] += 3 * 86400; code, o, e = passage(KR, RAT); passage()
+code, o, e = passage(KR, RAT)
+verif("bout en bout : la file remise est réparée, plus aucun absent, état vidé, code 0", code == 0 and "; 0 absents" in o and len(M.fiches) == 25 and etat() == {}, (code, o, etat()))
+
+print("8b. regroupement (films, séries incomplètes)")
+G = KR.regrouper([{"genre": "movie", "dossier": "/data/library/movies/F (2020)", "nom": "F (2020)", "sur_disque": True, "premier": 0},
+                  {"genre": "tv", "dossier": "/data/library/tv/S", "nom": "S (2001)", "sur_disque": True, "premier": 0},
+                  {"genre": "tv", "dossier": "/data/library/tv/S", "nom": "S (2001)", "sur_disque": False, "premier": 86400}],
+                 {("movie", "/data/library/movies/F (2020)"): 1, ("tv", "/data/library/tv/S"): 10}, 86400 * 4)
+verif("résumé : séries incomplètes et films comptés à part", KR.resume(G) == "1 série incomplète (2 épisodes absents) ; 1 film absent", KR.resume(G))
+verif("phrases : « 2 épisodes sur 10 », introuvable, « film … absent depuis 4 jours »",
+      [KR.phrase(x) for x in G] == ["S (2001) : 2 épisodes sur 10, absent depuis 4 jours, 1 fichier introuvable sur la station", "film F (2020), absent depuis 4 jours"],
+      [KR.phrase(x) for x in G])
+verif("titre propre : année ajoutée une seule fois", KR.nom_propre("The Mysterious Cities of Gold", 1982) == "The Mysterious Cities of Gold (1982)"
+      and KR.nom_propre("Lost (2004)", 2004) == "Lost (2004)" and KR.code_episode("Season 02/X (1983) - S02E01 - 040 - Back.mkv") == "S02E01")
+
+print("8c. passage --auto (minuterie horaire)")
+neuf(); ch = serie("trident/series/", "Auto", [(7, 1), (7, 2)]); cibles()
+for x in M.fichiers[1]: x["dateAdded"] = "2026-01-01T00:00:00Z"
+J1 = time.mktime(time.strptime("2026-12-20 05:10:00", "%Y-%m-%d %H:%M:%S"))
+def auto(quand, mort=False):
+    HORLOGE[0] = quand; M.sonarr_appels = []; h = os.environ["KODI_RPC_HOTE"]
+    if mort: os.environ["KODI_RPC_HOTE"] = "127.0.0.1:1"
+    try: return passage(KR, ["--auto"])
+    finally: os.environ["KODI_RPC_HOTE"] = h
+code, o, e = auto(J1, mort=True)
+verif("avant 06:00, rien de suivi : rien lu (box morte sans échec), code 0", code == 0 and "aucun absent à relancer" in o and not M.sonarr_appels, (code, o, e))
+code, o, e = auto(J1 + 3600)
+verif("premier passage après 06:00 : relevé complet, absents anciens remis en file (tous : code 0)", code == 0 and "2 fichiers Arr en tout" in o and "2 ajout(s)" in o and en_file()
+      and dernier_journal()["complet"], (code, o))
+fait(J1 + 3700)
+code, o, e = auto(J1 + 2 * 3600 - 300)
+verif("1 h après (à 5 min près) : passage LÉGER, Sonarr pas lu, absents relus et remis en file", code == 3 and "passage léger" in o and "2 remis en file" in o
+      and not M.sonarr_appels and en_file() and dernier_journal()["leger"], (code, o, M.sonarr_appels))
+fait(J1 + 2 * 3600)
+code, o, e = auto(J1 + 3 * 3600, mort=True)
+verif("rien de dû : box et Arr non lus (box morte sans échec), code 3 (absents suivis)", code == 3 and "aucun absent à relancer" in o and not M.sonarr_appels, (code, o, e))
+passage(KB, ["--appliquer"]) if en_file() else None
+M.tmdb = {(7, 1), (7, 2)}; M.scan(SMB + "trident/series/Auto/")      # Kodi a enfin créé les fiches (par ailleurs)
+code, o, e = auto(J1 + 8 * 3600)
+verif("passage léger : fiches revenues -> sorties du suivi, rien en file, code 0", code == 0 and "2 revenu(s)" in o and etat() == {} and not en_file(), (code, o, etat()))
+code, o, e = auto(J1 + 9 * 3600, mort=True)
+verif("plus rien de suivi : rien lu, code 0", code == 0 and "aucun absent" in o, (code, o))
+M.fiches.clear(); M.tmdb = set()
+code, o, e = auto(J1 + 25 * 3600)
+verif("lendemain après 06:00 : nouveau relevé complet", "fichiers Arr en tout" in o and dernier_journal()["complet"], (code, o))
+
+print("8d. contrôle de la nuit : « absent depuis plus de 3 jours », sans sonnerie")
+CN = charger("cn_essai", S + "/controle-nuit.py")
+def notes(quand):
+    CN.R.clear(); CN.rattrapage_kodi(KR.JOURNAL, quand); return {r["nom"]: r for r in CN.R}
+r = notes(J1 + 25 * 3600 + 60)
+verif("2 jours : rattrapage « à voir » regroupé, pas encore de signal", not r["Rattrapage Kodi (06:10)"]["ok"] and "1 série entière absente (2 épisodes) (Auto & Cie)" in r["Rattrapage Kodi (06:10)"]["detail"]
+      and r["Titres absents de Kodi depuis plus de 3 jours"]["ok"], r)
+code, o, e = auto(J1 + 3 * 86400 + 3600)
+verif("rattrapage : « absente depuis 3 jours »", "absente depuis 3 jours" in o, o)
+passage(KR, ["--auto"]); HORLOGE[0] += 3600; code, o, e = passage(KR, ["--auto"])        # passages légers : le contrôle les ignore
+r = notes(J1 + 3 * 86400 + 4 * 3600)
+x = r["Titres absents de Kodi depuis plus de 3 jours"]
+verif("3 jours : signalé (grave, groupe Bibliothèque), titre, nombre de jours", not x["ok"] and x["grave"] and x["groupe"] == "Bibliothèque"
+      and "Auto & Cie (série entière, 2 épisodes), absent depuis 3 jours" in x["detail"], x)
+msg = "• %s : %s" % (x["nom"], x["detail"])
+verif("politique : jamais urgent (pas de sonnerie), et une vraie panne reste urgente", lc.controles_urgents(msg) == [] and lc.controles_urgents(msg + "\n• Ombi 3579 : HTTP injoignable") == ["Ombi 3579"])
+open(KR.JOURNAL + "/20261201.json", "w").write(json.dumps({"date": "2026-12-01 06:10:00", "heures": 24.0, "imports": 3, "manquants": [{"titre": "Ancien"}], "mode": "--verifier"}) + "\n")
+for f in os.listdir(KR.JOURNAL):
+    if f[0].isdigit() and f != "20261201.json": os.remove(KR.JOURNAL + "/" + f)
+r = notes(time.mktime(time.strptime("2026-12-01 08:00:00", "%Y-%m-%d %H:%M:%S")))
+verif("ancien format de journal (sans « groupes ») : lu comme avant, pas de signal", "Ancien" in r["Rattrapage Kodi (06:10)"]["detail"] and r["Titres absents de Kodi depuis plus de 3 jours"]["ok"], r)
+
+print("9. dossier neuf que Kodi croit inexistant (tele-complete-20261227)")
+for racine in RACINES:
+    neuf(); M.tmdb = {(1, 1), (1, 2)}; ch = serie(racine, "Cites", [(1, 1), (1, 2)]); M.cache = {SMB + racine + "Cites/"}; file(ch, ARRS[racine] + "Cites"); code, o, e = passage()
+    verif(racine + " : parent relu une fois, UNE analyse, toutes les fiches créées, aucun NFO inutile",
+          code == 0 and len(M.fiches) == 2 and M.relus == [SMB + racine] and len(M.scans) == 1 and not nfos(), (code, o, e, M.scans, M.relus))
+neuf(); ch = serie("media/tv/", "Cites", [(4, 1), (4, 2)]); M.cache = {SMB + "media/tv/Cites/"}; file(ch, ARR + "library/tv/Cites"); passage()
+verif("dossier neuf ET numéros inconnus : NFO puis fiches", len(M.fiches) == 2 and len(nfos()) == 2 and len(M.scans) == 2, (M.scans, nfos()))
+neuf(); ch = serie("media/tv/", "Cites", [(1, 1)]); M.tmdb = {(1, 1)}; M.cache = {SMB + "media/tv/Cites/"}; M.parent_vide = True; file(ch, ARR + "library/tv/Cites"); code, o, e = passage()
+verif("dossier toujours invisible : dit sur la sortie d'erreur, pas de boucle", code == 0 and "invisible pour Kodi" in e and len(M.relus) == 1 and not en_file(), (code, o, e, M.scans))
+neuf(); M.tmdb = {(1, 1), (1, 2)}; ch = serie("media/tv/", "Vue", [(1, 1)]); file(ch, ARR + "library/tv/Vue"); passage(); M.relus.clear()
+v = RACINES["media/tv/"] + "Vue/Season 01/Vue - S01E02.mkv"; open(v, "w").close(); file([ARR + "library/tv/Vue/Season 01/Vue - S01E02.mkv"], ARR + "library/tv/Vue"); passage()
+verif("dossier qui a déjà une fiche : parent pas relu", not M.relus and len(M.scans) == 2 and len(M.fiches) == 2)
+
+print("10. titres français par numéro commun (tele-complete-20261227)")
+def saisons(dates, decal=0): return [{"seasonNumber": 1, "episodes": [{"episodeNumber": i + 1 + decal, "title": "Le titre %d" % (i + 1), "airDate": d} for i, d in enumerate(dates)]}]
+def essai_num(o, n=4):
+    neuf(); ch = serie("media/tv/", "Num", [(1, i) for i in range(1, n + 1)]); M.ombi = o; file(ch, ARR + "library/tv/Num"); passage()
+    return [ET.parse(x).getroot().findtext("title") for x in nfos()]
+B, A = "2010-01-21T00:00:00Z", "1982-06-29T00:00:00Z"
+verif("mêmes numéros, moitié des dates égales : titres français partout", essai_num(saisons([A, A, B, B])) == ["Le titre %d" % i for i in (1, 2, 3, 4)])
+verif("mêmes numéros, dates presque toutes différentes : titres de Sonarr", essai_num(saisons([A, A, A, B]))[0].startswith("Titre"))
+verif("numéros différents : titres de Sonarr", essai_num(saisons([B, B, B, B], 1))[0].startswith("Titre"))
+
+print("11. relevé complet (tele-complete-20261227)")
+neuf(); ch = serie("trident/series/", "Vieux", [(7, 1), (7, 2)])
+for x in M.fichiers[1]: x["dateAdded"] = "2026-01-01T00:00:00Z"
+code, o, e = passage(KR, ["--verifier", "--heures", "24"]); verif("fenêtre de 24 h demandée : un absent ancien n'est pas vu (comportement d'avant)", code == 0 and "; 0 absents" in o, (code, o))
+code, o, e = passage(KR, ["--verifier"]); verif("sans --heures : les absents anciens sont vus et notifiés", code == 3 and "dont 2 depuis plus de 24 h" in o and len(NTFY) == 1, (code, o, NTFY))
+code, o, e = passage(KR, ["--verifier"]); verif("mêmes absents le lendemain : code 3, pas de seconde notification", code == 3 and len(NTFY) == 1, (code, o, NTFY))
+der = dernier_journal()
+verif("journal : relevé marqué « complet », heures reste un nombre (lu par controle-nuit.py)", der["complet"] is True and der["heures"] == 0 and der["anciens"] == 2, der)
+M.fichiers[1][0]["path"] += ".autre"; code, o, e = passage(KR, ["--verifier"]); verif("liste changée : nouvelle notification", code == 3 and len(NTFY) == 2, (code, o, NTFY))
+code, o, e = passage(KR, ["--rattraper"]); verif("--rattraper sans --heures : toujours 24 h", code == 0 and not en_file() and "en 24 h" in o, (code, o))
+
+print("12. nfo-titres-fr.py (tele-complete-20261227)")
+NT = charger("nt_essai", S + "/nfo-titres-fr.py"); NT.KB = KB
+neuf(); ch = serie("media/tv/", "Tit", [(1, 1), (1, 2)]); M.series[0]["tvdbId"] = 78783; M.ombi = None; file(ch, ARR + "library/tv/Tit"); passage(); n = nfos()
+moi = n[1]; j = open(JOURNAL + "/nfo-crees.journal").read().splitlines(); open(JOURNAL + "/nfo-crees.journal", "w").write(j[0] + "\n")     # le 2e n'est plus « à nous »
+avant = [open(x).read() for x in n]; M.ombi = saisons([B, B])
+def outil(*a):
+    KB._OMBI.update(jeton=None, muet=False); o = io.StringIO()
+    with contextlib.redirect_stdout(o), contextlib.redirect_stderr(o): c = NT.main(list(a))
+    return c, o.getvalue()
+c, o = outil("--simuler", "78783"); verif("simulation : 1 titre annoncé, rien écrit", c == 0 and "1 titre(s)" in o and [open(x).read() for x in n] == avant, o)
+c, o = outil("--appliquer", "78783"); verif("appliqué : seule la balise title de NOTRE NFO change", open(n[0]).read() == avant[0].replace("Titre &lt;1&gt; &amp; fin", "Le titre 1") != avant[0] and open(moi).read() == avant[1], o)
+c, o = outil("--retour", o.rsplit("--retour ", 1)[1].strip()); verif("retour : contenu d'avant", [open(x).read() for x in n] == avant, o)
+verif("rien envoyé à la télé", len(M.scans) == 2, M.scans)
 
 srv.shutdown(); shutil.rmtree(T, ignore_errors=True)
 print("=> %d vérifications, %d échec(s)" % (OK + KO, KO))

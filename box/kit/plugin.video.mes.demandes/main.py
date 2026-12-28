@@ -240,8 +240,7 @@ def item_biblio(x):
         tag.setDuration(int(det["runtime"]))
     if det.get("genre"):
         tag.setGenres(det["genre"])
-    art = det.get("art", {})
-    li.setArt({k: v for k, v in art.items() if v} or {"poster": x.get("poster", "")})
+    li.setArt(vitrine.art_propre(det.get("art")) or {"poster": x.get("poster", "")})
     li.setProperty("IsPlayable", "true")
     for k, v in (("DemandeLabel", "Prêt !"), ("DemandePct", "100"), ("DemandeCode", "pret"), ("DemandeCouleur", E.COULEURS["pret"]), ("DemandeBarre", E.barre(100))):
         li.setProperty(k, v)
@@ -313,6 +312,12 @@ def main():
         elif a == "collections":     # Collections (route /api/collections, 19/12)
             if HANDLE >= 0:
                 collections_kodi.collections_du_groupe(HANDLE, p["groupe"]) if p.get("groupe") else collections_kodi.groupes(HANDLE)
+        elif a in ("sagas", "saga", "saga_film"):     # Sagas complètes (1.7.5, route /api/sagas-box)
+            import mes_sagas
+            if a == "saga_film":
+                mes_sagas.film_absent(p.get("id", ""), p.get("tmdb", ""))
+            elif HANDLE >= 0:
+                mes_sagas.films(HANDLE, p.get("id", "")) if a == "saga" else mes_sagas.liste(HANDLE)
         elif a == "collection":
             if HANDLE >= 0:
                 collections_kodi.films(HANDLE, p.get("id", ""), p.get("ordre", ""))

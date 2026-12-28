@@ -24,6 +24,10 @@
    "cause": "mobile-worker.py sort volontairement en 143 sur SIGTERM : chaque arrêt ou redémarrage normal de l'unité était compté comme un échec (et notifié par OnFailure)",
    "correction": "SuccessExitStatus=143 (media-mobile-worker.service.d/40-arret-normal-environnement-20261225.conf)", "preuve": "systemctl show media-mobile-worker -p SuccessExitStatus"},
  {"motif": "^media-pwa-garde\\.service$", "resultat": "signal", "jusqu_au": "2026-12-23T13:00:00", "statut": "mise au point",
-   "cause": "passage arrêté (SIGTERM) à la main pendant la mise au point du garde-fou de la page (23/12 12:56)", "correction": "", "preuve": "plan/PWA-QUALITE-20261223.md"}
+   "cause": "passage arrêté (SIGTERM) à la main pendant la mise au point du garde-fou de la page (23/12 12:56)", "correction": "", "preuve": "plan/PWA-QUALITE-20261223.md"},
+  {"motif": "^media-restauration-essai\\.service$", "resultat": "exit-code", "jusqu_au": "2026-12-23T08:21:26",
+   "cause": "auto-reparation-20261226 : essai du 23/12 05:50 en « ÉCARTS » sur un seul point : prowlarr.indexer « HTTP TimeoutError (ne répond pas) » dans la copie hors ligne (Prowlarr sans Internet met parfois plus de 60 s à lister ses indexeurs) ; 85 points égaux, 6 écarts admis (données vivantes : dispo, sonarr ±1), isolement et nettoyage OK, pile réelle inchangée",
+   "correction": "second essai à 240 s dans la sonde de restauration-essai.py (commit e5ed836, 23/12 08:21) ; cause désormais écrite au journal à chaque échec (scripts/garde/restauration-cause.sh, ExecStopPost)",
+   "preuve": "/var/lib/media-restauration-essai/20261223-055009/rapport.txt (1 point KO) ; essai rejoué le 23/12 08:15 : VERDICT OK (20261223-081502)"}
  ]
 }

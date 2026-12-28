@@ -11,6 +11,7 @@ const E=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;","
 const I=n=>`<svg class="ic" aria-hidden="true" focusable="false"><use href="#i-${n}"/></svg>`;
 const enf=()=>(typeof profil!=="undefined"&&profil==="enfants")||document.body.classList.contains("enfants");
 const s_=(n,un,des)=>n+" "+(n>1?des:un);
+if(!document.getElementById("i-disc-3"))   /* L3-navigation (27/12) : déjà posé par design.js (loupe) */
 document.body.insertAdjacentHTML("afterbegin",`<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
 <symbol id="i-disc-3" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M6 12c0-1.7.7-3.2 1.8-4.2"/><circle cx="12" cy="12" r="2"/><path d="M18 12c0 1.7-.7 3.2-1.8 4.2"/></symbol></svg>`);
 document.head.insertAdjacentHTML("beforeend",`<style id="dq-style">
@@ -208,7 +209,7 @@ function entree(){
   a.addEventListener("click",e=>{e.preventDefault();ouvrir()});b.after(a);
 }
 setTimeout(entree,150);addEventListener("load",()=>setTimeout(entree,150));
-document.addEventListener("visibilitychange",()=>{if(!document.hidden&&!V.hidden)charger()});
+document.addEventListener("retour-app",()=>{if(!V.hidden)charger()});   /* lot A 26/12 : retour au premier plan limité (page.html) */
 new MutationObserver(()=>{if(enf()&&vueCour==="disques"){D=null;C.innerHTML="";delete C.dataset.h;history.replaceState(null,"","#accueil");window.montrerVue("accueil")}}).observe(document.body,{attributes:true,attributeFilter:["class"]});
 if(location.hash==="#disques")window.montrerVue("disques");
 })();

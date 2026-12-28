@@ -4,9 +4,10 @@ aucun fichier de la station : tout est fabriqué ici. Vérifie : dates en nombre
 niveaux de confiance (Radarr et la base de films = une seule origine), dates de remplissage, changements (repoussé, avancé, annoncé), séries
 recoupées par la seconde source, « vient d'être annoncé » sans rien au premier passage, cadence (plafond, arrêt à la première erreur)."""
 import datetime, importlib.util, json, os, sys, tempfile, urllib.error
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 T = tempfile.mkdtemp()
 os.environ.update(SM_SORTIE=T + '/page', SM_ETAT=T + '/etat', DV_CALENDRIER=T + '/calendrier.json')
-R = '/srv/media-stack/scripts/sorties'
+R = PILE + '/scripts/sorties'
 sys.path.insert(0, R)
 def charger(nom, f):
     s = importlib.util.spec_from_file_location(nom, f); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); return m

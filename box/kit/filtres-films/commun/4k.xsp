@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<!-- Kodi compare la LARGEUR : plus de 1920 points -->
+<smartplaylist type="movies">
+    <name>4K</name>
+    <match>all</match>
+    <rule field="videoresolution" operator="greaterthan"><value>1080</value></rule>
+    <group>none</group>
+    <order direction="descending">year</order>
+</smartplaylist>

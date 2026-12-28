@@ -27,7 +27,9 @@ PY
 [[ $(rssh hostname) == CoreELEC ]] && rssh 'grep -qi coreelec /etc/os-release' || { echo "hôte non CoreELEC : arrêt" >&2; exit 4; }
 echo "cible : CoreELEC confirmé"
 # revue-pm I-3 : aucune écriture (add-on, réglages, hub) pendant une lecture ; la régénération du skin exige en plus l'écran au repos (kodi-ecran-repos.py : lecture vide ET repos)
-[[ $(rpc Player.GetActivePlayers '{}' | grep -o '"result": *\[[^]]' | wc -l) == 0 ]] || { echo "lecture en cours : rien n'est écrit (relancer hors lecture)" >&2; exit 5; }
+# reprise-20261227 (lot kodi-verrous, MATRICE P2) : Kodi muet = occupé (l'ancien grep comptait 0 lecteur sur une réponse vide) ; garde-kodi.sh
+. "$PILE/scripts/garde-kodi.sh"; GARDE_KODI_HOTE=${KH:+$KH:8080}
+[[ $(gk_etat) == libre ]] || { echo "lecture en cours ou Kodi muet : rien n'est écrit (relancer hors lecture)" >&2; exit 5; }
 AD=/storage/.kodi/userdata/profiles/home/addon_data
 if [[ $MODE == --appliquer ]]; then
   B=/storage/backup-claude-$(date +%Y%m%d-%H%M%S)-demandes

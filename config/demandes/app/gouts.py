@@ -624,7 +624,7 @@ def affinite(P, f, liens):
     raisons = []
     saga = 1.0 if f.get("saga") and str(f["saga"]["id"]) in P["sagas"] else 0.0
     if saga:
-        raisons.append("Saga « %s »" % f["saga"]["nom"])
+        raisons.append("Saga « %s »" % (re.sub(r"\s*[-–:]\s*(la )?saga$", "", str(f["saga"]["nom"]), flags=re.I) or f["saga"]["nom"]))   # vague3-audit : « Saga « Jumanji - Saga » »
     reco = min(1.0, sum(v for _, v in liens))
     if liens:
         meilleurs = sorted(liens, key=lambda kv: -kv[1])[:2]
@@ -724,7 +724,7 @@ def evenement_serie(f, cal=None):
     dd = jour(d)
     if e == 1:
         return {"quoi": "saison", "date": d, "texte": ("Saison %d le %s" if dd >= a else "Saison %d depuis le %s") % (s, court(dd)), "saison": s}
-    return {"quoi": "episode", "date": d, "texte": ("Épisode S%02dE%02d le %s" if dd >= a else "Nouvel épisode S%02dE%02d (%s)") % (s, e, court(dd)), "saison": s}
+    return {"quoi": "episode", "date": d, "texte": ("Épisode S%d · É%d le %s" if dd >= a else "Nouvel épisode S%d · É%d (%s)") % (s, e, court(dd)), "saison": s}
 
 
 # ---------------------------------------------------------------- candidats
@@ -1178,7 +1178,7 @@ def corps_digest(choix):
         raison = next((r for r in x.get("raisons") or [] if str(r).startswith(("Parce que", "Saga", "Réalisé", "Avec"))), "")
         raison = (" · " + " ".join(raison.replace("Parce que tu as regardé", "tu as vu").split())) if raison and not x.get("suivi") else ""
         if x.get("suivi") or ev.get("quoi") == "episode":
-            ep = re.search(r"S\d+E\d+", ev.get("texte", ""))
+            ep = re.search(r"S\d+(?:E| · É)\d+", ev.get("texte", ""))   # vague 3 lot 12 : les deux écritures
             quoi = ep.group(0) if ep else ("saison %s" % ev["saison"]) if ev.get("saison") else "nouvel épisode"
             groupes["Tes séries"].append("• %s %s, %s" % (x["titre"], quoi, quand(ev["date"])))
         elif x["type"] == "tv":

@@ -3,6 +3,7 @@
    Réutilise les fonctions de la page ($, esc, ic, msg, profil) ; aucune interaction avec Kodi. */
 "use strict";
 (function(){
+const AT=(f,ms)=>window.minuteur?window.minuteur.poser(f,ms):setTimeout(f,ms),CT=h=>window.minuteur?window.minuteur.oter(h):clearTimeout(h);   /* vague 3, lot 8 : relectures sur le minuteur commun (minuteur.js, un tour toutes les 6 s) */
 const css=`
 .tel{font-size:1rem;color:var(--txt)}
 .tel h4{text-transform:none;letter-spacing:0;font-size:16px;color:var(--txt)}.tel h4 small{flex-basis:100%;text-transform:none;letter-spacing:0;font-size:14px}
@@ -70,6 +71,7 @@ const absVlc=p=>{const h=location.hostname;return location.protocol==="https:"&&
 window.absVlc=absVlc;
 /* pwa-suite-20261224 (cohérence, constat 4) : sous-titres français externes passés au lecteur (paramètre sub), seulement si la règle les veut */
 const vlcUrl=(a,srt)=>ios?`vlc-x-callback://x-callback-url/stream?url=${encodeURIComponent(a)}`+(srt?`&sub=${encodeURIComponent(srt)}`:""):android?`intent:${a}#Intent;package=org.videolan.vlc;type=video/*;end`:`vlc://${a}`;
+window.vlcUrl=vlcUrl;   // ba-grand 27/12 : même lien VLC pour la bande-annonce en grand (affiche.js), sans copie de la règle
 const infuseUrl=(a,srt,nom)=>`infuse://x-callback-url/play?url=${encodeURIComponent(a)}`+(nom?`&filename=${encodeURIComponent(nom)}`:"")+(srt?`&sub=${encodeURIComponent(srt)}`:"");
 const conseilDebit=m=>!m?"":m<=8?"passe aussi en 4G":m<=20?"bonne 4G, 5G ou Wi-Fi":m<=40?"Wi-Fi conseillé":"Wi-Fi rapide conseillé, ou télécharge-le dans VLC pour le regarder hors connexion";   // pwa-flux-20261223 : information neutre
 const vlcDl=(lien,nom)=>`vlc-x-callback://x-callback-url/download?url=${encodeURIComponent(absVlc(lien))}&filename=${encodeURIComponent(nom||"")}`;
@@ -169,10 +171,11 @@ async function charger(el,type,id,cle,silencieux){
   if(!document.body.contains(el)||!document.querySelector("#fiche[open]"))return;
   if(silencieux&&!(d&&d.ok))return;
   rendre(el,d,cle);   // pwa-telechargement-20261222 : bloc entier redessiné (la rangée du haut suit la progression ; « Autres choix » reste ouvert)
-  clearTimeout(poll);
+  if(d&&d.ok&&d.original&&d.original.lien)lireEnvoi(el);   // progression-disque-20261226 : un téléchargement déjà en route s'affiche aussitôt
+  CT(poll);
   const T=d&&d.ok&&d.mobile&&d.mobile.travail;
   const attend=(d&&d.ok&&d.ici&&d.ici.etat==="verification")||(T&&(T.etat==="attente"||T.etat==="en_cours"));
-  if(attend)poll=setTimeout(()=>charger(el,type,id,cle,!(d.ici&&d.ici.etat==="verification")),attend&&T?4000:3000);
+  if(attend)poll=AT(()=>charger(el,type,id,cle,!(d.ici&&d.ici.etat==="verification")),attend&&T?4000:3000);
 }
 
 function creer(parent,type,id,cle,apres){
@@ -216,7 +219,7 @@ async function chargerSaison(c,ids,num,sn){
   let r;try{r=await J("/w/mobile/saison?ids="+ids.join(","))}catch(e){r={ok:false,message:"service injoignable"}}
   if(!document.body.contains(c)||!document.querySelector("#fiche[open]"))return;
   if(!r.ok){c.innerHTML=`<h4>${ic("smartphone","l")} Saison ${sn} sur ce téléphone</h4><p class="n alerte">${esc(r.message||"Indisponible pour l'instant.")}</p>`;return}
-  const eps=r.episodes.filter(e=>e.ok),prets=eps.filter(e=>(e.travail||{}).etat==="pret"),reste=eps.length-prets.length-r.en_file;
+  const eps=(Array.isArray(r.episodes)?r.episodes:[]).filter(e=>e&&e.ok),prets=eps.filter(e=>(e.travail||{}).etat==="pret"),reste=eps.length-prets.length-(+r.en_file||0);   /* 28/12 : réponse incomplète = rien à montrer, jamais d'erreur */
   const E=id=>"E"+String(num[id]||0).padStart(2,"0");
   /* pwa-flux-20261223 : « Télécharger la saison » = les fichiers ORIGINAUX (dans VLC pour les MKV), épisode par épisode ;
      la version allégée de la saison reste possible sous « Autres choix », jamais présélectionnée. */
@@ -365,7 +368,7 @@ async function pourquoi(el){
 
 /* arrêt du flux à la fermeture de la fiche (en plus des 2 minutes sans requête) */
 let fluxActif=false,fluxId="";   // pwa-flux-20261223 : fluxId   // pwa-bugs-20261222 : l'arrêt n'est envoyé que si « Regarder ici » a démarré un flux (avant : à chaque fermeture de fiche)
-document.addEventListener("close",ev=>{if(ev.target&&ev.target.id==="fiche"){clearTimeout(poll);clearTimeout(pollS)}},true);   // pwa-bugs-20261222 : le suivi d'une conversion (toutes les 4 s) continuait fiche fermée
+document.addEventListener("close",ev=>{if(ev.target&&ev.target.id==="fiche"){CT(poll);clearTimeout(pollS)}},true);   // pwa-bugs-20261222 : le suivi d'une conversion (toutes les 4 s) continuait fiche fermée
 document.addEventListener("close",ev=>{if(ev.target&&ev.target.id==="fiche"&&fluxActif){fluxActif=false;fetch("/w/mobile/hls/arret",{method:"POST",credentials:"same-origin",keepalive:true,headers:{"Content-Type":"application/json","X-Requested-With":"demandes"},body:JSON.stringify({flux:fluxId})}).catch(()=>{});fluxId=""}},true);
 /* pwa-suite-20261224 (lot 5) : le même bouton « Télécharger » (original, pleine qualité) pour la feuille « Pour le voyage » */
 window.mobileSrt=d=>{if(!d||!d.srt||!d.st_fr_voulus)return "";const n=(d.nom||"video")+".fr.srt";   /* lot C : le .srt français de même nom (VLC et Infuse l'associent seuls) */
@@ -373,4 +376,58 @@ window.mobileSrt=d=>{if(!d||!d.srt||!d.st_fr_voulus)return "";const n=(d.nom||"v
 window.mobileTelecharger=d=>{const o=(d&&d.original)||{};if(!o.lien)return "";const nomDl=(d.nom||"video")+"."+(o.ext||"mkv");
   return ios&&!lisibleIos(o.ext)?`<a class="bt" href="${esc(vlcDl(o.lien+"?dl=1",nomDl))}">${ic("download")} Télécharger dans VLC (${esc(o.taille_txt||"?")})</a>`
     :lienDl(o.lien+"?dl=1",`${ic("download")} Télécharger (${esc(o.taille_txt||"?")})`)};
+/* ---------- progression-disque-20261226 : téléchargement vers cet appareil, en direct ----------
+   Les fichiers partent de la station (media-porte) : elle compte les octets ENVOYÉS d'un téléchargement (pas d'une lecture VLC / Infuse).
+   Barre laiton, % et « encore environ N min » au débit mesuré ; puis « Envoi terminé » ou « Envoi interrompu ». La station ne voit pas ce que
+   l'iPhone a enregistré : la ligne le dit, et Safari (flèche ↓) ou VLC montrent leur propre avancement. Porte ancienne ou injoignable : rien.
+   Lecture toutes les 4 s tant qu'un envoi avance (3 s pendant 30 s après un toucher sur « Télécharger »), arrêt sinon et page cachée.
+   N'écrit que ce qui change (texte, largeur). Styles : ceux de la barre de « Garder sur le disque » (garder.js, .gd-av). */
+const ENV=new Map();
+const ecrire=(n,f,v)=>{if(n&&n[f]!==v)n[f]=v};
+function modeleEnvoi(e){
+  const p=Math.max(0,Math.min(100,+e.pct||0)),pc=`${Math.floor(p)} %`;
+  if(e.fin==="complet")return {mot:"Envoi terminé",pc:"100 %",w:100,l2:"La station a tout envoyé. Sur l'iPhone : Fichiers › Téléchargements, ou VLC."};
+  if(e.fin==="coupe")return {mot:"Envoi interrompu",pc,w:p,l2:"La connexion s'est fermée avant la fin. Touche « Télécharger » à nouveau si besoin."};
+  return {mot:e.cet_appareil?"Envoi vers cet appareil":"Envoi en cours",pc,w:p,l2:`${e.reste_txt||"Calcul du temps restant…"} · compté par la station`};
+}
+function peindreEnvoi(el,r){
+  const e=r&&r.ok&&r.mesure&&(r.envois||[])[0];
+  let z=el.querySelector(".tel-envoi");
+  if(!e){if(z)ecrire(z,"hidden",true);return false}
+  const m=modeleEnvoi(e);
+  if(!z){const b=el.querySelector(":scope>.bts");if(!b)return false;
+    b.insertAdjacentHTML("afterend",`<div class="tel-envoi gd-av"><p class="gd-l1"><span class="gd-mot"></span><span class="gd-pc"></span></p><span class="gd-b" role="progressbar" aria-label="Téléchargement" aria-valuemin="0" aria-valuemax="100"><i style="width:0%"></i></span><p class="gd-l2"></p></div>`);
+    z=el.querySelector(".tel-envoi")}
+  ecrire(z,"hidden",false);ecrire(z.querySelector(".gd-mot"),"textContent",m.mot);ecrire(z.querySelector(".gd-pc"),"textContent",m.pc);
+  const b=z.querySelector(".gd-b"),i=b.firstElementChild,v=String(Math.floor(m.w));
+  if(b.getAttribute("aria-valuenow")!==v)b.setAttribute("aria-valuenow",v);
+  if(i.style.width!==m.w+"%")i.style.width=m.w+"%";
+  ecrire(z.querySelector(".gd-l2"),"textContent",m.l2);
+  return !e.fin;
+}
+async function lireEnvoi(el){
+  const k=el.dataset.cle;if(!k)return;
+  const s=ENV.get(k)||{};ENV.set(k,s);CT(s.t);s.t=null;
+  if(!document.body.contains(el)||!document.querySelector("#fiche[open]"))return;
+  if(s.r)peindreEnvoi(el,s.r);                                   /* bloc redessiné par rendre() : la dernière lecture revient sans attendre */
+  if(document.hidden)return;                                     /* reprise au retour (visibilitychange) */
+  if(s.lit)return;s.lit=true;
+  let r=null;try{r=await J(`/w/mobile/envois?type=${encodeURIComponent(el.dataset.type)}&id=${+el.dataset.id}`)}catch(x){r=null}
+  s.lit=false;
+  if(!document.body.contains(el)||!document.querySelector("#fiche[open]"))return;
+  s.r=r;
+  /* après un toucher : on attend que l'envoi commence (30 s) ; un envoi fini, ou une porte qui ne mesure pas, arrête tout de suite */
+  const vivant=peindreEnvoi(el,r),attend=s.jusque&&Date.now()<s.jusque&&r&&r.mesure&&!(r.envois||[]).length;
+  if(vivant||attend)s.t=AT(()=>lireEnvoi(el),vivant?4000:3000);
+}
+document.addEventListener("click",ev=>{
+  const a=ev.target.closest('.tel a[href*="dl=1"],.tel a[href^="vlc-x-callback://x-callback-url/download"],.tel [data-t="original"],.tel [data-t="copier"]');if(!a)return;
+  const el=a.closest(".tel");if(!el||!el.dataset.cle||!el.dataset.id)return;
+  const s=ENV.get(el.dataset.cle)||{};ENV.set(el.dataset.cle,s);
+  s.jusque=Date.now()+(a.dataset.t==="copier"?90000:30000);
+  CT(s.t);s.t=setTimeout(()=>lireEnvoi(el),1500);
+},true);
+document.addEventListener("visibilitychange",()=>{if(document.hidden)return;
+  document.querySelectorAll("#fiche[open] .tel[data-cle]").forEach(el=>{if(ENV.has(el.dataset.cle))lireEnvoi(el)})});
+document.addEventListener("close",ev=>{if(ev.target&&ev.target.id==="fiche"){ENV.forEach(s=>CT(s.t));ENV.clear()}},true);
 })();

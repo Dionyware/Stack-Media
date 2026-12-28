@@ -9,7 +9,7 @@ const F=s=>E(s).replace(/ ([:;!?»])/g,"\u00a0$1").replace(/« /g,"«\u00a0");
 const I=n=>`<svg class="ic" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 const enf=()=>typeof profil!=="undefined"&&profil==="enfants";
 const main=$("main");if(!main)return;
-const ICO={sortie:"clapperboard",episode:"tv",arrivee:"download",montee:"circle-arrow-up",probleme:"triangle-alert",info:"info",date:"calendar-days",annonce:"info",nuit:"moon",ensemble:"users"};
+const ICO={sortie:"clapperboard",episode:"tv",arrivee:"download",montee:"circle-arrow-up",probleme:"triangle-alert",info:"info",date:"calendar-days",annonce:"info",nuit:"moon",ensemble:"users",pas_pret:"captions"};   /* vague 3, lot 15 : « Pas prêt pour ce soir » */
 const L_=x=>Array.isArray(x)?x.filter(y=>y&&typeof y==="object"):[],T=x=>typeof x==="string"?x:"";
 const st=document.createElement("style");st.textContent=`
 #nc-cloche{position:relative}
@@ -49,7 +49,7 @@ body.enfants #nc-cloche{display:none!important}
 /* ---------- cloche ---------- */
 let NON=0,LUS=0,SU=false;   /* NON : pastille ; LUS : éléments non lus de la liste */   /* SU : nombre connu (sinon l'icône garde la pastille posée par la dernière notification) */
 const act=$("#d-actions");
-if(act){const b=document.createElement("button");b.type="button";b.id="nc-cloche";b.title="Notifications";b.innerHTML=I("bell");act.insertBefore(b,act.firstChild);b.addEventListener("click",()=>aller("notifications"))}
+if(act){let b=$("#nc-cloche");if(!b){b=document.createElement("button");b.type="button";b.id="nc-cloche";b.title="Notifications";b.innerHTML=I("bell");act.insertBefore(b,act.firstChild)}b.addEventListener("click",()=>aller("notifications"))}   /* lot 8 : la cloche posée à l'ouverture par bouchons.js est reprise */
 function pastille(n){
   NON=Math.max(0,+n||0);const b=$("#nc-cloche");
   if(b){b.setAttribute("aria-label",NON?`Notifications : ${NON} nouvelle${NON>1?"s":""}`:"Notifications");let s=b.querySelector(".nc-n");
@@ -57,7 +57,7 @@ function pastille(n){
   window.ncPastille&&window.ncPastille();
 }
 const compteurs=d=>{SU=true;LUS=Math.max(0,+d.non_lus||0);pastille(typeof d.nouveaux==="number"?d.nouveaux:d.non_lus)};
-const dire=()=>{$("#nc-tout").hidden=!LUS;$("#nc-c").textContent=LUS?`${LUS} non lue${LUS>1?"s":""}`:G.length?"Tout est lu":""};
+const dire=()=>{$("#nc-tout").hidden=!LUS||HORS_NC;$("#nc-c").textContent=LUS?`${LUS} non lue${LUS>1?"s":""}`:G.length?"Tout est lu":""};
 /* centre affiché : la pastille repart de zéro (une panne grave non close y reste) ; retenu par la station, pour tous les appareils du profil */
 let OUVRE=false;
 async function ouvert(){
@@ -90,7 +90,15 @@ window.ncOuvrir=aller;
 
 /* ---------- centre ---------- */
 let G=[],SUITE=null,CHARGE=0;
-const demander=async ch=>{try{const r=await fetch(ch,{credentials:"same-origin"});const d=r.ok?await r.json():null;return d&&d.ok===true?d:null}catch(e){return null}};
+/* lot A 26/12 (constat 12) : la première page des notifications est gardée sur l'appareil, par profil ; hors ligne, elle est montrée
+   et « Tout marquer comme lu » est caché (HORS_NC). */
+let HORS_NC=false;
+const CN=ch=>"c:"+(localStorage.getItem("qui")||"parent")+":nc:"+ch;
+const demander=async ch=>{const garde=/depuis=0$/.test(ch);
+  try{const r=await fetch(ch,{credentials:"same-origin"});const d=r.ok?await r.json():null;
+    if(d&&d.ok===true){if(garde){const v=JSON.stringify(d);try{if(typeof garderCopie==="function")garderCopie(CN(ch),v);else localStorage.setItem(CN(ch),v)}catch(e){}HORS_NC=false}return d}
+    return null}
+  catch(e){if(garde)try{const c=JSON.parse(localStorage.getItem(CN(ch))||"null");if(c&&c.ok===true){HORS_NC=true;return c}}catch(x){}return null}};
 async function lu(corps){
   let d=null;try{const r=await fetch("/w/notifications/lu",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","X-Requested-With":"demandes"},body:JSON.stringify(corps)});d=await r.json()}catch(e){}
   if(!d||!d.ok){if(typeof msg==="function")msg((d&&d.message)||"Pas enregistré pour l'instant. Réessaie dans un moment.","err");return false}
@@ -112,7 +120,7 @@ async function charger(dep){
   const c=++CHARGE;if(!dep&&!G.length)$("#nc-c").textContent="Chargement…";
   const d=await demander("/w/notifications?depuis="+(dep||0));if(c!==CHARGE)return;
   if(!d){if(!G.length){$("#nc-c").textContent="";$("#nc-liste").innerHTML=`<div class="nc-vide">${I("bell")}<b>Pas lisible pour l'instant</b><button type="button" class="nc-lien" id="nc-re">Réessayer</button></div>`}return}
-  compteurs(d);SUITE=typeof d.suite==="number"?d.suite:null;
+  compteurs(d);SUITE=typeof d.suite==="number"&&!HORS_NC?d.suite:null;
   if(dep){for(const j of L_(d.groupes)){const f=G[G.length-1];if(f&&f.jour===j.jour)f.items=L_(f.items).concat(L_(j.items));else G.push(j)}}else G=L_(d.groupes);
   if(document.body.dataset.vue==="notifications"){rendre();ouvert()}}
 function marquer(x,el){
@@ -170,6 +178,6 @@ const css=document.createElement("style");css.textContent='body.enfants #menu-pl
 let t0=0;
 async function compter(){if(enf()||document.hidden||Date.now()-t0<30000)return;t0=Date.now();const d=await demander("/w/notifications");if(!d)return;compteurs(d);
   if(document.body.dataset.vue==="notifications"){if(!SUITE){G=L_(d.groupes);SUITE=typeof d.suite==="number"?d.suite:null;rendre()}ouvert()}}
-setTimeout(compter,2500);document.addEventListener("visibilitychange",()=>{if(!document.hidden)setTimeout(compter,1200)});
+setTimeout(compter,2500);document.addEventListener("retour-app",()=>setTimeout(compter,1200));   /* lot A 26/12 : retour au premier plan limité (page.html) */
 {const h=(location.hash||"").slice(1);if(VUES.test(h))window.montrerVue(h,true)}
 })();

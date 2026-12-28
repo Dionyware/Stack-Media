@@ -15,6 +15,8 @@ const enf=()=>(typeof profil!=="undefined"&&profil==="enfants")||document.body.c
 const N=n=>Number(n).toLocaleString("fr-FR"),P=p=>(p>0&&p<1?"moins de 1":Math.round(p))+"\u00a0%";
 document.head.insertAdjacentHTML("beforeend",`<style id="sm-style">
 body.enfants #s-sante-m,body.enfants #menu-plus [data-mv="sante"]{display:none!important}
+/* lot A 26/12 : sections « Santé » du Bilan repliées (sante.js, retro.js) ; le titre reste un vrai titre, sans fond ajouté (les cartes gardent le leur) */
+details.bi-repli{background:transparent;margin:0;border-radius:0}details.bi-repli>summary{padding:8px 0}details.bi-repli>summary>h2{margin:0;flex:0 1 auto;white-space:normal}details.bi-repli>.d-corps{padding:0 0 8px}
 /* menu « Plus » : ses listes gardent leur hauteur et la feuille défile (avant : listes écrasées, « Bilan » coupé) */
 #menu-plus>.d-liste{flex:none}
 #s-sante-m .sm-maj{margin:0 0 12px;font-size:14px;color:var(--t2)}
@@ -60,7 +62,8 @@ html[data-theme="clair"] #sm-feuille .sm-file{color:#7A5A12}
 </style>`);
 
 const S=document.createElement("section");S.id="s-sante-m";S.setAttribute("aria-labelledby","sm-h");
-S.innerHTML=`<h2 id="sm-h">Santé de la médiathèque</h2><div id="sm-corps"><p class="vide">Chargement…</p></div>`;
+/* lot A 26/12 (constat 10) : la section est repliée avec un résumé (« Tout va bien » ou « N à voir ») ; « Plus › Santé » l'ouvre */
+S.innerHTML=`<details class="d-repli bi-repli" id="sm-repli"><summary><h2 id="sm-h">Santé de la médiathèque</h2><span class="d-res" id="sm-res"></span></summary><div id="sm-corps" class="d-corps"><p class="vide">Chargement…</p></div></details>`;
 {const ap=document.getElementById("s-sante-f")||document.getElementById("b-sante");if(ap&&ap.parentNode===bilan)bilan.insertBefore(S,ap);else bilan.appendChild(S)}
 
 const ETATS={bon:["circle-check","Tout va bien"],a_voir:["info","À voir"],inconnu:["info","Non relevé"]};
@@ -86,8 +89,13 @@ function releve(){
   return `<p class="sm-maj">${Date.now()-d>172800000?"Ces chiffres ne sont plus à jour : dernier relevé le ":"Relevé du "}${E(q)}.</p>`;
 }
 const poser=(el,h)=>{if(el&&el._smH!==h){el._smH=h;el.innerHTML=h}};   /* lot Santé 2 : un bloc n'est réécrit que si son contenu change */
+function resume(){
+  const r=$("#sm-res");if(!r)return;
+  if(!D||!D.pret){r.textContent="";return}
+  const n=L(D.lignes).filter(x=>x.etat==="a_voir").length;r.textContent=n?`${n} à voir`:"Tout va bien";
+}
 function rendre(){
-  const C=$("#sm-corps");if(!C)return;
+  const C=$("#sm-corps");if(!C)return;resume();
   if(!D||!D.pret){poser(C,`<p class="vide">${E(T(D&&D.ok&&D.message)||"Relevé indisponible pour l'instant.")}</p>`);return}
   const deux=D.films&&D.episodes;if(!D[QUOI])QUOI=D.films?"films":"episodes";
   poser(C,releve()+(L(D.lignes).length?`<ul class="sm-l">${D.lignes.map(ligne).join("")}</ul>`:"")
@@ -201,6 +209,7 @@ function ouvrir(){
   if(enf())return;
   if(window.designRecherche&&document.body.classList.contains("d-cherche"))window.designRecherche.fermer();
   if(vueCour!=="bilan"){history.replaceState(null,"","#bilan");window.montrerVue("bilan")}
+  const rp=$("#sm-repli");if(rp)rp.open=true;
   setTimeout(viser,60);
 }
 window.santeOuvrir=ouvrir;

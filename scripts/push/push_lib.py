@@ -24,10 +24,14 @@ PROFILS = E.get("PUSH_PROFILS", PILE + "/config/demandes/data/profils/profils.js
 ETAT = E.get("PUSH_ETAT", "/var/lib/media-push")                                            # file, curseurs, journal
 SECRET = E.get("PUSH_SECRET", PILE + "/secrets/push-vapid.json")
 
-TYPES = ("sortie", "episode", "arrivee", "montee", "probleme", "info", "date", "annonce", "nuit")
-PREFS_DEFAUT = {"types": {"sortie": True, "episode": True, "arrivee": True, "montee": True, "probleme": True, "info": False, "date": True, "annonce": True, "nuit": True},
+TYPES = ("sortie", "episode", "arrivee", "montee", "probleme", "info", "date", "annonce", "nuit", "ensemble", "pas_pret")   # vague 3, lot 15 : « pas_pret » = « Pas prêt pour ce soir »
+# finitions du 26/12 : « ensemble » = « Choisir ensemble » (l'autre adulte a tiré des idées pour ce soir) ; sonne par défaut (le vote a lieu
+# maintenant), réglable comme les autres. Les propositions « À voir ensemble » du centre portent le conseil « aucun » : jamais poussées.
+PREFS_DEFAUT = {"types": {"sortie": True, "episode": True, "arrivee": True, "montee": True, "probleme": True, "info": False, "date": True, "annonce": True, "nuit": True,
+                          "ensemble": True, "pas_pret": True},
                 "calme": {"debut": "23:00", "fin": "07:30"},
-                "sonner": {"sortie": True, "episode": True, "arrivee": False, "montee": False, "probleme": True, "info": False, "date": False, "annonce": False, "nuit": False},
+                "sonner": {"sortie": True, "episode": True, "arrivee": False, "montee": False, "probleme": True, "info": False, "date": False, "annonce": False, "nuit": False,
+                           "ensemble": True, "pas_pret": False},
                 "resume": {"actif": True, "heure": "07:30"}}       # « resume » : ajout de ce chantier au contrat des préférences
 HOTES_ADMIS = (re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)*\.push\.apple\.com$"),)
 INTERVALLE_S = 300        # pas plus d'un envoi par profil toutes les 5 min (hors problème)
@@ -41,7 +45,8 @@ TAILLE_FIXE = 1200        # toute charge utile est complétée à cette taille :
 TITRE_MAX, PHRASE_MAX = 60, 160
 NOMS = {"sortie": ("sortie", "sorties"), "episode": ("nouvel épisode", "nouveaux épisodes"), "arrivee": ("arrivée", "arrivées"),
         "montee": ("meilleure version", "meilleures versions"), "probleme": ("problème", "problèmes"), "info": ("information", "informations"),
-        "date": ("date repoussée", "dates repoussées"), "annonce": ("annonce", "annonces")}
+        "date": ("date repoussée", "dates repoussées"), "annonce": ("annonce", "annonces"), "ensemble": ("choix à deux", "choix à deux"),
+        "pas_pret": ("titre pas prêt pour ce soir", "titres pas prêts pour ce soir")}
 AU_RESUME = ("montee", "date", "annonce", "nuit")     # jamais poussés seuls, quel que soit le réglage ou le conseil du centre
 
 
@@ -214,7 +219,18 @@ def preferences(profil, dossier=None):
     for bloc, defaut in PREFS_DEFAUT.items():
         lu = d.get(bloc) if isinstance(d.get(bloc), dict) else {}
         p[bloc] = {k: (lu[k] if type(lu.get(k)) is type(v) else v) for k, v in defaut.items()}
+    if not d:                             # vague 3, lot 13 (constat 4) : sans préférences, même règle que notifs.par_defaut (page)
+        for k in types_coupes(profil):
+            p["types"][k] = p["sonner"][k] = False
     return p
+
+
+def types_coupes(profil, registre=None):
+    """Types coupés par défaut : titulaire (parent) rien ; second adulte « nuit » ; enfant « nuit » et « montee »."""
+    if profil == "parent":
+        return ()
+    enf = (registre if registre is not None else profils()).get(profil, {}).get("enfant") or profil == "enfants"
+    return ("nuit", "montee") if enf else ("nuit",)
 
 
 def heures_calmes(prefs, t):
@@ -463,6 +479,49 @@ def trier(profil, journal, prefs, ep, maintenant):
     return sorties
 
 
+SOIREE_S = 7200          # un tirage « Choisir ensemble » vaut 2 h : une demande plus ancienne n'est plus poussée
+
+
+def soirees(profil, dossier_soirees, prefs, ep, maintenant):
+    """Demandes « Choisir ensemble » déposées par la page (un fichier par tirage, pour l'autre adulte) : rangées comme un élément du journal,
+    une seule fois par tirage (identifiant retenu dans ep["vus"]). -> liste (élément, décision) pour l'affichage."""
+    try:
+        noms = sorted(n for n in os.listdir(dossier_soirees) if n.endswith(".json"))
+    except OSError:
+        return []
+    vus, sorties = ep.setdefault("vus", {}), []
+    for n in noms:
+        d = lire_json(os.path.join(dossier_soirees, n), {})
+        if not isinstance(d, dict) or d.get("profil") != profil or not re.fullmatch(r"soiree-[0-9a-f]{6,32}", str(d.get("id") or "")):
+            continue
+        quand = d.get("quand") if isinstance(d.get("quand"), (int, float)) and not isinstance(d.get("quand"), bool) else 0
+        if d["id"] in vus:
+            continue
+        e = {"id": d["id"], "type": "ensemble", "titre": _court(d.get("titre") or "Choisir ensemble", TITRE_MAX), "phrase": _court(d.get("phrase"), PHRASE_MAX),
+             "cle": d["id"], "lien": d.get("lien") if isinstance(d.get("lien"), str) and d["lien"].startswith("#") else "", "quand": int(quand)}
+        if not (maintenant - SOIREE_S <= quand <= maintenant + 60):
+            dec = "trop ancien"
+        elif quand <= ep.get("depuis", maintenant):
+            dec = "avant l'activation"
+        else:
+            dec = decider(e, prefs, maintenant)
+            if dec == "resume":                        # un vote de ce soir n'a pas de sens dans le résumé du lendemain
+                dec = "rien (résumé inutile pour ce soir)"
+        vus[d["id"]] = int(maintenant)
+        if dec == "pousser":
+            ep.setdefault("attente", []).append(e)
+        sorties.append((e, dec))
+    return sorties
+
+
+def _soirees_fichiers(donnees):
+    d = os.path.join(donnees, "ensemble")
+    try:
+        return [os.path.join(d, n) for n in sorted(os.listdir(d)) if n.endswith(".json")]
+    except OSError:
+        return []
+
+
 def _dedoublonner(elements):
     par = {}
     for e in elements:
@@ -515,9 +574,9 @@ def passe(maintenant=None, envoyer=False, transport=None, secret=None, dossiers=
         demandes = []
     if cr["arret"]:
         dire("interrupteur posé (push.off) : rien ne part")
-        for n in demandes if envoyer else []:                             # les demandes d'essai ne s'accumulent pas pendant l'arrêt
-            try:
-                os.remove(os.path.join(dossier_essais, n))
+        for ch in ([os.path.join(dossier_essais, n) for n in demandes] + _soirees_fichiers(D["donnees"])) if envoyer else []:
+            try:                                                          # demandes d'essai et « Choisir ensemble » : pas d'accumulation pendant l'arrêt
+                os.remove(ch)
             except OSError:
                 pass
         return cr
@@ -528,6 +587,7 @@ def passe(maintenant=None, envoyer=False, transport=None, secret=None, dossiers=
         ep = etat["profils"].setdefault(pid, {"depuis": maintenant})
         journal = lire_json(os.path.join(D["notifs"], pid + ".json"), {})
         tri = trier(pid, journal, prefs, ep, maintenant)
+        tri += soirees(pid, os.path.join(D["donnees"], "ensemble"), prefs, ep, maintenant)      # « Choisir ensemble » (finitions du 26/12)
         msgs = composer(pid, prefs, ep, maintenant)
         pastille = pastille_de(journal, os.path.join(os.path.dirname(D["profils"]), "notifs-ouvert-%s.json" % pid))
         cr["profils"][pid] = {"appareils": len(abos[pid]), "nouveaux": [(e.get("id"), e.get("type"), d) for e, d in tri], "messages": msgs,
@@ -550,6 +610,11 @@ def passe(maintenant=None, envoyer=False, transport=None, secret=None, dossiers=
                 os.remove(os.path.join(dossier_essais, n))
             except OSError:
                 pass
+    for ch in _soirees_fichiers(D["donnees"]) if envoyer else []:        # demandes « Choisir ensemble » : traitées une fois, retirées
+        try:
+            os.remove(ch)
+        except OSError:
+            pass
     # reprises dues
     restent = []
     for r in etat["reessais"]:

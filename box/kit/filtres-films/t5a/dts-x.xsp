@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<!-- T5a (et Kodi officiel) : Atmos et DTS:X sont dans le nom du codec -->
+<smartplaylist type="movies">
+    <name>DTS:X</name>
+    <match>all</match>
+    <rule field="audiocodec" operator="is"><value>dtshd_ma_x</value><value>dtshd_ma_x_imax</value></rule>
+    <group>none</group>
+    <order direction="descending">year</order>
+</smartplaylist>

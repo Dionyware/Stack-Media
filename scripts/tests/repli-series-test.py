@@ -7,12 +7,13 @@ vrai budget de requetes (qualite_lib.budget_requetes). Cache AllDebrid, quota de
 de greys-saisons : remplaces par des fonctions locales. Aucun acces a la vraie pile, a AllDebrid, a ntfy ni a la box ;
 tout est ecrit dans un dossier temporaire. Lancement : python3 -I repli-series-test.py (code 0 = tout vert)."""
 import datetime, http.server, importlib.util, json, os, shutil, socketserver, sqlite3, sys, tempfile, threading, urllib.parse
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 
 TMP = tempfile.mkdtemp(prefix='repli-series-test-')
 os.environ['REPLI_SERIES_DONNEES'] = TMP
 os.environ['REPLI_SERIES_VERROU'] = TMP + '/verrou'
 sys.dont_write_bytecode = True
-QUALITE = '/srv/media-stack/scripts/qualite'
+QUALITE = PILE + '/scripts/qualite'
 sys.path.insert(0, QUALITE)
 
 NOW = datetime.datetime.now(datetime.timezone.utc)

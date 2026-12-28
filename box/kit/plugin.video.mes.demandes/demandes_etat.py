@@ -127,7 +127,10 @@ def construire(demandes, suivi, maintenant=None):
                        "etat": d.get("etat", ""), "etapes_txt": d.get("etapes_txt", ""), "resume": d.get("resume", ""), "poster": d.get("poster", ""),
                        "fanart": d.get("fanart", ""), "tmdb": d.get("tmdb"), "tvdb": d.get("tvdb"), "reste_s": d.get("reste_s"),
                        "vitesse": d.get("vitesse", 0), "dbid": s.get("dbid"), "amelioration": bool(d.get("amelioration"))})
-    for cle in [k for k, v in suivi.items() if maintenant - v.get("vu", 0) > 2 * 86400]:
+    # suivi-20261226 : jamais une demande encore affichée. Après plus de 2 jours de veille, une demande arrivée entre-temps était effacée ici puis relue
+    # par le service : KeyError à chaque passage, suivi jamais enregistré, rangée figée.
+    affichees = {x["cle"] for x in sortie}
+    for cle in [k for k, v in suivi.items() if k not in affichees and maintenant - v.get("vu", 0) > 2 * 86400]:
         del suivi[cle]
     sortie.sort(key=lambda x: (ORDRE.get(x["code"], 9), -x["pct"]))
     return sortie

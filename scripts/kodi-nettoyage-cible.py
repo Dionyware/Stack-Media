@@ -17,6 +17,7 @@ Secrets lus dans secrets/*.env, jamais affichés.
 import base64, json, os, re, sys, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib_commun as lc
+import kodi_verrou as kv, verrous   # reprise-20261227 (lot kodi-verrous) : KODI-VERROU PRIS pendant les retraits, plus seulement testé
 
 PILE = "/srv/media-stack"
 SECRETS = os.environ.get("KIT_SECRETS", PILE + "/secrets")
@@ -126,7 +127,7 @@ def main():
         return 2
     appliquer = args[0] == "--appliquer"
     plafond = int(args[args.index("--max") + 1]) if "--max" in args else None
-    if os.path.exists(PILE + "/KODI-VERROU") and "--ignorer-verrou" not in args:   # option réservée à qui détient le verrou
+    if os.path.exists(kv.chemin()) and "--ignorer-verrou" not in args:   # option réservée à qui détient le verrou
         log("KODI-VERROU présent : nettoyage reporté")
         return 0
     if not HOTE:
@@ -140,7 +141,21 @@ def main():
     if rpc("Player.GetActivePlayers"):
         log("lecture en cours : nettoyage reporté")
         return 0
+    # reprise-20261227 : --appliquer PREND le verrou (création exclusive, pid) pour toute la passe ; --ignorer-verrou = l'appelant le tient déjà
+    tient = None
+    if appliquer and "--ignorer-verrou" not in args:
+        verrous.sigterm()
+        tient = kv.prendre("kodi-nettoyage-cible", "retraits ciblés")
+        if not tient:
+            log("KODI-VERROU pris entre-temps (%s) : nettoyage reporté" % kv.porteur())
+            return 0
+    try:
+        return nettoyer(appliquer, plafond)
+    finally:
+        kv.rendre(tient)
 
+
+def nettoyer(appliquer, plafond):
     elements = []   # (type, id, chemin, périmètre)
     for m in rpc("VideoLibrary.GetMovies", {"properties": ["file"]}, 120).get("movies", []):
         elements.append(("movie", m["movieid"], m["file"], m["label"], 0, 0))
@@ -187,6 +202,8 @@ def main():
     for typ, ident, chemin, libelle in a_retirer:
         log(f"  {'RETRAIT' if appliquer else 'à retirer'} {typ} {ident} : {libelle} ({chemin})")
         if appliquer:
+            if rpc("Player.GetActivePlayers"):          # fiabilite-20261228 : film lancé pendant l'inventaire ou les retraits
+                log("lecture démarrée : la suite au prochain passage"); return code
             rpc({"movie": "VideoLibrary.RemoveMovie", "episode": "VideoLibrary.RemoveEpisode"}[typ],
                 {{"movie": "movieid", "episode": "episodeid"}[typ]: ident})
     if appliquer and a_retirer:

@@ -3,7 +3,7 @@
 repli 14, le plus court des deux ; « Revenir » (a-choisir.fin_retour) jamais promis après la purge ; plus aucun « 30 jours » de corbeille
 dans scripts/qualite. Aucun réseau (lecture simulée)."""
 import importlib.util, os, re, sys, time
-PILE = "/srv/media-stack"
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 sys.path.insert(0, PILE + "/scripts/qualite")
 import qualite_lib as Q
 ok = ko = 0

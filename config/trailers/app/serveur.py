@@ -3,8 +3,11 @@
 """media-trailers : résolveur de bandes-annonces YouTube pour Kodi (14/12/2026). Bibliothèque standard + yt-dlp (CLI) + ffmpeg.
 
 GET /trailer?k=<jeton>&tmdb=<id>&type=movie|tv[&yt=<videoId>][&lang=fr]   -> 302 vers /v/<id>.mp4?e=<expiration>&s=<signature>
+GET /trailer?k=<jeton>&yt=<videoId>      (sans tmdb, ba-autres-videos-20261227) -> CETTE vidéo exactement (teaser, extrait, featurette :
+                                          liste « Autres vidéos » de Kodi) ; même cache borné, mêmes replis yt-dlp, même alerte ntfy
 GET /v/<id>.mp4?e=&s=      fichier mp4 progressif (H.264 <= 1080p + AAC), Range géré, URL signée (HMAC) et expirante
 GET /health                 « ok » sans authentification (sonde du conteneur)
+GET /pret                   préparation (acces-services-20261226) : cache et données inscriptibles, yt-dlp présent, échecs consécutifs sous le seuil
 GET /status?k=<jeton>       état JSON (version yt-dlp, échecs consécutifs, cache)
 
 Choix du film/série : si Kodi (TMDb Helper) fournit une vidéo en français (lang=fr), elle est prise telle quelle. Sinon, titre et année sont
@@ -22,6 +25,12 @@ environnement-20261225 (audit E9 : 2 à 15 s, 502 par moments) :
     second échec de suite ; 30 min pour un premier échec passager (403 et « format indisponible » sur les six clients : refus en rafale de
     YouTube, la même vidéo passe en général dans l'heure, constaté le 25/12 sur les 7 échecs de 10:45-10:49). Pendant ce temps : réponse
     immédiate (502, la page propose alors le lien YouTube) au lieu de six clients essayés à la suite.
+acces-services-20261226 :
+  - téléchargement sous un nom temporaire (.dl-<id>-<n>.*) puis renommage ATOMIQUE en <id>.mp4 seulement si yt-dlp a réussi ET si le fichier
+    est un MP4 entier (boîtes de premier niveau qui couvrent exactement le fichier, ftyp/moov/mdat présents, taille >= TAILLE_MIN) ; un
+    <id>.mp4 tronqué déjà en cache (ancienne version, --no-part) est écarté au lieu d'être servi 30 h ;
+  - attente bornée (TRAILERS_ATTENTE_S, 20 s) de la place de téléchargement et du verrou par vidéo : 503 + Retry-After au lieu d'un fil bloqué ;
+  - limiteur d'essais calé sur l'adresse RÉELLE du client (X-Forwarded-For de `tailscale serve`, cru seulement depuis un relais de la station).
 """
 import hashlib, hmac, http.server, json, os, re, socketserver, subprocess, sys, threading, time, unicodedata, urllib.parse, urllib.request
 
@@ -43,12 +52,94 @@ FORMAT = "bv*[vcodec^=avc1][height<=1080]+ba[ext=m4a]/b[ext=mp4][height<=1080]/b
 EXCLUS = re.compile(r"r[ée]action|parodie|parody|fan.?made|fan.?trailer|analyse|explication|review|critique|\bavis\b|breakdown|recap|r[ée]sum[ée]|easter egg|"
                     r"gameplay|\bost\b|soundtrack|teaser reaction|concept|fanmade|what if|ending explained|theor", re.I)
 SEM = threading.Semaphore(2)
+ATTENTE_S = float(os.environ.get("TRAILERS_ATTENTE_S", "20"))          # acces-services-20261226 : puis 503 + Retry-After
+TAILLE_MIN = int(os.environ.get("TRAILERS_TAILLE_MIN", str(200 * 1024)))   # acces-services-20261226 : une bande-annonce fait plusieurs Mo
+RELAIS = [x.strip() for x in os.environ.get("TRAILERS_RELAIS", "127.0.0.0/8,172.31.90.1/32").split(",") if x.strip()]
+MAISON = ("10.0.0.0/24", "127.0.0.0/8", "172.16.0.0/12")
+DISTANT_INCONNU = "192.0.2.1"      # RFC 5737 : client relayé sans adresse lisible
 VERROUS, VERROU_G = {}, threading.Lock()
 ETAT_F = os.path.join(DATA, "etat.json")
 MAP_F = os.path.join(DATA, "map.json")
+MAP_VERROU = threading.Lock()   # audits-20261227 : toute lecture-modification-écriture de map.json (sinon mises à jour perdues, choix invalidé ressuscité)
 ECHECS_F = os.path.join(DATA, "echecs.json")
 DEFINITIF = re.compile(r"private video|video unavailable|removed|not available in your country|copyright|aucune bande-annonce", re.I)
 ECHECS_AUTH = {}
+VERROU_AUTH = threading.Lock()
+_PRET = {"t": 0.0, "r": (False, "jamais vérifié")}      # reprise-20261227 : /pret sans jeton -> un yt-dlp --version toutes les 30 s au plus
+
+
+class Occupe(Exception):
+    """acces-services-20261226 : pas de place de téléchargement dans le délai (ce n'est pas un échec de la vidéo : rien n'est retenu)."""
+
+
+def dans(ip, reseaux):
+    import ipaddress
+    try:
+        a = ipaddress.ip_address(ip)
+        return any(a in ipaddress.ip_network(n) for n in reseaux)
+    except ValueError:
+        return False
+
+
+def ip_reelle(pair, entetes):
+    """acces-services-20261226 : clé du limiteur d'essais. Connexion directe : adresse TCP (X-Forwarded-For ignoré). Connexion par un relais de la
+    station marquée par `tailscale serve` : dernière valeur de X-Forwarded-For, jamais une adresse de la maison (sinon DISTANT_INCONNU)."""
+    import ipaddress
+    if not dans(pair, RELAIS):
+        return pair
+    xff = [x.strip() for x in ",".join(entetes.get_all("X-Forwarded-For") or []).split(",") if x.strip()]
+    if not xff and not any(entetes.get(k) is not None for k in ("Forwarded", "X-Forwarded-Host", "X-Forwarded-Proto", "Tailscale-User-Login", "Tailscale-Headers-Info")):
+        return pair
+    c = xff[-1].strip("[]") if xff else ""
+    try:
+        ipaddress.ip_address(c)
+        if not dans(c, MAISON) and not dans(c, RELAIS):
+            return c
+    except ValueError:
+        pass
+    return DISTANT_INCONNU
+
+
+def mp4_entier(p, mini=None):
+    """acces-services-20261226 : contrôle sans ffprobe d'un MP4 : boîtes de premier niveau qui se suivent jusqu'à la fin EXACTE du fichier
+    (un fichier coupé a une dernière boîte plus longue que ce qui reste), ftyp, moov et mdat présents, taille minimale. Lit quelques en-têtes."""
+    import struct
+    try:
+        taille = os.path.getsize(p)
+        if taille < (TAILLE_MIN if mini is None else mini):
+            return False
+        vus, pos = set(), 0
+        with open(p, "rb") as f:
+            while pos < taille:
+                f.seek(pos)
+                t = f.read(16)
+                if len(t) < 8:
+                    return False
+                n, typ = struct.unpack(">I4s", t[:8])
+                if n == 1:
+                    if len(t) < 16:
+                        return False
+                    n = struct.unpack(">Q", t[8:16])[0]
+                elif n == 0:
+                    n = taille - pos           # « jusqu'à la fin » : seule la dernière boîte peut le dire
+                if n < 8 or pos + n > taille:
+                    return False
+                vus.add(typ)
+                pos += n
+        return pos == taille and {b"ftyp", b"moov", b"mdat"} <= vus
+    except OSError:
+        return False
+
+
+def nettoyer_essai(prefixe):
+    """Retire les fichiers d'un essai de téléchargement (.dl-<id>-<n>.*)."""
+    try:
+        for n in os.listdir(CACHE):
+            if n.startswith(prefixe):
+                try: os.remove(os.path.join(CACHE, n))
+                except OSError: pass
+    except OSError:
+        pass
 
 
 def log(m):
@@ -64,6 +155,14 @@ def lire_json(f, defaut):
 
 
 _ECRITURE = threading.Lock()
+
+
+def map_modifier(f):
+    """audits-20261227 : relit map.json, applique f(dict) et réécrit, le tout sous MAP_VERROU (jamais tenu avec VERROU_G)."""
+    with MAP_VERROU:
+        c = lire_json(MAP_F, {})
+        f(c)
+        ecrire_json(MAP_F, c)
 
 
 def ecrire_json(f, d):
@@ -189,6 +288,30 @@ def rechercher(requete, n=8):
         return []
 
 
+AVANT_MOT_CLE = re.compile(r" (?:bande annonce|trailer|teaser|vf|vostfr|vo|official|officiel|officielle|extrait|clip|spot|reservez) ")
+LIBRES = {"film", "movie", "le", "la", "les", "the", "official", "new", "nouvelle", "nouveau", "final", "finale", "hd", "4k", "us", "fr", "uk",
+          "disney", "pixar", "marvel", "studios", "s", "dc", "netflix", "prime", "video", "apple", "tv", "hbo", "max", "serie", "saison", "season"}
+
+
+def autre_film(nt, mots_titre, annee):
+    """ba-hors-biblio-20261227 : pénalité d'une entrée qui semble être la bande-annonce d'un AUTRE film du même nom (constaté : Superman (2025)
+    -> « Superman Returns - Bande Annonce Officielle (VF) », 2006, 480p). nt = titre normalisé entouré d'espaces.
+    - année écrite dans le titre et éloignée de plus d'un an de l'année du film : -6 ;
+    - mots en trop AVANT le premier mot-clé (bande-annonce, trailer, VF…) qui ne sont ni le titre, ni l'année, ni un mot courant : -5."""
+    p = 0
+    if annee:
+        ans = [int(a) for a in re.findall(r"\b(19\d\d|20\d\d)\b", nt)]
+        if ans and all(abs(a - int(annee)) > 1 for a in ans):
+            p += 6
+    m = AVANT_MOT_CLE.search(nt)
+    if m:
+        titre = set(mots_titre)
+        en_trop = [w for w in nt[:m.start()].split() if len(w) > 2 and w not in titre and w not in LIBRES and not re.fullmatch(r"\d{4}", w)]
+        if en_trop:
+            p += 5
+    return p
+
+
 def choisir(entrees, titre, titre_orig, annee, vf):
     """Meilleure entrée de recherche : durée 40-330 s, titre reconnu, pas de réaction/analyse ; VF d'abord si vf."""
     mots = [m for m in norm(titre).split() if len(m) > 1] or norm(titre).split()
@@ -215,6 +338,7 @@ def choisir(entrees, titre, titre_orig, annee, vf):
             if re.search(r"vostfr|sous.?titr", t, re.I): s += 2
         if re.search(r"trilogie|saga|coffret|int[ée]grale|collection", t, re.I): s -= 3
         if re.search(r"teaser", t, re.I) and not re.search(r"bande.?annonce|trailer", t, re.I): s -= 1
+        s -= autre_film(nt, mots + mots_o, annee)
         if s > bs:
             best, bs = e, s
     return best, bs
@@ -222,6 +346,10 @@ def choisir(entrees, titre, titre_orig, annee, vf):
 
 def trouver_video(tmdb, typ, yt, lang, ignorer_cache=False):
     """Identifiant YouTube retenu (ou None). Journalise le raisonnement sans secret."""
+    if not tmdb:
+        # ba-autres-videos-20261227 : identifiant seul = cette vidéo, sans passer par map.json. Avant, la clé « movie. » (tmdb vide) était
+        # partagée par toutes ces demandes : la première vidéo mémorisée était resservie pour les suivantes pendant 7 jours.
+        return yt or None
     cle = "%s.%s" % (typ, tmdb)
     cache = lire_json(MAP_F, {})
     c = cache.get(cle)
@@ -250,9 +378,11 @@ def trouver_video(tmdb, typ, yt, lang, ignorer_cache=False):
     else:
         choix = yt
     if choix:
-        cache[cle] = {"yt": choix, "t": time.time()}
-        cache = {k: v for k, v in cache.items() if time.time() - v["t"] < MAP_TTL}
-        ecrire_json(MAP_F, cache)
+        def poser(c):   # audits-20261227 : relu sous verrou ; la lecture du début (sans verrou) ne sert qu'au cache
+            c[cle] = {"yt": choix, "t": time.time()}
+            for k in [k for k, v in c.items() if time.time() - v.get("t", 0) >= MAP_TTL or k.endswith(".")]:   # « movie. » : ancienne clé fautive
+                del c[k]
+        map_modifier(poser)
     return choix
 
 
@@ -268,7 +398,7 @@ def purger():
             st = os.stat(p)
         except OSError:
             continue
-        if time.time() - st.st_mtime > TTL or n.endswith((".part", ".ytdl", ".temp.mp4")) and time.time() - st.st_mtime > 900:
+        if time.time() - st.st_mtime > TTL or (n.endswith((".part", ".ytdl", ".temp.mp4")) or n.startswith(".dl-")) and time.time() - st.st_mtime > 900:
             try: os.remove(p)
             except OSError: pass
         else:
@@ -284,36 +414,84 @@ def purger():
 def telecharger(vid):
     """Télécharge + assemble. Renvoie le chemin du mp4 ou lève RuntimeError(cause)."""
     dest = fichier_cache(vid)
-    if os.path.exists(dest) and time.time() - os.stat(dest).st_mtime < TTL:
+    if valide_en_cache(dest):
         return dest
     r = echec_retenu("vid:" + vid)
     if r:
         raise RuntimeError("échec retenu : " + r)
     with VERROU_G:
         v = VERROUS.setdefault(vid, threading.Lock())
-    with v, SEM:
-        if os.path.exists(dest) and time.time() - os.stat(dest).st_mtime < TTL:
+    # acces-services-20261226 : attentes bornées (verrou de la vidéo, puis place de téléchargement) : Occupe -> 503 + Retry-After
+    if not v.acquire(timeout=ATTENTE_S):
+        raise Occupe("vidéo déjà en téléchargement")
+    try:
+        if valide_en_cache(dest):
             return dest
-        derniere = ""
-        for client in CLIENTS:
-            args = ["-f", FORMAT, "-S", "res:1080,proto:https,vcodec:avc1", "-N", "4", "--merge-output-format", "mp4", "--max-filesize", "150M", "--match-filter", "duration<=400", "--no-part",
-                    "--postprocessor-args", "Merger+ffmpeg:-c copy -movflags +faststart", "-o", os.path.join(CACHE, vid + ".%(ext)s")]
-            if client:
-                args += ["--extractor-args", "youtube:player_client=" + client]
-            try:
-                rc, out, err = ytdlp(args + ["https://www.youtube.com/watch?v=" + vid], 240)
-            except subprocess.TimeoutExpired:
-                derniere = "délai dépassé (client %s)" % (client or "défaut"); continue
-            if rc == 0 and os.path.exists(dest):
-                os.utime(dest, None)
-                return dest
-            derniere = ((err.strip().splitlines() or ["échec"])[-1])[:200]
+        if not SEM.acquire(timeout=ATTENTE_S):
+            raise Occupe("deux téléchargements en cours")
+        try:
+            return telecharger_essais(vid, dest)
+        finally:
+            SEM.release()
+    finally:
+        v.release()
+
+
+def valide_en_cache(dest, retirer=True):
+    """Fichier en cache encore frais ET entier ; un fichier tronqué (ancienne version, coupure) est retiré (acces-services-20261226).
+    audits-20261227 : retirer=False pour HEAD /trailer, qui ne doit rien changer (le fichier tronqué est laissé au GET suivant)."""
+    try:
+        if time.time() - os.stat(dest).st_mtime >= TTL:
+            return False
+    except OSError:
+        return False
+    if mp4_entier(dest):
+        return True
+    if not retirer:
+        return False
+    log("cache : %s tronqué ou illisible, retiré" % os.path.basename(dest))
+    try: os.remove(dest)
+    except OSError: pass
+    return False
+
+
+def telecharger_essais(vid, dest):
+    derniere = ""
+    for i, client in enumerate(CLIENTS):
+        # acces-services-20261226 : nom temporaire propre à l'essai ; <id>.mp4 n'apparaît que par os.replace d'un fichier entier
+        prefixe = ".dl-%s-%d-%d" % (vid, os.getpid(), i)
+        tmp = os.path.join(CACHE, prefixe + ".mp4")
+        args = ["-f", FORMAT, "-S", "res:1080,proto:https,vcodec:avc1", "-N", "4", "--merge-output-format", "mp4", "--max-filesize", "150M", "--match-filter", "duration<=400", "--no-part",
+                "--postprocessor-args", "Merger+ffmpeg:-c copy -movflags +faststart", "-o", os.path.join(CACHE, prefixe + ".%(ext)s")]
+        if client:
+            args += ["--extractor-args", "youtube:player_client=" + client]
+        nettoyer_essai(prefixe)
+        try:
+            rc, out, err = ytdlp(args + ["https://www.youtube.com/watch?v=" + vid], 240)
+        except subprocess.TimeoutExpired:
+            nettoyer_essai(prefixe)
+            derniere = "délai dépassé (client %s)" % (client or "défaut"); continue
+        if rc == 0 and os.path.exists(tmp):
+            if mp4_entier(tmp):
+                try:
+                    os.replace(tmp, dest)          # même dossier : renommage atomique
+                    os.utime(dest, None)
+                    nettoyer_essai(prefixe)
+                    return dest
+                except OSError as e:               # reprise-20261227 : fichier retiré entre-temps (purge) : essai suivant
+                    log("cache : renommage de %s impossible (%s)" % (vid, type(e).__name__))
+            nettoyer_essai(prefixe)
+            derniere = "fichier incomplet (client %s)" % (client or "défaut")
             log("yt-dlp %s client=%s : %s" % (vid, client or "défaut", derniere))
-            if re.search(r"private video|video unavailable|removed|not available in your country|copyright", derniere, re.I):
-                break                       # inutile d'insister : la vidéo elle-même est indisponible
-        d = retenir_echec("vid:" + vid, derniere)
-        log("yt-dlp %s : échec retenu %d min" % (vid, d // 60))
-        raise RuntimeError(derniere or "échec inconnu")
+            continue
+        nettoyer_essai(prefixe)
+        derniere = ((err.strip().splitlines() or ["échec"])[-1])[:200]
+        log("yt-dlp %s client=%s : %s" % (vid, client or "défaut", derniere))
+        if re.search(r"private video|video unavailable|removed|not available in your country|copyright", derniere, re.I):
+            break                       # inutile d'insister : la vidéo elle-même est indisponible
+    d = retenir_echec("vid:" + vid, derniere)
+    log("yt-dlp %s : échec retenu %d min" % (vid, d // 60))
+    raise RuntimeError(derniere or "échec inconnu")
 
 
 # ------------------------------------------------------------------ serveur HTTP
@@ -347,28 +525,38 @@ class H(http.server.BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(corps)
 
-    do_HEAD = lambda self: self.do_GET()  # noqa
+    do_HEAD = lambda self: self.do_GET()  # noqa   (audits-20261227 : HEAD /trailer ne résout plus rien, voir trailer_head)
 
     def do_GET(self):
         u = urllib.parse.urlsplit(self.path)
         q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
-        ip = self.client_address[0]
+        ip = ip_reelle(self.client_address[0], self.headers)   # acces-services-20261226 : un compteur par client réel (tailnet compris)
         try:
             if u.path == "/health":
                 return self.rep(200, "ok")
+            if u.path == "/pret":       # acces-services-20261226 : préparation, pour la supervision (Docker garde /health)
+                ok, detail = pret()
+                return self.rep(200 if ok else 503, json.dumps({"ok": ok, "detail": detail}, ensure_ascii=False), "application/json")
             if u.path.startswith("/v/"):
                 return self.servir(u.path, q)
             if u.path in ("/trailer", "/status"):
-                if ECHECS_AUTH.get(ip, (0, 0))[0] >= 10 and time.time() - ECHECS_AUTH[ip][1] < 300:
-                    return self.rep(429, "trop d'essais")
+                with VERROU_AUTH:     # reprise-20261227 : table partagée entre les fils (plus de « dictionary changed size during iteration »)
+                    e = ECHECS_AUTH.get(ip, (0, 0))
+                    bloque = e[0] >= 10 and time.time() - e[1] < 300
+                if bloque:
+                    return self.rep(429, "trop d'essais", extra={"Retry-After": "300"})
                 if not jeton_ok(q.get("k")):
-                    if len(ECHECS_AUTH) >= 500:   # audit-securite-20261222 : table bornée (purge des entrées de plus de 5 min)
-                        for k in [k for k, v in list(ECHECS_AUTH.items()) if time.time() - v[1] > 300]: ECHECS_AUTH.pop(k, None)
-                        while len(ECHECS_AUTH) >= 500: ECHECS_AUTH.pop(min(ECHECS_AUTH, key=lambda k: ECHECS_AUTH[k][1]), None)
-                    n, _ = ECHECS_AUTH.get(ip, (0, 0)); ECHECS_AUTH[ip] = (n + 1, time.time())
+                    with VERROU_AUTH:
+                        if len(ECHECS_AUTH) >= 500:   # audit-securite-20261222 : table bornée (purge des entrées de plus de 5 min)
+                            for k in [k for k, v in list(ECHECS_AUTH.items()) if time.time() - v[1] > 300]: ECHECS_AUTH.pop(k, None)
+                            while len(ECHECS_AUTH) >= 500: ECHECS_AUTH.pop(min(ECHECS_AUTH, key=lambda k: ECHECS_AUTH[k][1]), None)
+                        n, t = ECHECS_AUTH.get(ip, (0, 0)); ECHECS_AUTH[ip] = ((n if time.time() - t <= 300 else 0) + 1, time.time())
                     return self.rep(403, "jeton invalide")
-                ECHECS_AUTH.pop(ip, None)
-                return self.statut() if u.path == "/status" else self.trailer(q)
+                with VERROU_AUTH:
+                    ECHECS_AUTH.pop(ip, None)
+                if u.path == "/status":
+                    return self.statut()
+                return self.trailer_head(q) if self.command == "HEAD" else self.trailer(q)
             return self.rep(404, "inconnu")
         except (BrokenPipeError, ConnectionResetError):
             pass
@@ -379,8 +567,11 @@ class H(http.server.BaseHTTPRequestHandler):
 
     def statut(self):
         e = lire_json(ETAT_F, {})
-        n = [f for f in os.listdir(CACHE) if f.endswith(".mp4")]
-        v = subprocess.run(["yt-dlp", "--version"], capture_output=True, text=True).stdout.strip()
+        n = [f for f in os.listdir(CACHE) if f.endswith(".mp4") and not f.startswith(".")]
+        try:
+            v = subprocess.run(["yt-dlp", "--version"], capture_output=True, text=True, timeout=10).stdout.strip()   # acces-services-20261226 : borné
+        except (OSError, subprocess.TimeoutExpired):
+            v = "?"
         ec = lire_json(ECHECS_F, {})
         e.update(ytdlp=v, en_cache=len(n), echecs_retenus=sum(1 for x in ec.values() if time.time() < x.get("jusqua", 0)))
         return self.rep(200, json.dumps(e), "application/json")
@@ -404,43 +595,72 @@ class H(http.server.BaseHTTPRequestHandler):
             retenir_echec(cle_t, "aucune bande-annonce trouvée")
             return self.rep(404, "aucune bande-annonce")
         try:
-            try:
-                telecharger(vid)
-            except RuntimeError:
-                if not tmdb and not yt:
-                    raise
-                # choix rejeté (trop long, indisponible, bloqué) : repli sur l'identifiant fourni par Kodi, puis sur une recherche « official trailer »
-                if yt and vid != yt:
-                    log("%s %s : choix rejeté, repli sur l'identifiant fourni" % (typ, tmdb)); vid = yt
-                else:
-                    m = metadonnees(tmdb, typ) if tmdb else None
-                    e, _s = choisir(rechercher("%s %s official trailer" % (m[1], m[2] or "")), m[0], m[1], m[2], False) if m else (None, 0)
-                    if not e or e["id"] == vid:
-                        raise
-                    log("%s %s : repli sur « %s »" % (typ, tmdb, e.get("title", "")[:60])); vid = e["id"]
-                try:
-                    telecharger(vid)
-                except RuntimeError:
-                    if not (yt and vid == yt and tmdb):
-                        raise
-                    m = metadonnees(tmdb, typ)
-                    e, _s = choisir(rechercher("%s %s official trailer" % (m[1], m[2] or "")), m[0], m[1], m[2], False) if m else (None, 0)
-                    if not e or e["id"] == vid:
-                        raise
-                    log("%s %s : identifiant fourni rejeté, repli sur « %s »" % (typ, tmdb, e.get("title", "")[:60])); vid = e["id"]
-                    telecharger(vid)
-                c = lire_json(MAP_F, {}); c["%s.%s" % (typ, tmdb)] = {"yt": vid, "t": time.time()}; ecrire_json(MAP_F, c)
+            vid = self._trailer_telecharger(tmdb, typ, yt, vid)
+        except Occupe:
+            return self.rep(503, "occupé : réessaie dans quelques secondes", extra={"Retry-After": "15"})
         except Exception as e:  # noqa
             if not str(e).startswith("échec retenu"):
                 enregistrer_resultat(False, str(e))
             retenir_echec(cle_t, str(e))
             # le choix mémorisé est invalidé : le prochain essai peut retenir une autre vidéo
-            c = lire_json(MAP_F, {}); c.pop("%s.%s" % (typ, tmdb), None); ecrire_json(MAP_F, c)
+            if tmdb:
+                map_modifier(lambda c: c.pop("%s.%s" % (typ, tmdb), None))   # audits-20261227 : sous MAP_VERROU
             return self.rep(502, "résolution impossible")
         enregistrer_resultat(True)
         oublier_echec(cle_t)
         exp = int(time.time()) + 3600
         self.rep(302, "", extra={"Location": "/v/%s.mp4?e=%d&s=%s" % (vid, exp, signer(vid, exp))})
+
+    def trailer_head(self, q):
+        """audits-20261227 : HEAD /trailer ne lance ni recherche YouTube ni téléchargement (yt-dlp jamais appelé). 302 seulement si le
+        choix mémorisé dans map.json est encore valable ET que sa vidéo est entière en cache ; sinon 204 (rien de prêt, un GET résoudra).
+        Aucun effet de bord : un fichier tronqué n'est pas retiré par un HEAD (contre-vérification du 27/12)."""
+        typ = "tv" if q.get("type") in ("tv", "show", "series") else "movie"
+        tmdb = re.sub(r"\D", "", q.get("tmdb", ""))[:10]
+        yt = q.get("yt", "")
+        yt = yt if re.fullmatch(r"[A-Za-z0-9_-]{11}", yt) else ""
+        if not (yt or tmdb):
+            return self.rep(400, "tmdb ou yt requis")
+        if tmdb:
+            c = lire_json(MAP_F, {}).get("%s.%s" % (typ, tmdb)) or {}
+            vid = c.get("yt") if time.time() - c.get("t", 0) < MAP_TTL else None
+        else:
+            vid = yt                                  # ba-autres-videos-20261227 : identifiant seul, sans map.json
+        vid = vid if vid and re.fullmatch(r"[A-Za-z0-9_-]{11}", vid) else None
+        if not vid or not valide_en_cache(fichier_cache(vid), retirer=False):
+            return self.rep(204)
+        exp = int(time.time()) + 3600
+        return self.rep(302, "", extra={"Location": "/v/%s.mp4?e=%d&s=%s" % (vid, exp, signer(vid, exp))})
+
+    def _trailer_telecharger(self, tmdb, typ, yt, vid):
+        """Téléchargement avec replis (inchangé, sorti de trailer() le 26/12 pour distinguer Occupe) -> identifiant de la vidéo retenue."""
+        try:
+            telecharger(vid)
+        except RuntimeError:
+            if not tmdb and not yt:
+                raise
+            # choix rejeté (trop long, indisponible, bloqué) : repli sur l'identifiant fourni par Kodi, puis sur une recherche « official trailer »
+            if yt and vid != yt:
+                log("%s %s : choix rejeté, repli sur l'identifiant fourni" % (typ, tmdb)); vid = yt
+            else:
+                m = metadonnees(tmdb, typ) if tmdb else None
+                e, _s = choisir(rechercher("%s %s official trailer" % (m[1], m[2] or "")), m[0], m[1], m[2], False) if m else (None, 0)
+                if not e or e["id"] == vid:
+                    raise
+                log("%s %s : repli sur « %s »" % (typ, tmdb, e.get("title", "")[:60])); vid = e["id"]
+            try:
+                telecharger(vid)
+            except RuntimeError:
+                if not (yt and vid == yt and tmdb):
+                    raise
+                m = metadonnees(tmdb, typ)
+                e, _s = choisir(rechercher("%s %s official trailer" % (m[1], m[2] or "")), m[0], m[1], m[2], False) if m else (None, 0)
+                if not e or e["id"] == vid:
+                    raise
+                log("%s %s : identifiant fourni rejeté, repli sur « %s »" % (typ, tmdb, e.get("title", "")[:60])); vid = e["id"]
+                telecharger(vid)
+            map_modifier(lambda c: c.__setitem__("%s.%s" % (typ, tmdb), {"yt": vid, "t": time.time()}))   # audits-20261227 : sous MAP_VERROU
+        return vid
 
     def servir(self, chemin, q):
         m = re.fullmatch(r"/v/([A-Za-z0-9_-]{11})\.mp4", chemin)
@@ -483,6 +703,32 @@ class H(http.server.BaseHTTPRequestHandler):
                 if not b:
                     break
                 self.wfile.write(b); reste -= len(b)
+
+
+def pret():
+    """reprise-20261227 : résultat gardé 30 s (sonde publique : jamais plus d'un processus yt-dlp par demi-minute)."""
+    with VERROU_G:
+        if time.time() - _PRET["t"] < 30:
+            return _PRET["r"]
+    r = _pret()
+    with VERROU_G:
+        _PRET.update(t=time.time(), r=r)
+    return r
+
+
+def _pret():
+    """acces-services-20261226 : (prête, détail), sans appel réseau : cache et données inscriptibles, yt-dlp répond en 5 s, échecs sous le seuil."""
+    for d in (CACHE, DATA):
+        if not os.access(d, os.W_OK):
+            return False, "%s non inscriptible" % ("cache" if d == CACHE else "données")
+    try:
+        if subprocess.run(["yt-dlp", "--version"], capture_output=True, timeout=5).returncode != 0:
+            return False, "yt-dlp en échec"
+    except (OSError, subprocess.TimeoutExpired):
+        return False, "yt-dlp absent ou muet"
+    if lire_json(ETAT_F, {}).get("echecs", 0) >= SEUIL_ALERTE:
+        return False, "échecs consécutifs"
+    return True, "ok"
 
 
 class Serveur(socketserver.ThreadingMixIn, http.server.HTTPServer):

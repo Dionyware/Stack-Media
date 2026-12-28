@@ -52,3 +52,11 @@ msgstr "Épisode suivant avec Up Next (suite calculée sur la médiathèque)"
 msgctxt "#32014"
 msgid "Désactivé : Up Next revient à son fonctionnement d'origine (bibliothèque Kodi), sans message ni lecture anticipée."
 msgstr "Désactivé : Up Next revient à son fonctionnement d'origine (bibliothèque Kodi), sans message ni lecture anticipée."
+
+msgctxt "#32015"
+msgid "Demander mon avis à la fin d'un film"
+msgstr "Demander mon avis à la fin d'un film"
+
+msgctxt "#32016"
+msgid "Je n'aime pas, J'aime ou J'adore, après un film regardé jusqu'à la fin. La fenêtre se ferme seule. Jamais pour un enfant."
+msgstr "Je n'aime pas, J'aime ou J'adore, après un film regardé jusqu'à la fin. La fenêtre se ferme seule. Jamais pour un enfant."

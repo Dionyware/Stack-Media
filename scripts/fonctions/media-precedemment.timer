@@ -1,0 +1,12 @@
+# precedemment-20261227 : origine = scripts/fonctions/media-precedemment.timer du dépôt, copié dans /etc/systemd/system/.
+# Retour : systemctl disable --now media-precedemment.timer
+[Unit]
+Description=« Précédemment dans… » et synopsis sans divulgâcher (03:00, après la traduction des sous-titres de 01:30, modèle local)
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+RandomizedDelaySec=3min
+Persistent=false
+
+[Install]
+WantedBy=timers.target

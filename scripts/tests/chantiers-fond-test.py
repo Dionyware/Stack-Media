@@ -4,6 +4,7 @@ Vérifie : définition mesurée (« 1920x800 » -> classe 1080) et repli de la q
 nom de fichier, qui garde DV/HDR) ; relevé des séries : sous-titre français externe reconnu (pas « forced », pas un autre épisode),
 langues entendues ; file Bazarr des épisodes : VO présente / VF seule / « und », sous-titre français intégré ou externe, attente, ordre."""
 import importlib.util, json, os, sys, tempfile
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 ok = ko = 0
 def verif(nom, c):
     global ok, ko
@@ -11,7 +12,7 @@ def verif(nom, c):
     else: ko += 1; print('ÉCHEC', nom)
 def charger(nom, f):
     s = importlib.util.spec_from_file_location(nom, f); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); return m
-R = '/srv/media-stack/scripts'
+R = PILE + '/scripts'
 sys.path.insert(0, R + '/fonctions')
 import fonctions_commun as F
 verif('définition mesurée -> classe', [F.hauteur_de_resolution(x) for x in ('640x288', '1920x800', '3840x1600', '1280x536', '720x576', '', None, 'x')]

@@ -17,7 +17,7 @@ LOT=/srv/media-stack/config/demandes/data/vus-lot/decisions
 case "$MODE" in
   --simuler)
     echo "poserait : $E/$U.service, $E/$U.timer, $E/$U.service.d/durcissement-fonctions-20261225.conf, $E/$P.path ; dossiers $SORTIE, $DEC et $LOT (media, 755) et /var/lib/media-fonctions"
-    systemd-analyze verify "$S/$U.service" "$S/$U.timer" "$S/$P.path" 2>&1 | grep -v "^$" || true
+    systemd-analyze verify "$S/$U.service" "$S/$U.timer" "$S/$P.path" "$S/media-episodes-fr.service" 2>&1 | grep -v "^$" || true
     for f in "$S"/*.py; do python3 -I -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" "$f" && echo "syntaxe ok : $(basename "$f")"; done ;;
   --appliquer)
     AV="$B/avant-pose-$(date +%Y%m%d-%H%M%S)"; mkdir -p "$AV"
@@ -25,7 +25,7 @@ case "$MODE" in
     install -d -m 755 -o media -g media "$SORTIE"
     install -d -m 755 -o media -g media "$(dirname "$DEC")" "$DEC" "$(dirname "$LOT")" "$LOT"
     install -d -m 750 /var/lib/media-fonctions
-    install -m 644 "$S/$U.service" "$S/$U.timer" "$S/$P.path" "$E/"
+    install -m 644 "$S/$U.service" "$S/$U.timer" "$S/$P.path" "$S/media-episodes-fr.service" "$E/"   # vague 3, lot 7 : relevé de nuit lancé par le drop-in episodes-fr
     install -d "$E/$U.service.d"
     install -m 644 "$S/$U.service.d/"*.conf "$E/$U.service.d/"
     systemctl daemon-reload
@@ -36,12 +36,13 @@ case "$MODE" in
     systemctl is-active "$P.path" ;;
   --retour)
     systemctl disable --now "$U.timer" "$P.path" 2>/dev/null || true
-    rm -f "$E/$U.service" "$E/$U.timer" "$E/$P.path"
+    rm -f "$E/$U.service" "$E/$U.timer" "$E/$P.path" "$E/media-episodes-fr.service"
     rm -rf "$E/$U.service.d"
     systemctl daemon-reload
     python3 -I "$S/fonctions.py" --retour || true
     python3 -I "$S/releve.py" --retour || true
     python3 -I "$S/images.py" --retour || true
+    python3 -I "$S/episodes_fr.py" --retour || true
     python3 -I "$S/vus_anciens.py" --retour || true
     echo "minuterie retirée ; sorties mises de côté sous $B/retour/" ;;
   *) echo "usage : $0 [--simuler|--appliquer|--retour]"; exit 2 ;;

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Essai hors Kodi du formatage français de TMDb Helper (kit/tmdbh-fr/fr_format.py) et du patch (aller-retour sur une copie). Usage : python3 -I scripts/tests/tmdbh-fr-test.py"""
 import importlib.util, os, subprocess, sys, tempfile, shutil
-K = '/srv/media-stack/plan/am6b/kit/tmdbh-fr'
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
+K = PILE + '/plan/am6b/kit/tmdbh-fr'
 s = importlib.util.spec_from_file_location('f', K + '/fr_format.py'); f = importlib.util.module_from_spec(s); s.loader.exec_module(f)
 CAS = [(f.langues, 'English / Spanish', 'Anglais / Espagnol'), (f.langues, 'en, fr', 'Anglais, Français'), (f.langues, 'Anglais', 'Anglais'), (f.langues, 'Xyz / French', 'Xyz / Français'),
        (f.recompenses, '1 win & 4 nominations total', '1 victoire et 4 nominations'), (f.recompenses, '1 nomination total', '1 nomination'),

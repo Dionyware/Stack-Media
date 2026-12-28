@@ -3,7 +3,7 @@
 kit/menu-actions/zz-menu-actions.xml, fenêtres Home, Videos et MovieInformation du profil home seulement).
 Appelé par RunPlugin(plugin://plugin.video.mes.demandes/?action=actions). Trois appuis pour la plupart des gestes (OK long, bas, OK).
 Entrées, selon l'élément ciblé (mêmes conditions de visibilité que les entrées de contexte de addon.xml) :
-  Reprendre / Lire · + Ma liste (ou Retirer de Ma liste) · Meilleure qualité · Choisir la version · Garder sur le disque · Noter · Bande-annonce · Plus… (menu natif de Kodi)
+  Reprendre / Lire · Séance (film : bandes-annonces, intro, heure de fin) · + Ma liste (ou Retirer de Ma liste) · Meilleure qualité · Choisir la version · Garder sur le disque · Noter · Bande-annonce · Plus… (menu natif de Kodi)
 Les entrées natives ne sont pas supprimées : « Plus… » ouvre le menu contextuel natif intact (Action(ContextMenu), qui ne repasse pas par le keymap).
 Rien d'éligible (élément sans identifiant) : le menu natif s'ouvre directement. Aucune écriture ici : chaque entrée lance le script d'origine."""
 import xbmc
@@ -15,6 +15,8 @@ ADDON_DIR = "special://home/addons/plugin.video.mes.demandes/"
 BASE = "plugin://plugin.video.mes.demandes/"
 VIDEO = "[String.IsEqual(ListItem.DBType,movie) | String.IsEqual(ListItem.DBType,tvshow) | !String.IsEmpty(ListItem.Property(tmdb_id))]"
 COND = {
+    "seance": "String.IsEqual(ListItem.DBType,movie) + !String.IsEmpty(ListItem.DBID) + System.AddonIsEnabled(service.seance.cinema)"
+              " + !String.Contains(System.ProfileName,enfant) + !String.Contains(System.ProfileName,kids)",      # seance-fin-20261227
     "ma_liste": VIDEO,
     "ba": VIDEO,
     "garder": "[String.IsEqual(ListItem.DBType,movie) | String.IsEqual(ListItem.DBType,episode) | String.IsEqual(ListItem.DBType,season) | String.IsEqual(ListItem.DBType,tvshow)]"
@@ -44,6 +46,8 @@ def entrees():
     if dbtype in ("movie", "episode") and dbid.isdigit():
         reprise = xbmc.getCondVisibility("ListItem.IsResumable")
         e.append(("Reprendre" if reprise else "Lire", "PlayMedia(%s?action=jouer&type=%s&dbid=%s)" % (BASE, dbtype, dbid)))
+        if xbmc.getCondVisibility(COND["seance"]):
+            e.append(("Séance", "RunPlugin(plugin://service.seance.cinema/?action=seance&movieid=%s)" % dbid))
     elif dbtype in ("tvshow", "season") or info("ListItem.Property(tmdb_id)"):
         e.append(("Ouvrir la fiche", "Action(Info)"))
     if xbmc.getCondVisibility(COND["ma_liste"]):

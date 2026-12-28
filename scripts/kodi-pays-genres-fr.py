@@ -3,18 +3,28 @@
 Champs touchés : country (films) et genre (films, séries) UNIQUEMENT, par VideoLibrary.SetMovieDetails / SetTVShowDetails (jamais Clean, jamais l'état vu, ni les points de reprise,
 ni les étiquettes). Les valeurs inconnues restent telles quelles. Journal d'avant : sauvegardes/kodi-pays-genres-fr/avant-<TS>.json.
   --simuler | --appliquer | --retour FICHIER_AVANT ; gardes : aucune lecture, IdleTime(120), KODI-VERROU.
-Un nouvel import ou un rafraîchissement du scraper peut remettre l'anglais : relancer --appliquer (idempotent)."""
+Un nouvel import ou un rafraîchissement du scraper peut remettre l'anglais : relancer --appliquer (idempotent).
+audits-20261227 : les fiches NOUVELLES créées par l'analyse ciblée de kodi-biblio-file.py sont francisées par lui (même tables, même tr(),
+sous le KODI-VERROU qu'il tient déjà) ; ce script reste le rattrapage de toute la bibliothèque (rafraîchissement du scraper)."""
 import importlib.util, json, os, sys, time
 PILE = '/srv/media-stack'
 s = importlib.util.spec_from_file_location('fr', PILE + '/plan/am6b/kit/tmdbh-fr/fr_format.py'); fr = importlib.util.module_from_spec(s); s.loader.exec_module(fr)
-s = importlib.util.spec_from_file_location('uf', PILE + '/scripts/kodi-usb-fiches.py'); uf = importlib.util.module_from_spec(s); s.loader.exec_module(uf)
-rpc = uf.rpc
+def rpc(*a, **k):
+    # audits-20261227 : kodi-usb-fiches.py (secrets, hôte de la box) n'est chargé qu'au premier appel : PAYS, GENRES et tr() s'importent sans
+    # rien lire ni joindre (kodi-biblio-file.py les reprend pour franciser les nouvelles fiches après son analyse ciblée)
+    global rpc
+    s = importlib.util.spec_from_file_location('uf', PILE + '/scripts/kodi-usb-fiches.py'); uf = importlib.util.module_from_spec(s); s.loader.exec_module(uf)
+    rpc = uf.rpc
+    return rpc(*a, **k)
 PAYS = dict(fr._PAYS, **{'Hong Kong SAR China': 'Hong Kong', 'Northern Ireland': 'Irlande du Nord', 'Democratic Republic of the Congo (Kinshasa)': 'RD Congo',
                          'Macao SAR China': 'Macao', 'Palestinian Territories': 'Territoires palestiniens', 'Türkiye': 'Turquie'})
-GENRES = {'Drama': 'Drame', 'Adventure': 'Aventure', 'Comedy': 'Comédie', 'Family': 'Familial', 'Fantasy': 'Fantastique', 'Kids': 'Enfants', 'Children': 'Enfants',
+GENRES = {'Drama': 'Drame', 'Adventure': 'Aventure', 'Comedy': 'Comédie', 'Family': 'Familial', 'Fantasy': 'Fantastique',
           'Horror': 'Horreur', 'Science Fiction': 'Science-Fiction', 'Sci-Fi & Fantasy': 'Science-Fiction & Fantastique', 'Mystery': 'Mystère', 'Documentary': 'Documentaire',
           'Mini-Series': 'Mini-série', 'History': 'Histoire', 'War': 'Guerre', 'Music': 'Musique', 'TV Movie': 'Téléfilm', 'Reality': 'Téléréalité', 'News': 'Actualités',
           'War & Politics': 'Guerre & Politique', 'Soap': 'Feuilleton', 'Talk': 'Talk-show'}
+# audits-20261227 (reprise après contre-vérification) : 'Kids' et 'Children' ne sont PLUS traduits (ils l'étaient en 'Enfants') : les listes
+# intelligentes du profil Enfants (plan/am6b/kit/profil-enfants, construire.py GENRES) ne retiennent que Animation, Family, Famille, Familial,
+# Kids et Children ; 'Enfants' en ferait sortir une série classée seulement 'Kids'. Aucun genre de ces listes ne doit être traduit hors d'elles.
 def tr(liste, table): 
     sortie = []
     for v in liste or []:

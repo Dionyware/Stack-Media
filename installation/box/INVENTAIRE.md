@@ -32,6 +32,7 @@ Classement de chaque élément :
 | `hdmi-garde` (écran noir à l'allumage du LG C4) | service lié à Kodi | [MATÉRIEL] option `HDMI_GARDE=oui` (`box.env`), désactivée par défaut |
 | `wifi-watch` (reconnexion Wi-Fi après une veille) | service, réseau Wi-Fi de la box de référence | [MATÉRIEL] posé seulement si la box est en Wi-Fi **et** si `WIFI_SSID` est renseigné. Le nom du réseau de la maison est **exclu** |
 | `usb-bibliotheque` (disque USB ajouté à la bibliothèque) | service, adresses du serveur de la maison | [FOYER] posé, adresses remplacées par celles du serveur du foyer |
+| `temoin-station` (la box signale à l'écran une station muette depuis 15 min) | service, adresse du serveur de la maison | [PERSO] posé par `scripts/temoin-station-box.sh`, pas repris par le kit |
 | Mot de passe root SSH | changé par la maison | [FOYER] lu dans `secrets-maison.env` (`BOX_MOT_DE_PASSE_ROOT`) ; le kit ne le change pas |
 | Réseau : Wi-Fi + CPL de secours, adresses fixes réservées | propre à la maison | [PERSO] exclu ; [MATÉRIEL] question « câble ou Wi-Fi » |
 
@@ -85,7 +86,7 @@ Les add-ons fournis avec CoreELEC (scrapers TMDb, `inputstream.adaptive`, `scrip
 | plugin.video.bandes.annonces | 1.0.5 | [FOYER] `config.json` (profil maître) = `http://<serveur>:8485`, jeton |
 | script.demande.media | 1.3.1 | [FOYER] Radarr / Sonarr du serveur, profils de qualité (`box.env`) |
 | script.infos.techniques, script.seance.lancer | 1.0.1, 1.0.0 | |
-| service.reperes.saut | 1.3.0 | lit le service de « Mes demandes » |
+| service.reperes.saut | 1.4.0 | lit le service de « Mes demandes » ; « Ton avis ? » à la fin d'un film (réglage `note_fin`, oui par défaut) |
 | service.seance.cinema | 1.2.1 | réglages de la référence (4 bandes-annonces, mardi) |
 | resource.uisounds.maison.discret / .present | 1.0.0 | sons d'interface (« discret » actif) |
 | service.qui.regarde | 1.0.0 | « Qui regarde ? » : choix du profil du foyer (route `/api/tv/profil` du serveur, adresse de « Mes demandes », aucun jeton). Touche F7 (`userdata/keymaps/zz-qui-regarde.xml`) et entrée en tête du menu d'alimentation (home et Enfants). Ne change jamais de profil Kodi. Option `QUI_REGARDE` de `box.env` (défaut `oui`) : à `non`, ni l'add-on, ni la touche, ni l'entrée de menu, ni le patch d'en-tête ne sont posés |

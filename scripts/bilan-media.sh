@@ -198,21 +198,22 @@ check_tests_disques() {
 
 # ------------------------------------------------------------------ corbeille Radarr (ajout revue 18/12/2026)
 # Les remplacements de films (pilote VF, qualite-audit, ameliorer) mettent l'ancien fichier dans la corbeille Radarr, que Radarr vide
-# seul apres recycleBinCleanupDays jours (date de modification = date de mise en corbeille). Alerte 3 jours avant la purge des plus anciens.
+# seul apres recycleBinCleanupDays jours (date de modification = date de mise en corbeille).
+# notifications-20261228 (audit 419d2f12, accord de jmorin) : avec une corbeille a 7 j, l'alerte « purge dans 0 j » partait tous les jours.
+# La decision est dans scripts/corbeille_alerte.py (etat $ETAT/corbeille-radarr.json) : purge en echec = alerte a chaque passage ;
+# fichiers purges ou a purger dans les 3 j = recapitulatif au plus une fois par semaine ; sinon aucune alerte (ligne d'information seulement).
 check_corbeille_radarr() {
-  local c=$POOL/.corbeille/radarr j d n vieux reste
+  local c=$POOL/.corbeille/radarr j d n sim=() type texte
   [[ -d $c ]] || return 0
   j=$(api 7878 /api/v3/config/mediamanagement X-Api-Key "$RADARR_KEY")
   d=$(printf '%s' "$j" | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("recycleBinCleanupDays",""))' 2>/dev/null || true)
-  n=$(find "$c" -type f -size +1M 2>/dev/null | wc -l || true)
-  [[ $d =~ ^[0-9]+$ ]] || { ligne "Corbeille Radarr : $n fichier(s) de plus de 1 Mo, reglage de purge illisible"; return 0; }
-  (( n > 0 )) || { ligne "Corbeille Radarr : vide (purge a $d j)"; return 0; }
-  if (( d == 0 )); then ligne "Corbeille Radarr : $n fichier(s) de plus de 1 Mo, purge automatique desactivee"; return 0; fi
-  vieux=$(find "$c" -type f -size +1M -printf '%T@\n' 2>/dev/null | sort -n | head -n 1 | cut -d. -f1 || true)
-  [[ $vieux =~ ^[0-9]+$ ]] || return 0
-  reste=$(( (vieux + d*86400 - NOW) / 86400 ))
-  ligne "Corbeille Radarr : $n fichier(s) de plus de 1 Mo, purge automatique a $d j, premiers supprimes dans $reste j"
-  if (( reste <= 3 )); then alerte "Corbeille Radarr : purge des anciens fichiers remplaces dans $reste j ($n fichier(s) de plus de 1 Mo, $c) ; garder ? voir plan/trident/REMPLACEMENT-VF.md"; fi
+  [[ $d =~ ^[0-9]+$ ]] || { n=$(find "$c" -type f -size +1M 2>/dev/null | wc -l || true); ligne "Corbeille Radarr : $n fichier(s) de plus de 1 Mo, reglage de purge illisible"; return 0; }
+  if (( d == 0 )); then n=$(find "$c" -type f -size +1M 2>/dev/null | wc -l || true); ligne "Corbeille Radarr : $n fichier(s) de plus de 1 Mo, purge automatique desactivee"; return 0; fi
+  [[ $MODE == --simuler || $OPT == --simuler ]] && sim=(--simuler)
+  while IFS=$'\t' read -r type texte; do
+    case $type in LIGNE) ligne "$texte" ;; ALERTE) alerte "$texte" ;; esac
+  done < <(timeout 120 python3 -I "$PILE/scripts/corbeille_alerte.py" "$c" "$d" "$ETAT/corbeille-radarr.json" "${sim[@]}" 2>/dev/null \
+           || echo $'LIGNE\tCorbeille Radarr : decision illisible (scripts/corbeille_alerte.py)')
   return 0
 }
 

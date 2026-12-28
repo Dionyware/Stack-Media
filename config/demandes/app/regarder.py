@@ -64,6 +64,121 @@ def edition(v):
     return {"Cinéma": "Version cinéma"}.get(e, e)
 
 
+# ---------------------------------------------------------------- repères de la fiche (vague 3, lot 4) [purs]
+# Édition et langue lisibles sous le titre d'un film possédé, AFFICHAGE SEUL (rien ne change dans le choix des versions).
+# Préférences de jmorin : IMAX de préférence, version longue par défaut (24/12) ; langues (13/12) : prise de vues réelles en VO + sous-titres
+# français, film français en VF, animé japonais en japonais + sous-titres français, dessin animé occidental en VF + VO.
+ADJ_VO = {"eng": "anglaise", "jpn": "japonaise", "spa": "espagnole", "ger": "allemande", "deu": "allemande", "ita": "italienne", "kor": "coréenne",
+          "chi": "chinoise", "zho": "chinoise", "por": "portugaise", "rus": "russe", "dut": "néerlandaise", "nld": "néerlandaise", "swe": "suédoise",
+          "dan": "danoise", "nor": "norvégienne", "hin": "hindie", "pol": "polonaise"}
+PREFERE = {"vo": "la VO sous-titrée", "fr": "la VF", "anime": "le japonais sous-titré", "dessin_anime": "la VF et la VO"}
+QUOI = {"vo": "", "fr": "pour un film français, ", "anime": "pour un animé, ", "dessin_anime": "pour un dessin animé, "}
+
+
+def edition_fiche(e, la, cine):
+    """e : edition() du fichier ; la : durée du fichier (min) ; cine : durée cinéma (min) -> repère court, "" sinon.
+    « Version longue » d'après la durée quand le nom est muet (règle de vue(), cohérence 18) ; « à vérifier » quand la durée la contredit."""
+    e = str(e or "")
+    if e.startswith(("Version longue", "Director's Cut", "Final Cut")):
+        court = "Version longue" if e.startswith("Version longue") else e.split(" (")[0]
+        return court + (" (à vérifier)" if cine and la and abs(la - cine) < 5 else "")
+    if e in ("IMAX", "Version cinéma"):
+        return e
+    if not e and cine and la and la >= cine + 12:
+        return "Version longue"
+    return ""
+
+
+def langue_fiche(audio, st, cat):
+    """audio : langues des pistes MESURÉES (codes) ; st : sous-titres intégrés mesurés ; cat : versions_lib.categorie() -> (niveau, phrase).
+    Rien sans mesure : la langue n'est jamais devinée d'après un nom de fichier."""
+    au = [x for x in dict.fromkeys(audio or []) if x and x not in ("und", "zxx")]
+    if not au:
+        return "", ""
+    vf, autres, stfr = "fre" in au, [x for x in au if x != "fre"], "fre" in (st or [])
+    pref = "tu préfères %s" % PREFERE.get(cat, PREFERE["vo"])
+    if cat == "fr":
+        return ("conforme", "En français, comme tu préfères") if vf else ("hors", "Sans piste française ; " + QUOI["fr"] + pref)
+    if cat == "dessin_anime":
+        if vf and autres:
+            return "conforme", "VF et VO, comme tu préfères"
+        if autres:   # correctif-sintel (27/12) : les sous-titres français intégrés et mesurés sont dits (« VO seule » les taisait)
+            vo = "VO %s sous-titrée" % ADJ_VO.get(autres[0], "d'origine") if stfr else "VO seule"
+            return "acceptable", vo + " ; " + QUOI["dessin_anime"] + pref
+        return "hors", "VF seule ; " + QUOI["dessin_anime"] + pref
+    if cat == "anime":
+        if "jpn" in au:
+            return "conforme", "Japonais%s, comme tu préfères" % (" sous-titré" if stfr else "")
+        return "hors", ("VF seule ; " if not autres else "VO %s%s ; " % (ADJ_VO.get(autres[0], ""), " sous-titrée" if stfr else "")) + QUOI["anime"] + pref
+    if autres:
+        return "conforme", "VO %s%s, comme tu préfères" % (ADJ_VO.get(autres[0], "d'origine"), " sous-titrée" if stfr else "")
+    return "hors", "VF seule ; " + pref
+
+
+def _mesure(tmdb):
+    """Film possédé -> (cible, version du fichier, langues audio MESURÉES, sous-titres intégrés MESURÉS) ; (None,)*4 sans fichier."""
+    vs = mod("versions")
+    if not vs:
+        return None, None, [], []
+    c = vs.cible("movie", tmdb)
+    v = (c.get("actuelles") or [None])[0]
+    if not v:
+        return c, None, [], []
+    audio = []
+    sl = mod("son_lib")
+    try:   # pistes mesurées par la station (pistes-audio.json) d'abord, puis mediaInfo du fichier (mesuré par Radarr)
+        audio = [p[1] for p in ((sl._index().get(int(tmdb)) or {}).get("pistes") or []) if len(p) >= 2] if sl else []
+    except Exception:
+        audio = []
+    if not audio and v.get("reel"):
+        audio = v.get("langues_audio") or []
+    return c, v, audio, (v.get("sous_titres") or []) if v.get("reel") else []
+
+
+def reperes_fiche(tmdb):
+    """Film possédé -> {"edition", "langue", "langue_niveau"} (vides si rien de sûr). Lecture seule : versions.cible (Radarr en mémoire), son_lib."""
+    V = mod("versions_lib")
+    if not mod("versions") or not V:
+        return {}
+    c, v, audio, st = _mesure(tmdb)
+    if not v:
+        return {}
+    ed = edition_fiche(edition(v), duree_fichier(c), int(c.get("duree") or 0))
+    niv, ph = langue_fiche(audio, st, V.categorie(c.get("orig"), c.get("genres")))
+    return {"edition": ed, "langue": ph, "langue_niveau": niv}
+
+
+# ---------------------------------------------------------------- correctif-sintel (27/12) : langue du fichier possédé, MESURÉE [pur + lecture]
+# /w/fiche disait « Langue prévue : MULTi (VF + VO) » (la règle d'avant la prise) pour un film dont le fichier est là et mesuré en VO anglaise
+# avec des sous-titres français intégrés. Le fichier présent : ce qui a été mesuré ; sinon « pas encore mesurée (prévu : …) ».
+NOM_LG = {"fre": "français", "eng": "anglais", "jpn": "japonais", "spa": "espagnol", "ger": "allemand", "deu": "allemand", "ita": "italien",
+          "kor": "coréen", "chi": "chinois", "zho": "chinois", "por": "portugais", "rus": "russe", "dut": "néerlandais", "nld": "néerlandais",
+          "swe": "suédois", "dan": "danois", "nor": "norvégien", "hin": "hindi", "pol": "polonais"}
+
+
+def langue_mesuree_txt(audio, st):
+    """audio : langues des pistes audio MESURÉES ; st : sous-titres intégrés MESURÉS -> {"langue_fichier", "sous_titres_fichier"} ("" si rien de mesuré).
+    « VO anglaise », « VF et VO anglaise », « VF » ; sous-titres : « français, dans le fichier » (seule la présence d'une piste est sûre)."""
+    au = [x for x in dict.fromkeys(audio or []) if x and x not in ("und", "zxx")]
+    autres = [x for x in au if x != "fre"]
+    vo = ("VO " + ADJ_VO[autres[0]] if autres[0] in ADJ_VO else "VO (%s)" % NOM_LG.get(autres[0], autres[0])) if autres else ""
+    if len(autres) > 1:
+        vo += " et %d autre%s langue%s" % (len(autres) - 1, "s" if len(autres) > 2 else "", "s" if len(autres) > 2 else "")
+    lg = ("VF et " + vo if vo else "VF") if "fre" in au else vo
+    stl = [x for x in dict.fromkeys(st or []) if x and x not in ("und", "zxx")]
+    return {"langue_fichier": lg, "sous_titres_fichier": "français, dans le fichier" if "fre" in stl else ""}
+
+
+def langues_fichier(tmdb):
+    """Film possédé -> {"langue_fichier", "sous_titres_fichier"} mesurés (vides si le fichier n'est pas mesuré). Lecture seule, même source que les repères."""
+    if not mod("versions"):
+        return {"langue_fichier": "", "sous_titres_fichier": ""}
+    _c, v, audio, st = _mesure(tmdb)
+    if not v:
+        return {"langue_fichier": "", "sous_titres_fichier": ""}
+    return langue_mesuree_txt(audio, st)
+
+
 def image(v):
     """« 4K · Dolby Vision FEL · Remux » (faits du fichier : mediaInfo et nom)."""
     src = {"Remux": "copie intégrale du disque", "WEB": "streaming", "WEBRip": "streaming", "Light": "encodage léger", "TV": "télévision"}.get(

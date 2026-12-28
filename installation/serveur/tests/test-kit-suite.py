@@ -205,6 +205,62 @@ class Chaine(unittest.TestCase):
             self.assertEqual(self.verifier_profil(os.path.join(SERVEUR, "modeles", f))[0], [], f)
 
 
+class ChantierNonPose(unittest.TestCase):
+    """audits-20261227 (M12) : les scripts de chantier datés de la maison d'origine ne sont posés chez un tiers que si un fichier posé les cite."""
+    FICHIERS = {
+        "scripts/kodi-vague-20261222.py": "print('vague')\n",                       # cité par personne : écarté
+        "scripts/vague-22-12-pose.sh": "echo pose\n",                               # idem
+        "scripts/qualite/decisions-20261223/a.py": "print('a')\n",                  # dossier daté cité seulement par publier-github : écarté
+        "scripts/publier-github.sh": "grep -v decisions-20261223 kodi-vague-20261222.py\n",
+        "scripts/durcissement-20261224.sh": "echo durcir\n",                         # cité par un drop-in : posé
+        "scripts/media-x.service.d/50-durcissement-20261224.conf": "[Service]\nExecStartPre=/srv/media-stack/scripts/durcissement-20261224.sh\n",
+        "scripts/design-tv-20261222.py": "import subprocess; subprocess.run(['design-tv-20261222.sh'])\n",   # cité par af3-patchs : posé
+        "scripts/design-tv-20261222.sh": "echo tv\n",                                # cité par un chantier gardé : posé
+        "scripts/af3-patchs.sh": "python3 design-tv-20261222.py\n",
+        "scripts/design-20261222-rapide.py": "x = 1\n",                              # cité par un chantier écarté seulement : écarté
+        "scripts/design-20261222-planches.py": "import design-20261222-rapide.py\n",
+        "plan/journal.md": "lancer scripts/vague-22-12-pose.sh\n",                  # la documentation ne compte pas
+        "scripts/ordinaire.py": "print('ok')\n",
+    }
+    ECARTES = {"scripts/kodi-vague-20261222.py", "scripts/vague-22-12-pose.sh", "scripts/qualite/decisions-20261223/a.py",
+               "scripts/design-20261222-rapide.py", "scripts/design-20261222-planches.py"}
+
+    def setUp(self):
+        self.t = tempfile.mkdtemp()
+        self.src, self.pile = self.t + "/src", self.t + "/pile"
+        os.makedirs(self.pile); os.makedirs(self.t + "/etat")
+        for rel, txt in self.FICHIERS.items():
+            os.makedirs(os.path.dirname(os.path.join(self.src, rel)), exist_ok=True)
+            open(os.path.join(self.src, rel), "w", encoding="utf-8").write(txt)
+        open(self.t + "/liste", "w").write("\n".join(sorted(self.FICHIERS)) + "\n")
+        self.pile_avant, kit.PILE = kit.PILE, self.pile
+
+    def tearDown(self):
+        kit.PILE = self.pile_avant
+        shutil.rmtree(self.t)
+
+    def test_ecartes_et_gardes(self):
+        self.assertEqual(kit.chantier_a_ecarter(self.src, sorted(self.FICHIERS)), self.ECARTES)
+        regler(etat=self.t + "/etat")
+        kit.cmd_poser(self.src, self.t + "/liste")
+        poses = {rel for rel in self.FICHIERS if os.path.isfile(os.path.join(self.pile, rel))}
+        self.assertEqual(poses, set(self.FICHIERS) - self.ECARTES)
+        self.assertFalse(any(l.split(" ", 1)[0] in self.ECARTES for l in open(self.t + "/etat/poses.txt", encoding="utf-8")))
+
+    def test_depot_reel_unites_jamais_privees_de_leurs_scripts(self):
+        """Sur le dépôt : rien de ce que cite une unité, un drop-in ou un script ordinaire n'est écarté."""
+        r = subprocess.run(["git", "-C", DEPOT, "ls-files"], capture_output=True, text=True)
+        if r.returncode or not r.stdout.strip():
+            self.skipTest("dépôt git illisible")
+        fichiers = r.stdout.split()
+        ecartes = kit.chantier_a_ecarter(DEPOT, fichiers)
+        for garde in ("scripts/durcissement-20261224.sh", "scripts/environnement-20261225.sh", "scripts/fiabilite-disques-20261223.sh",
+                      "scripts/design-tv-20261222.py"):
+            if garde in fichiers:
+                self.assertNotIn(garde, ecartes)
+        self.assertFalse([e for e in ecartes if not kit.CHANTIER.match(e)])
+
+
 class Unites(unittest.TestCase):
     INSTALLATEUR = {"media-stack.service", "media.slice"}   # posées par installer.sh lui-même
 

@@ -14,17 +14,24 @@ usage : notes-synchro.py --simuler   lit Kodi, dit ce qui serait importé / écr
         notes-synchro.py --appliquer un passage (minuteur)
         notes-synchro.py --etat      notes en file, dernières notes
         notes-synchro.py --retour    arrête et désactive le minuteur (les notes restent dans la base)
-Variables d'essai : NOTES_DB (autre base), NOTES_SYNCHRO_HOTE (« ip:port » d'un FAUX Kodi : jamais la vraie box)."""
+Variables d'essai : NOTES_DB (autre base), NOTES_SYNCHRO_HOTE (« ip:port » d'un FAUX Kodi : jamais la vraie box).
+reprise-20261227 (lot kodi-verrous, MATRICE P3 « notes-synchro ignores KODI-VERROU ») : les écritures vers Kodi se font sous KODI-VERROU PRIS
+  (création exclusive, pid, rendu à la fin ; scripts/kodi_verrou.py) ; verrou déjà tenu (réservation de soirée comprise) = les notes restent en
+  file, rien n'est écrit ; la lecture de Kodi et l'import des notes posées sur la télé continuent. Lecture revérifiée APRÈS la prise du verrou.
+  Avec NOTES_SYNCHRO_HOTE (faux Kodi), le verrou est KODI_VERROU_CHEMIN ou, à défaut, un fichier d'essai à côté de NOTES_DB : jamais le vrai."""
 import importlib.util, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 os.environ.setdefault("KODI_RPC_PAUSE_S", "1")
 import lib_commun as lc
+import kodi_verrou, verrous
 
 PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")
 APP = PILE + "/config/demandes/app"
 os.environ.setdefault("NOTES_DB", PILE + "/config/demandes/data/notes.db")
 HOTE = os.environ.get("NOTES_SYNCHRO_HOTE") or None
 MAX_ECRITURES = 10
+if HOTE and not os.environ.get("KODI_VERROU_CHEMIN"):       # reprise-20261227 : un essai contre un faux Kodi ne touche jamais le vrai verrou
+    os.environ["KODI_VERROU_CHEMIN"] = os.path.join(os.path.dirname(os.environ["NOTES_DB"]), "KODI-VERROU-essai")
 spec = importlib.util.spec_from_file_location("notes", APP + "/notes.py")
 notes = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(notes)
@@ -122,18 +129,27 @@ def passe(appliquer):
             if not lc.kodi_libre(120, hote=HOTE):
                 log("box occupée (lecture ou activité < 120 s) : %d note(s) restent en file" % len(file_))
                 return 0
-            for g, t, e, kid in file_[:MAX_ECRITURES]:
-                v = notes.kodi_depuis_etoiles(e)
-                if g == "movie":
-                    rpc("VideoLibrary.SetMovieDetails", {"movieid": int(kid), "userrating": v})         # le SEUL champ écrit
-                    rel = (rpc("VideoLibrary.GetMovieDetails", {"movieid": int(kid), "properties": ["userrating"]}) or {}).get("moviedetails") or {}
-                else:
-                    rpc("VideoLibrary.SetTVShowDetails", {"tvshowid": int(kid), "userrating": v})
-                    rel = (rpc("VideoLibrary.GetTVShowDetails", {"tvshowid": int(kid), "properties": ["userrating"]}) or {}).get("tvshowdetails") or {}
-                ok = int(rel.get("userrating") or 0) == v
-                con.execute("UPDATE notes SET kodi_val=?, kodi_etat=? WHERE profil='parent' AND genre=? AND tmdb=?", (v if ok else None, "synchro" if ok else "a_ecrire", g, t))
-                con.commit()
-                log("userrating=%d écrit sur %s:%d : %s" % (v, g, t, "vérifié" if ok else "NON confirmé, reste en file"))
+            verrous.sigterm()
+            try:
+                tient = kodi_verrou.prendre("notes-synchro", "userrating de %d note(s)" % min(len(file_), MAX_ECRITURES))
+            except OSError as e:
+                # media-notes-synchro.service : ProtectSystem=strict, seul config/demandes/data est inscriptible : le verrou ne peut pas être
+                # posé tant que l'unité n'a pas le droit d'écrire dans la pile ; il est alors seulement RESPECTÉ (absent constaté ci-dessus).
+                if os.path.exists(kodi_verrou.chemin()):
+                    log("KODI-VERROU tenu (%s) : %d note(s) restent en file, rien n'est écrit sur Kodi" % (kodi_verrou.porteur(), len(file_)))
+                    return 0
+                log("KODI-VERROU absent mais non posé (%s) : écriture sans verrou, comme avant" % type(e).__name__)
+                tient = ""
+            if tient is None:
+                log("KODI-VERROU tenu (%s) : %d note(s) restent en file, rien n'est écrit sur Kodi" % (kodi_verrou.porteur(), len(file_)))
+                return 0
+            try:
+                if not lc.kodi_libre(120, hote=HOTE):                 # lecture démarrée pendant la prise du verrou
+                    log("box occupée après la prise du verrou : %d note(s) restent en file" % len(file_))
+                    return 0
+                ecrire(con, file_)
+            finally:
+                kodi_verrou.rendre(tient)
         return 0
     finally:
         con.close()
@@ -142,6 +158,22 @@ def passe(appliquer):
                 os.chown(notes.DB + suf, 985, 966)       # utilisateur « media » : le conteneur doit pouvoir réécrire la base
             except OSError:
                 pass
+
+
+def ecrire(con, file_):
+    """Écritures userrating SEULES, sous KODI-VERROU tenu par l'appelant (reprise-20261227 : sorti de passe() tel quel)."""
+    for g, t, e, kid in file_[:MAX_ECRITURES]:
+        v = notes.kodi_depuis_etoiles(e)
+        if g == "movie":
+            rpc("VideoLibrary.SetMovieDetails", {"movieid": int(kid), "userrating": v})         # le SEUL champ écrit
+            rel = (rpc("VideoLibrary.GetMovieDetails", {"movieid": int(kid), "properties": ["userrating"]}) or {}).get("moviedetails") or {}
+        else:
+            rpc("VideoLibrary.SetTVShowDetails", {"tvshowid": int(kid), "userrating": v})
+            rel = (rpc("VideoLibrary.GetTVShowDetails", {"tvshowid": int(kid), "properties": ["userrating"]}) or {}).get("tvshowdetails") or {}
+        ok = int(rel.get("userrating") or 0) == v
+        con.execute("UPDATE notes SET kodi_val=?, kodi_etat=? WHERE profil='parent' AND genre=? AND tmdb=?", (v if ok else None, "synchro" if ok else "a_ecrire", g, t))
+        con.commit()
+        log("userrating=%d écrit sur %s:%d : %s" % (v, g, t, "vérifié" if ok else "NON confirmé, reste en file"))
 
 
 def etat():

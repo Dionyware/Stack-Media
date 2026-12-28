@@ -2,11 +2,12 @@
 """erreurs-optimisation-20261225 (option A, accord de jmorin du 25/12) : part garantie de la montée automatique À L'INTÉRIEUR du plafond
 de nuit. Hors ligne, compteur et réglage temporaires."""
 import datetime, json, os, random, sys, tempfile
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 D = tempfile.mkdtemp()
 CONF = D + '/plafond-nuit.json'
-json.dump(json.load(open('/srv/media-stack/config/plafond-nuit.json')), open(CONF, 'w'))
+json.dump(json.load(open(PILE + '/config/plafond-nuit.json')), open(CONF, 'w'))
 os.environ['PLAFOND_NUIT_CONFIG'] = CONF
-sys.path.insert(0, '/srv/media-stack/scripts')
+sys.path.insert(0, PILE + '/scripts')
 import plafond_nuit as P
 ok = ko = 0
 def v(m, c, i=''):

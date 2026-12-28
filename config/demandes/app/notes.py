@@ -16,7 +16,7 @@ Routes (identifiants web, mêmes contrôles anti-CSRF que /w/action ; jeton pour
   POST /w/noter {type,tmdb,niveau|etoiles,titre?,annee?}   pose (ou retire, niveau "aucune") une note
   GET  /w/a-noter                     titres vus récemment et pas encore notés
   GET  /w/gardes-supprimes            page « Gardés / supprimés récemment »
-  GET  /api/notes?profil=             notes du profil (jeton) ; POST /api/noter (jeton, depuis l'add-on Kodi) ; GET /api/statut?type=&tmdb= (jeton)
+  GET  /api/notes?profil=             notes du profil (jeton) ; POST /api/noter {…, profil?} (jeton, depuis l'add-on Kodi ; profil adulte, Parent par défaut) ; GET /api/statut?type=&tmdb= (jeton)
 Profil Enfants : peut noter (ses notes restent à part, jamais envoyées à Kodi) ; ni « Garder », ni « Le remettre »."""
 import datetime, json, math, os, re, sqlite3, sys, threading, time
 
@@ -795,7 +795,8 @@ def route(h, meth, chemin):
             if p not in PROFILS:
                 h.envoyer(400, {"erreur": "profil inconnu"})
                 return True
-            h.envoyer(200, {"notes": [{"type": g, "tmdb": t, "etoiles": n["etoiles"], "titre": n["titre"]} for (g, t), n in toutes(p).items()]})
+            h.envoyer(200, {"notes": [{"type": g, "tmdb": t, "etoiles": n["etoiles"], "titre": n["titre"]} for (g, t), n in toutes(p).items()],
+                            "noter_profil": True})      # note-fin-20261228 : dit à la box que POST /api/noter comprend « profil »
             return True
         if meth == "GET" and chemin == "/api/statut":
             q = _qs(h)
@@ -807,7 +808,14 @@ def route(h, meth, chemin):
             return True
         if meth == "POST" and chemin == "/api/noter":
             c = h.corps_json() or {}
-            return _poser(h, c, "parent", "Kodi" if c.get("source") == "Kodi" else "TV", kodi_deja=bool(c.get("kodi")))
+            p = c.get("profil", "parent")            # note-fin-20261228 : profil adulte qui regarde (question de fin de film) ; absent = Parent, comme avant
+            if not isinstance(p, str) or p not in PROFILS:
+                h.envoyer(400, {"ok": False, "message": "profil inconnu"})
+                return True
+            if foyer.enfant(p) if foyer else p == "enfants":
+                h.envoyer(403, {"ok": False, "message": "Un profil enfant ne note pas depuis la télé."})
+                return True
+            return _poser(h, c, p, "Kodi" if c.get("source") == "Kodi" else "TV", kodi_deja=bool(c.get("kodi")) and p == "parent")
         return False
     if chemin not in ("/w/note", "/w/noter", "/w/a-noter", "/w/gardes-supprimes"):
         return False

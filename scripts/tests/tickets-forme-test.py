@@ -4,7 +4,8 @@ Le 25/12, un « maj » écrit en TEXTE a fait répondre 500 à la page pendant 1
 un booléen, un champ obligatoire absent, une date hors plage ; l'écriture sûre met « maj » en nombre et n'écrit rien d'invalide ;
 ameliorer.ecrire_ticket n'écrit pas un ticket invalide ; et tous les tickets présents sur la station sont valides (lecture seule)."""
 import glob, importlib.util, json, os, sys, tempfile
-sys.path.insert(0, '/srv/media-stack/scripts/qualite')
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
+sys.path.insert(0, PILE + '/scripts/qualite')
 import qualite_lib as Q
 ok = ko = 0
 def verif(nom, c):
@@ -34,7 +35,7 @@ except ValueError:
     refuse = True
 verif('écriture sûre : ticket invalide non écrit', refuse and not os.path.exists(T + '/tv-1.json'))
 
-s = importlib.util.spec_from_file_location('am', '/srv/media-stack/scripts/qualite/ameliorer.py')
+s = importlib.util.spec_from_file_location('am', PILE + '/scripts/qualite/ameliorer.py')
 A = importlib.util.module_from_spec(s)
 try:
     s.loader.exec_module(A)
@@ -46,7 +47,7 @@ try:
 except SystemExit:
     verif('ameliorer importable', False)
 
-reels = glob.glob('/srv/media-stack/config/demandes/data/ameliorations/*.json')
+reels = glob.glob(PILE + '/config/demandes/data/ameliorations/*.json')
 mauvais = []
 for f in reels:
     try:

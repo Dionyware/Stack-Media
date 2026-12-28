@@ -11,8 +11,10 @@ Routes (toutes sous /w/, mêmes contrôles que le reste de la page : hôte autor
   GET  /w/mobile/f/<jeton>/<nom>      fichier original (Range ; ?dl=1 = pièce jointe) ; jeton signé HMAC, valable 12 h, lié à (genre, identifiant)
   GET  /w/mobile/m/<travail>/<nom>    version mobile prête (Range ; pièce jointe par défaut)
   GET  /w/mobile/hls/<flux>/<fichier> playlists et segments du flux en cours (relais vers media-mobile-flux)
-  POST /w/mobile/hls | /w/mobile/hls/arret | /w/mobile/convertir | /w/mobile/annuler | /w/mobile/supprimer
+  POST /w/mobile/hls | /w/mobile/hls/arret | /w/mobile/convertir   (/w/mobile/annuler et /w/mobile/supprimer retirées le 26/12 : décision de jmorin, sans appelant)
   GET  /w/mobile/saison?ids=<épisodes Sonarr> | POST /w/mobile/saison {ids} : état et conversion d'une saison entière (pwa-telechargement-20261222)
+  GET  /w/mobile/envois?type=movie|ep|mv|ev&id=N : téléchargement en cours de CE fichier (progression-disque-20261226) : octets ENVOYÉS par
+       media-porte (qui envoie les fichiers), lus sur /__porte/envois (demande signée) ; porte ancienne ou injoignable : {"mesure": false}, rien d'affiché.
 SÉCURITÉ : le chemin d'un fichier ne vient JAMAIS du client. Seul un identifiant numérique Radarr/Sonarr est accepté ; le chemin vient de
 Radarr/Sonarr, est normalisé, résolu (liens symboliques compris) puis comparé à une liste blanche de racines (mobile_lib.RACINES : bibliothèque,
 montage AllDebrid, Trident Films et Séries). Les dossiers privés du Trident ne sont pas montés dans le conteneur. Jamais d'écriture.
@@ -41,6 +43,8 @@ MIME = {".mkv": "video/x-matroska", ".mp4": "video/mp4", ".m4v": "video/x-m4v", 
 _SEM = threading.BoundedSemaphore(16)   # pwa-vlc-20261222 : 6 -> 16 (Infuse ouvre plusieurs connexions ; une lecture en pause en garde une)
 _SONDES = {}
 _LOCK = threading.Lock()
+PORTE = urllib.parse.urlsplit(E.get("MOBILE_PORTE_URL", "http://porte:8080"))   # progression-disque-20261226
+_ENVOIS = {"t": 0.0, "d": None}
 
 
 class Refus(Exception):
@@ -338,15 +342,24 @@ def estimation(r, s):
 
 
 # ---------------------------------------------------------------- vues
+def vue_ici(s):
+    """Bloc « ici » de /w/mobile/info d'après la sonde de media-mobile-flux (None : sonde en cours)."""
+    if s is None:
+        return {"etat": "verification"}
+    return {"etat": "ok" if s.get("lisible") else "non", "raison": s.get("raison") or "", "note": s.get("note") or "",
+            "choix": s.get("choix") or "", "debit_mbps": round((s.get("debit_bps") or 0) / 1e6), "sous_titres": bool(s.get("sous_titres")),
+            "video": s.get("video") or "",   # pwa-flux-20261223 : codec, pour lire l'ORIGINAL directement dans Safari (MP4 H.264 / HEVC)
+            # home-cinema-st-20261226 : sous-titres français seulement en image (PGS / VobSub) : à dire, le téléphone ne les affiche pas
+            "st_fr_image": bool(s.get("st_fr_image")), "message_sous_titres": s.get("message_sous_titres") or ""}
+
+
 def info(h, genre, ident):
     voulu = (genre, ident)
     genre, ident, r = resoudre_choisi(h, genre, ident)
     verifie_profil(h, r)
     chemin_sur(r["chemin"])           # refus immédiat si hors liste blanche
     s = sonde(r)
-    ici = {"etat": "verification"} if s is None else {"etat": "ok" if s.get("lisible") else "non", "raison": s.get("raison") or "", "note": s.get("note") or "",
-                                                       "choix": s.get("choix") or "", "debit_mbps": round((s.get("debit_bps") or 0) / 1e6), "sous_titres": bool(s.get("sous_titres")),
-                                                       "video": s.get("video") or ""}   # pwa-flux-20261223 : codec, pour lire l'ORIGINAL directement dans Safari (MP4 H.264 / HEVC)
+    ici = vue_ici(s)
     ext = os.path.splitext(r["chemin"])[1].lower()
     est = estimation(r, s)
     tr = travail_de(genre, ident)
@@ -517,7 +530,8 @@ def demarrer_hls(h, genre, ident):
         return {"ok": False, "message": d.get("message") or "Lecture ici impossible pour l'instant."}
     log("lecture ici : %s" % r["titre"][:60])
     return {"ok": True, "flux": d["id"], "lien": "/w/mobile/hls/%s/master.m3u8" % d["id"], "choix": (d.get("details") or {}).get("choix"),
-            "note": (d.get("details") or {}).get("note") or ""}
+            "note": (d.get("details") or {}).get("note") or "",
+            "message_sous_titres": (d.get("details") or {}).get("message_sous_titres") or ""}   # home-cinema-st-20261226
 
 
 def convertir(h, genre, ident, sonder=True):
@@ -613,11 +627,64 @@ def convertir_saison(h, ids):
     return {"ok": True, "message": m, "ajoutes": n}
 
 
-def marquer(ident_t, suffixe):
-    if not re.fullmatch(r"[0-9a-f]{32}", ident_t or "") or not etat_travail(ident_t):
-        return False
-    open("%s/file/%s.%s" % (DATA, ident_t, suffixe), "w").close()
-    return True
+# ---------------------------------------------------------------- progression-disque-20261226 : téléchargement vers le téléphone
+def _srv():
+    return sys.modules.get("serveur") if hasattr(sys.modules.get("serveur"), "porte_signer") else sys.modules["__main__"]
+
+
+def envois_porte():
+    """Téléchargements que media-porte envoie (ou a fini d'envoyer depuis < 2 min) -> liste, ou None si on ne peut pas le savoir. Mémoire de 2 s."""
+    with _LOCK:
+        if time.time() - _ENVOIS["t"] < 2:
+            return _ENVOIS["d"]
+    d = None
+    c = http.client.HTTPConnection(PORTE.hostname or "porte", PORTE.port or 80, timeout=3)
+    try:
+        t = int(time.time())
+        c.request("GET", "/__porte/envois", headers={"X-Porte-Demande": "%d;%s" % (t, _srv().porte_signer("envois", t)), "Connection": "close"})
+        r = c.getresponse()
+        b = r.read(65536)
+        if r.status == 200:
+            j = json.loads(b)
+            d = [x for x in j.get("envois") or [] if isinstance(x, dict)] if isinstance(j, dict) and j.get("ok") else None
+    except (OSError, ValueError, http.client.HTTPException):
+        d = None
+    finally:
+        c.close()
+    with _LOCK:
+        _ENVOIS.update(t=time.time(), d=d)
+    return d
+
+
+def _n(v):
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 else None
+
+
+def envois(h, genre, ident):
+    """-> {ok, mesure, envois: [{pct, reste_txt, fin (None|complet|coupe), cet_appareil}]} pour le fichier de ce titre. Aucun chemin renvoyé."""
+    r = resoudre(genre, ident)
+    verifie_profil(h, r)
+    reel = chemin_sur(r["chemin"])
+    L = envois_porte()
+    if L is None:
+        return {"ok": True, "mesure": False, "envois": []}
+    srv = _srv()
+    suivi, ip = srv.porte_signer("suivi", reel)[:16], srv.porte_signer("ip", h.client_address[0])[:12]
+    local = h.client_address[0].startswith("127.")       # tailscale serve : tous les appareils arrivent par 127.0.0.1, on ne sait pas lequel
+    out = []
+    for x in L:
+        if x.get("suivi") != suivi:
+            continue
+        o, t, deb = _n(x.get("octets")), _n(x.get("taille")), _n(x.get("debit_o_s"))
+        if not t or o is None:
+            continue
+        o = min(o, t)
+        fin = x.get("fin") if x.get("fin") in ("complet", "coupe") else None
+        reste = None if fin or not deb else (t - o) / deb
+        out.append({"pct": round(100.0 * o / t, 1), "reste_txt": sys.modules["garder_disque"].reste_txt(reste) if reste is not None else "",
+                    "fin": fin, "cet_appareil": (not local) and x.get("client") == ip})
+    out.sort(key=lambda e: (e["fin"] is not None, -e["pct"]))
+    return {"ok": True, "mesure": True, "envois": out[:4]}
 
 
 def csrf(h):
@@ -638,6 +705,12 @@ def route(h, meth, chemin):
                 return True
             if chemin == "/w/mobile/saison":   # pwa-telechargement-20261222
                 h.envoyer(200, saison_info(h, ids_saison(q.get("ids", ""))))
+                return True
+            if chemin == "/w/mobile/envois":   # progression-disque-20261226
+                genre = {"movie": "movie", "ep": "ep", "mv": "mv", "ev": "ev"}.get(q.get("type"))
+                if not genre:
+                    raise Refus("type inconnu")
+                h.envoyer(200, envois(h, genre, entier(q.get("id"))))
                 return True
             if chemin == "/w/mobile/info":
                 genre = {"movie": "movie", "ep": "ep", "mv": "mv", "ev": "ev"}.get(q.get("type"))   # lot E : « mv » = version gardée (info et fichier original seulement)
@@ -673,7 +746,7 @@ def route(h, meth, chemin):
                 return True
             h.envoyer(404, {"erreur": "inconnu"})
         except Refus as e:
-            h.envoyer(403 if chemin not in ("/w/mobile/info", "/w/mobile/saison") else 200, {"ok": False, "message": str(e)})
+            h.envoyer(403 if chemin not in ("/w/mobile/info", "/w/mobile/saison", "/w/mobile/envois") else 200, {"ok": False, "message": str(e)})
         except (OSError, CTX["Erreur"]) as e:
             log("%s : %s" % (chemin.split("/")[3] if chemin.count("/") > 2 else chemin, type(e).__name__))
             h.envoyer(502, {"ok": False, "message": "service indisponible pour l'instant"})
@@ -702,12 +775,7 @@ def route(h, meth, chemin):
             h.envoyer(200, convertir_saison(h, ids_saison(c.get("ids"))))
         elif chemin == "/w/mobile/hls/arret":
             h.envoyer(200, arreter_hls(c.get("flux")))   # pwa-flux-20261223 : n'arrête QUE le flux de cette page (avant : le flux en cours, quel qu'il soit)
-        elif chemin in ("/w/mobile/annuler", "/w/mobile/supprimer"):
-            if _enfants(h):
-                raise Refus("Profil Enfants : action réservée au profil Parent.")
-            ok = marquer(str(c.get("travail") or ""), "annule" if chemin.endswith("annuler") else "supprimer")
-            h.envoyer(200, {"ok": ok, "message": "Fait." if ok else "Introuvable."})
-        else:
+        else:   # decisions-20261226 : /w/mobile/annuler et /w/mobile/supprimer (version allégée) retirées pour de bon -> 404
             h.envoyer(404, {"erreur": "inconnu"})
     except Refus as e:
         h.envoyer(200, {"ok": False, "message": str(e)})

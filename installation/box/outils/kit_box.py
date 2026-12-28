@@ -336,7 +336,9 @@ def cmd_skin_construire(skin, kit, chaine):
             log("  %s %-28s %s" % ("ok" if ok else "ÉCHEC", e["nom"], etat[:90]))
             ko += 0 if ok else 1
             continue
-        args = [d] if e["type"] == "dossier" else [os.path.join(d, f) for f in e["fichiers"]]
+        # « A.xml/B.xml » : le premier qui existe (af3-suivi, 27/12/2026)
+        choix = [next((x for x in f.split("/") if os.path.isfile(os.path.join(d, x))), f.split("/")[0]) for f in e["fichiers"]]
+        args = [d] if e["type"] == "dossier" else [os.path.join(d, f) for f in choix]
         a = subprocess.run([sys.executable, "-I", sc, "appliquer"] + args, capture_output=True, text=True)
         v = subprocess.run([sys.executable, "-I", sc, "verifier"] + args, capture_output=True, text=True)
         etat = " ".join((v.stdout + v.stderr).split())
@@ -722,6 +724,8 @@ def cmd_generer(conf_json, sortie):
     with open(os.path.join(CFG, "usb-bibliotheque", "usb-bibliotheque.py"), "w", encoding="utf-8") as f:
         f.write(usb)
     os.chmod(os.path.join(CFG, "usb-bibliotheque", "usb-bibliotheque.py"), 0o755)
+    for f in ("disque_neuf.py", "question.py"):   # lumiere-20261227 : question à l'écran pour un disque inconnu
+        copier_propre(os.path.join(kit, "usb-bibliotheque", f), os.path.join(CFG, "usb-bibliotheque", f))
     copier_propre(os.path.join(kit, "usb-bibliotheque", "usb-bibliotheque.service"), os.path.join(CFG, "system.d", "usb-bibliotheque.service"))
     services = [("usb-bibliotheque.service", "multi-user.target.wants")]
     if mat.get("RESEAU") == "wifi" and m.get("WIFI_SSID"):

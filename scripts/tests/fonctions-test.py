@@ -131,6 +131,15 @@ def construire():
     w(D + "qualite/mediatheque-filtres.json", {"films": {str(k): {"sous_titres": ["fre"] if k != 3 else []} for k in films}})
     w(D + "qualite/series-releve.json", {"series": {"1": {"tvdb": 1000, "titre": "Série", "saisons": [{"saison": 1, "episodes": [
         {"e": e, "etat": "au_niveau", "image": "1080p WEB", "son": "DD+ 5.1", "langues": ["eng"], "st_fr": e != 5} for e in range(1, 6)]}]}}})
+    # vague 3, lot 7 : relevé de nuit des épisodes en français (episodes_fr.py), lu sans réseau par fiches.py
+    w("etat/episodes-fr.json", {"series": {"100": {"maj": 1, "source": "ombi+sonarr", "eps": {
+        "1-1": {"titre_fr": "Le pilote", "duree_min": 47, "image_url": "https://artworks.thetvdb.com/x.jpg", "image_de": "https://artworks.thetvdb.com/x.jpg", "present": True},
+        "1-2": {"duree_min": 44, "present": True},
+        "1-4": {"titre_fr": "Sans image", "image_url": "https://artworks.thetvdb.com/y.jpg", "image_de": "https://artworks.thetvdb.com/y.jpg", "present": True},
+        "1-5": {"titre_fr": "  ", "duree_min": True, "resume_fr": 3}}}, "abc": "abîmé"}})
+    os.makedirs(os.path.join(TMP, "sortie/images"), exist_ok=True)
+    from PIL import Image as _Im
+    _Im.new("RGB", (300, 169), (10, 20, 30)).save(os.path.join(TMP, "sortie/images/serie-100-ep-1-1.webp"), "WEBP")
     j = [{"type": "episode", "serie": "Série", "tmdb_serie": 100, "s": 1, "e": 3, "debut": ts(20), "fin": ts(20, 21), "duree": 2700, "pos_fin": 2700, "termine": True},
          {"type": "episode", "serie": "Série", "tmdb_serie": 100, "s": 1, "e": 4, "debut": ts(23), "fin": ts(23, 21), "duree": 2700, "pos_fin": 900, "termine": False},
          {"type": "movie", "tmdb": 1, "titre": "Saga 1", "debut": ts(22), "fin": ts(22, 22), "duree": 7200, "pos_fin": 7200, "termine": True},
@@ -236,6 +245,11 @@ def Fc_lire_etat(n):
         return json.load(f)
 
 
+def Fc_lire(chemin):
+    with open(chemin, encoding="utf-8") as f:
+        return json.load(f)
+
+
 def lire(n):
     with open(os.path.join(SORTIE, n), encoding="utf-8") as f:
         return json.load(f)
@@ -288,6 +302,15 @@ class Essais(unittest.TestCase):
         self.assertNotIn("Tu l'as demandé", t)
         self.assertNotIn("parent", t.lower())
         self.assertTrue(os.path.exists(os.path.join(SORTIE, "calendrier-pour-toi-second.ics")))
+        # moonlight-suivis-20261228 : flux « Mes suivis » (par profil adulte), alarme seulement sur les titres suivis
+        self.assertTrue(os.path.exists(os.path.join(SORTIE, "calendrier-suivis-second.ics")))
+        with open(os.path.join(SORTIE, "calendrier-suivis.ics"), encoding="utf-8") as f:
+            sv = f.read()
+        self.assertIn("X-WR-CALNAME:Mes suivis", sv)
+        self.assertEqual(sv.count("BEGIN:VEVENT"), sv.count("BEGIN:VALARM"))      # chaque événement du flux est un suivi : une alarme chacun
+        self.assertLessEqual(sv.count("BEGIN:VALARM"), t.count("BEGIN:VEVENT"))
+        self.assertLessEqual(t.count("BEGIN:VALARM"), t.count("BEGIN:VEVENT"))
+        self.assertEqual(sv.count("BEGIN:VALARM"), t.count("BEGIN:VALARM"))
 
     def test_reprises(self):
         r = lire("reprises.json")["profils"]["parent"]
@@ -348,7 +371,9 @@ class Essais(unittest.TestCase):
         self.assertEqual(f["qualite"]["image"], {"palier": 6, "libelle": "4K Dolby Vision"})
         self.assertEqual(f["qualite"]["son"]["palier"], 5)
         ct = f["qualite"]["chez_toi"]
-        self.assertTrue(ct.startswith("Chez toi : ") and "Dolby Atmos sans perte transmis tel quel à ta barre" in ct)
+        # audits-20261227 : afficheur de la barre non consigné (vu_afficheur absent) : « qui devrait arriver », jamais « transmis tel quel »
+        self.assertTrue(ct.startswith("Chez toi : ") and "Dolby Atmos sans perte qui devrait arriver tel quel à ta barre" in ct)
+        self.assertNotIn("transmis tel quel", ct)
         self.assertIn("reste à vérifier à l'écran", ct)        # FEL non vérifiée à l'écran
         for mot in ("FEL", "eARC", "bitstream", "passthrough", "TrueHD"):
             self.assertNotIn(mot, ct)
@@ -613,6 +638,83 @@ class Essais(unittest.TestCase):
         self.assertEqual(f["langues_phrases"]["langues"], "En anglais sur tous les épisodes.")
         self.assertNotIn("saisons", lire("fiches/film-23.json"))
 
+    def test_fiche_serie_episodes_fr(self):
+        """vague 3, lot 7 : champs AJOUTÉS (titre_fr, resume_fr, duree_min, image), absents quand inconnus ; rien de retiré ni renommé."""
+        eps = lire("fiches/serie-100.json")["saisons"][0]["episodes"]
+        self.assertEqual(eps[0], {"e": 1, "titre": "Pilote", "etat": "au_niveau", "st_fr": True, "titre_fr": "Le pilote", "duree_min": 47,
+                                  "image": "/data/fonctions/images/serie-100-ep-1-1.webp"})
+        self.assertEqual((eps[1].get("duree_min"), "titre_fr" in eps[1], "image" in eps[1]), (44, False, False))
+        self.assertEqual(set(eps[2]), {"e", "titre", "etat", "st_fr"})                       # rien dans le relevé : fiche d'avant
+        self.assertEqual((eps[3]["titre_fr"], "image" in eps[3]), ("Sans image", False))     # image annoncée mais fichier absent
+        self.assertEqual(set(eps[4]), {"e", "titre", "etat", "st_fr"})                       # valeurs abîmées : écartées
+        self.assertTrue(os.path.isfile(os.path.join(SORTIE, "images/serie-100-ep-1-1.webp")))   # images.py ne l'efface pas
+
+    def test_episodes_fr_releve(self):
+        """episodes_fr.py sur un faux réseau : Ombi (titres FR, appariement par date), Sonarr (durée, image), TMDb muet, budget, nuit."""
+        import base64, io as _io
+        from PIL import Image as _I
+        import episodes_fr as E
+        b = _io.BytesIO()
+        _I.new("RGB", (640, 360), (200, 100, 50)).save(b, "JPEG")
+        img = base64.b64encode(b.getvalue()).decode()
+        ep = lambda e, d, f=True: {"seasonNumber": 1, "episodeNumber": e, "airDate": d, "runtime": 45, "hasFile": f,
+                                   "images": [{"coverType": "screenshot", "remoteUrl": "https://artworks.thetvdb.com/e%d.jpg" % e}]}
+        faux = {"sonarr_series": [{"id": 1, "tmdbId": 100, "title": "Série", "status": "continuing", "statistics": {"episodeFileCount": 3}},
+                                  {"id": 2, "tmdbId": 200, "title": "Muette", "status": "ended", "statistics": {"episodeFileCount": 1}},
+                                  {"id": 3, "tmdbId": 300, "title": "Pas chez toi", "statistics": {"episodeFileCount": 0}}],
+                "sonarr_episodes": {"1": [ep(1, "2020-01-01"), ep(2, "2020-01-08"), ep(3, "2020-01-15"), ep(4, "2020-01-22", False)],
+                                    "2": [ep(1, "2019-01-01")]},
+                "ombi": {"100": {"seasonRequests": [{"seasonNumber": 1, "episodes": [
+                    {"episodeNumber": 1, "title": "Le pilote", "airDate": "2020-01-02T00:00:00Z"},
+                    {"episodeNumber": 2, "title": "Épisode 2", "airDate": "2020-01-08T00:00:00Z"},
+                    {"episodeNumber": 3, "title": "Mauvais numéro", "airDate": "2020-03-01T00:00:00Z"},
+                    {"episodeNumber": 4, "title": "Le bon par la date", "airDate": "2020-01-15T00:00:00Z"}]}]}},
+                "images": {"https://artworks.thetvdb.com/e%d.jpg" % i: img for i in (1, 2, 3)}}
+        rep = tempfile.mkdtemp(dir=TMP)
+        w(os.path.relpath(rep, TMP) + "/faux.json", faux)
+        os.environ["EPISODES_FR_SOURCE"] = os.path.join(rep, "faux.json")
+        E.CACHE, E.DOSSIER, E.PAUSE = os.path.join(rep, "cache.json"), os.path.join(rep, "images"), 0
+        try:
+            self.assertEqual(E.main(["--appliquer"]), 0)                     # 12:00 (date figée) : hors de la nuit, rien
+            self.assertFalse(os.path.exists(E.CACHE))
+            self.assertEqual(E.main(["--simuler", "--forcer"]), 0)
+            self.assertFalse(os.path.exists(E.CACHE))
+            self.assertEqual(E.main(["--appliquer", "--forcer"]), 0)
+            c = Fc_lire(E.CACHE)
+            x = c["series"]["100"]["eps"]
+            self.assertEqual(x["1-1"]["titre_fr"], "Le pilote")             # date à 1 jour près
+            self.assertNotIn("titre_fr", x["1-2"])                            # « Épisode 2 » : générique, écarté
+            self.assertEqual(x["1-3"]["titre_fr"], "Le bon par la date")    # numéros différents, même date
+            self.assertEqual((x["1-1"]["duree_min"], x["1-4"]["present"]), (45, False))
+            self.assertNotIn("resume_fr", x["1-1"])                           # pas de résumé français sans clé TMDb
+            self.assertIn("echec", c["series"]["200"])                        # Ombi muet : noté, réessayé le lendemain
+            self.assertNotIn("300", c["series"])                              # pas possédée
+            f = os.path.join(E.DOSSIER, "serie-100-ep-1-1.webp")
+            with _I.open(f) as im:
+                self.assertEqual(im.size, (300, 169))
+            self.assertFalse(os.path.exists(os.path.join(E.DOSSIER, "serie-100-ep-1-4.webp")))   # épisode absent : pas d'image
+            self.assertEqual(c["dernier"]["images"], 3)
+            m = os.path.getmtime(f)
+            self.assertEqual(E.main(["--appliquer", "--forcer", "--series", "100"]), 0)        # relu, image inchangée : pas refaite
+            self.assertEqual(Fc_lire(E.CACHE)["dernier"]["images"], 0)
+            self.assertEqual(os.path.getmtime(f), m)
+            # avec une clé TMDb : un appel par saison, résumé coupé ; TMDb muet pour 200
+            faux.update(tmdb_cle="essai", tmdb={"100/1": {"episodes": [{"episode_number": 1, "name": "Pilote (TMDb)", "air_date": "2020-01-01",
+                                                                         "overview": "mot " * 100, "runtime": 52, "still_path": None}]}})
+            w(os.path.relpath(rep, TMP) + "/faux.json", faux)
+            self.assertEqual(E.main(["--appliquer", "--forcer", "--series", "100,200"]), 0)
+            c = Fc_lire(E.CACHE)
+            x = c["series"]["100"]["eps"]["1-1"]
+            self.assertEqual((x["titre_fr"], x["duree_min"], c["series"]["100"]["source"]), ("Pilote (TMDb)", 52, "tmdb"))
+            self.assertTrue(len(x["resume_fr"]) <= E.RESUME_MAX + 1 and x["resume_fr"].endswith("…"))
+            self.assertIn("TMDb muet", c["series"]["200"]["echec"])
+            E.MAX_APPELS = 0                                                  # budget épuisé : rien n'est relu, pas d'erreur
+            self.assertEqual(E.main(["--appliquer", "--forcer", "--series", "100"]), 0)
+            self.assertEqual(Fc_lire(E.CACHE)["dernier"]["relues"], 0)
+        finally:
+            os.environ.pop("EPISODES_FR_SOURCE", None)
+            E.MAX_APPELS = int(os.environ.get("EPISODES_FR_APPELS", "120"))
+
     def test_demandes(self):
         d = lire("demandes.json")
         t = d["titres"]["film-30"]
@@ -647,8 +749,8 @@ class Essais(unittest.TestCase):
             self.assertTrue(x["_interne"]["comment"])
             self.assertTrue(x["phrase"])
         cb = next(x for x in e["scenarios"] if x["id"] == "corbeille_14_jours")
-        self.assertIn("en place depuis le 25/12", cb["titre"])
-        self.assertEqual(cb["en_place_depuis"], int(datetime.datetime(2026, 12, 25).timestamp()))
+        self.assertIn("en place depuis le 26/12", cb["titre"])
+        self.assertEqual(cb["en_place_depuis"], int(datetime.datetime(2026, 12, 26).timestamp()))
         aff = json.dumps([list(e["phrases"].values()), [x["phrase"] for x in e["scenarios"]], [x["titre"] for x in e["scenarios"]],
                           [r["libelle"] for r in e["repartition"]["wd"] + e["repartition"]["trident"]]], ensure_ascii=False).lower()
         for mot in ("trident", "radarr", "sonarr", "débrideur", "alldebrid", "decypharr", " wd"):

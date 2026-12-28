@@ -98,7 +98,7 @@ document.body.insertAdjacentHTML("beforeend",`<dialog id="rc" aria-labelledby="r
   <button type="button" class="gros" id="rc-pp" data-c="bascule" aria-label="Lecture ou pause">${ic("play","g")}</button><button type="button" data-c="avancer" data-n="10" aria-label="Avancer de 10 secondes">+10</button><button type="button" data-c="avancer" data-n="30" aria-label="Avancer de 30 secondes">+30</button></div>
  <div class="rc-lect2"><button type="button" id="rc-intro" data-c="passer_intro" hidden>${ic("skip-forward")} Passer l'intro</button><button type="button" id="rc-suiv" data-c="suivant" hidden>${ic("skip-forward")} Épisode suivant</button><button type="button" data-c="stop" aria-label="Arrêter la lecture">${ic("square")} Stop</button></div>
  <h3>Volume</h3>
- <div class="rc-vol"><button type="button" data-c="volume_moins" aria-label="Volume moins">${ic("volume-1")} Vol</button><button type="button" data-c="muet" id="rc-muet" aria-label="Muet">Muet<span class="niv" id="rc-niv" style="display:none"></span></button><button type="button" data-c="volume_plus" aria-label="Volume plus">${ic("volume-2")} Vol</button></div>
+ <div class="rc-vol"><button type="button" data-c="volume_moins" aria-label="Volume moins">${ic("volume-1")} Vol −</button><button type="button" data-c="muet" id="rc-muet" aria-label="Muet">Muet<span class="niv" id="rc-niv" style="display:none"></span></button><button type="button" data-c="volume_plus" aria-label="Volume plus">${ic("volume-2")} Vol +</button></div>
  <div id="rc-pistes"></div>
  <h3>Saisie de texte</h3>
  <form class="rc-texte" id="rc-texte" autocomplete="off"><input id="rc-t" type="text" maxlength="80" placeholder="Texte pour la recherche sur la télé" aria-label="Texte à envoyer au clavier de la télé" autocapitalize="off"><button type="submit">Envoyer</button></form>
@@ -121,7 +121,7 @@ function touche(c,extra){
   return file;
 }
 function rendreLien(d){
-  const l=document.getElementById("rc-lien"),ok=d&&d.joignable;l.className="rc-lien "+(ok?"on":"off");l.lastChild.textContent=ok?"télé connectée":(d&&d.message?"box injoignable":"hors ligne");
+  const l=document.getElementById("rc-lien"),ok=d&&d.joignable;l.className="rc-lien "+(ok?"on":"off");l.lastChild.textContent=ok?"Box : connectée":(d&&d.message?"Box : injoignable":"Hors ligne");   // audits-20261227 : la box ici, la TV juste dessous (tvlg.js) : un nom par appareil
 }
 function pastilles(q){return (q||[]).map(b=>`<span class="bd tech">${esc(b)}</span>`).join("")}
 function rendre(d){

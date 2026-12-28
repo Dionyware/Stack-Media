@@ -5,6 +5,9 @@ geste (jamais effacé ni modifié ensuite). Elle applique aussi à l'affichage s
   GET  /w/gouts                        -> {ok, phrase, ecartes[], voulus[]} (chaque ligne : sorte, valeur|cle, nom, phrase)
   GET  /w/gouts/sujets?type=&tmdb=     -> {ok, titre:{cle, etat}, genres[{valeur, etat}], personnes[{valeur, etat}]} ; etat : "", ecarte, voulu
   POST /w/gouts/geste                  {sorte, valeur|cle, geste: pas_pour_moi|plus_comme_ca|annuler, raison?, nom?}
+  GET  /w/gouts/depart                 -> {ok, montrer, notes, titres[{type, tmdb, titre, annee, poster}]} (vague 3, lot 16 : démarrage d'un profil
+                                          adulte qui a moins de DEPART_NOTES notes ; titres connus de pour-toi.json « depart », sans ceux déjà notés
+                                          ou écartés). Lecture seule : les notes passent ensuite par la route habituelle (/w/noter).
 Un titre écarté sort aussi des suggestions (même masque que « Pas intéressé ») ; rien n'est supprimé de la médiathèque."""
 import json, os, re, secrets, sys, time, urllib.parse
 
@@ -12,6 +15,9 @@ import images_loc
 
 RACINE = os.path.dirname(os.environ.get("DEMANDES_ETAT", "/data/etat.db"))
 GOUTS = os.path.join(RACINE, "intelligence", "gouts")
+FONCTIONS = os.environ.get("FONCTIONS_DOSSIER") or os.path.join(RACINE, "fonctions")
+DEPART_NOTES = 5          # lot 16 : en dessous de 5 notes, « Pour toi » a peu de prise ; la page propose d'en donner dix
+DEPART_MIN = 6            # moins de 6 titres à proposer : rien n'est proposé
 PROFIL_OK = re.compile(r"[a-z][a-z0-9-]{1,23}")
 CLE_OK = re.compile(r"(film|serie)-[1-9]\d{0,8}")
 GENRES = ("Action", "Aventure", "Animation", "Comédie", "Crime", "Documentaire", "Drame", "Familial", "Fantastique", "Histoire", "Horreur", "Musique", "Mystère", "Romance",
@@ -195,6 +201,32 @@ def noter(profil, c, masque=True):
     return "« %s » ne te sera plus proposé." % nom if s == "titre" else "« %s » passera après le reste." % nom
 
 
+def depart(profil):
+    """Lot 16 : titres connus à noter au démarrage d'un profil adulte ; jamais d'erreur (sans liste ou sans notes lisibles : rien proposé)."""
+    vide = {"ok": True, "montrer": False, "notes": 0, "titres": []}
+    m = sys.modules.get("notes")
+    try:
+        deja = m.toutes(profil) if m else None
+    except Exception:
+        deja = None
+    if not isinstance(deja, dict):
+        return vide
+    n = len(deja)
+    ecartes = titres_ecartes(profil)
+    out = []
+    for c in l_(lire(FONCTIONS, "pour-toi.json").get("depart")):
+        c = d_(c)
+        g, t = c.get("genre"), c.get("tmdb")
+        if g not in ("movie", "tv") or not isinstance(t, int) or isinstance(t, bool) or not 0 < t < 1e9 or not t_(c.get("titre")):
+            continue
+        if (g, t) in deja or (g, t) in ecartes:
+            continue
+        a = t_(c.get("affiche"))
+        out.append({"type": g, "tmdb": t, "titre": t_(c.get("titre"))[:120], "annee": c.get("annee") if isinstance(c.get("annee"), int) else None,
+                    "poster": a if a.startswith(("https://", "/w/img/")) else (images_loc.affiche(g, t, grande=False) or "")})
+    return {"ok": True, "montrer": n < DEPART_NOTES and len(out) >= DEPART_MIN, "notes": n, "titres": out[:20]}
+
+
 # ---------------------------------------------------------------- routes
 def _qui(h):
     f_ = sys.modules.get("foyer")
@@ -204,14 +236,17 @@ def _qui(h):
 
 
 def route(h, meth, chemin):
-    if chemin not in ("/w/gouts", "/w/gouts/sujets", "/w/gouts/geste") or (meth == "POST") != chemin.endswith("/geste") or meth not in ("GET", "POST"):
+    if chemin not in ("/w/gouts", "/w/gouts/sujets", "/w/gouts/geste", "/w/gouts/depart") or (meth == "POST") != chemin.endswith("/geste") or meth not in ("GET", "POST"):
         return False
     if not h.exiger_web():
         return True
     p, enf = _qui(h)
     if meth == "GET":
         if enf:
-            h.envoyer(200, {"ok": True, "ecartes": [], "voulus": []})
+            h.envoyer(200, {"ok": True, "montrer": False, "notes": 0, "titres": []} if chemin == "/w/gouts/depart" else {"ok": True, "ecartes": [], "voulus": []})
+            return True
+        if chemin == "/w/gouts/depart":
+            h.envoyer(200, depart(p))
             return True
         if chemin == "/w/gouts":
             h.envoyer(200, liste(p))

@@ -12,7 +12,7 @@ Marqueurs DTV-FICHE-* ; idempotent ; retour à l'octet près (à retirer AVANT u
 usage : patch-tv-fiche.py appliquer|retour|verifier DOSSIER_1080i | Includes_Buttons.xml Includes_DialogInfo.xml Includes_Labels.xml DialogVideoInfo.xml"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tvlib import Rempl, lancer
+from tvlib import Ancre, Perso, Rempl, lancer
 
 BOUTON = '''
     <include name="TV_Bouton_Principal"> <!-- DTV-FICHE-BOUTON -->
@@ -28,12 +28,23 @@ BOUTON = '''
                 <font>font_main_bold</font>
                 <textcolor>dialog_fg_100</textcolor>
                 <focusedcolor>FF15100A</focusedcolor>
-                <texturefocus colordiffuse="$VAR[ColorHighlight]" border="20">common/menu.png</texturefocus>
-                <texturenofocus colordiffuse="FF26262A" border="20">common/menu.png</texturenofocus>
+                <texturefocus colordiffuse="$VAR[ColorHighlight]" border="16">common/box.png</texturefocus>
+                <texturenofocus colordiffuse="FF26262A" border="16">common/box.png</texturenofocus>
             </control>
         </definition>
     </include>
 '''
+# 28/12 : common/menu.png est une pilule de 80 px de haut (rayon 34) ; avec border=20 sur un bouton de 57 px, ses bords sortaient en pointe.
+# common/box.png a des coins de 16 px exactement. L'ancienne version, déjà posée, est remplacée sur place.
+BOUTON_1 = BOUTON.replace('border="16">common/box.png', 'border="20">common/menu.png')
+
+
+def _bouton(t):
+    if BOUTON_1 in t: return t.replace(BOUTON_1, BOUTON)
+    if t.count('\n</includes>') != 1: raise Ancre('include du bouton principal : fin du fichier introuvable')
+    return t.replace('\n</includes>', BOUTON + '\n</includes>')
+
+
 LIRE_AV = ('                    <!-- Play/Browse -->\n                    <include content="Button_Underline_Switcher">\n                        <param name="id">4001</param>\n'
            '                        <param name="control">button</param>\n')
 LIRE_AP = ('                    <!-- Play/Browse -->\n                    <include content="TV_Bouton_Principal"><!-- DTV-FICHE-LIRE -->\n                        <param name="id">4001</param>\n'
@@ -48,7 +59,7 @@ LAB_AP = ('        <value condition="$EXP[Exp_IsFolder]">$LOCALIZE[1024]</value>
 PROV_AV = '        <!-- PROVENANCE-FICHE:debut -->\n        <control type="group">\n'
 PROV_AP = '        <!-- PROVENANCE-FICHE:debut -->\n        <control type="group">\n            <visible>false</visible><!-- DTV-FICHE-PROV -->\n'
 FICHIERS = {
-    'Includes_Buttons.xml': [Rempl('include du bouton principal', '\n</includes>', BOUTON + '\n</includes>')],
+    'Includes_Buttons.xml': [Perso('include du bouton principal', _bouton, lambda t: t.replace(BOUTON, '').replace(BOUTON_1, ''), lambda t: BOUTON in t)],
     'Includes_DialogInfo.xml': [Rempl('bouton Lire plein', LIRE_AV, LIRE_AP), Rempl('Options -> Plus', PLUS_AV, PLUS_AP)],
     'Includes_Labels.xml': [Rempl('Reprendre', LAB_AV, LAB_AP)],
     'DialogVideoInfo.xml': [Rempl('pastille de provenance de la fiche', PROV_AV, PROV_AP)],

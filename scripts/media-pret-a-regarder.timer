@@ -1,0 +1,10 @@
+# notifs-20261227 (point 4) : copié dans /etc/systemd/system/ après la fusion. Retour : systemctl disable --now media-pret-a-regarder.timer
+[Unit]
+Description=Pret a regarder : nouveaux episodes des series suivies, toutes les 15 minutes
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=15min
+
+[Install]
+WantedBy=timers.target

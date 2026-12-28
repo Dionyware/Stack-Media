@@ -1,0 +1,38 @@
+{
+ "_lisez_moi": "Données d'essai (essais-donnees-20261227) : extrait de config/qualite/animes-format-origine.json (non versionné, écrit en production), limité aux deux séries que vise image-origine-test.py. Lu seulement quand le vrai fichier est absent de MEDIA_STACK_RACINE (arbre de travail) ; en production l'essai lit le vrai fichier.",
+ "series": [
+  {
+   "sonarr_id": 91,
+   "titre": "Naruto Shippuden",
+   "plages": [
+    {
+     "de": 1,
+     "a": 53,
+     "format": "4:3",
+     "certitude": "sourcé",
+     "source": "Wikipédia (en), « Naruto: Shippuden season 3 » : la saison 3 (épisodes 54-71) est « the first season to be produced in 16:9 widescreen, instead of 4:3, which was the aspect ratio of all previous seasons » (consulté le 25/12/2026)"
+    },
+    {
+     "de": 54,
+     "a": 500,
+     "format": "16:9",
+     "certitude": "sourcé",
+     "source": "même source ; confirmé par la mesure du 25/12/2026 : fichiers actuels S01-S02 en 4:3 plein cadre, S03 et suivantes en 16:9 plein cadre, de deux sources différentes"
+    }
+   ]
+  },
+  {
+   "sonarr_id": 75,
+   "titre": "Dragon Ball Z",
+   "plages": [
+    {
+     "de": 1,
+     "a": 291,
+     "format": "4:3",
+     "certitude": "sourcé",
+     "source": "DVD Talk (critiques des coffrets Blu-ray « Level ») et Kanzenshuu : format d'origine 4:3, conservé par les Dragon Box et les Blu-ray « Level » ; les Blu-ray « Season » de Funimation sont recadrés en 16:9 (environ 20 % de l'image perdue)"
+    }
+   ]
+  }
+ ]
+}

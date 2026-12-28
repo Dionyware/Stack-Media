@@ -8,7 +8,9 @@ DEST=/storage/.kodi/userdata/keymaps/zz-bouton-marche-ignorer.xml
 MODE=${1:-}; [[ $MODE =~ ^--(simuler|appliquer|retour|verifier)$ && $# -eq 1 ]] || { echo "usage : $0 --simuler|--appliquer|--retour|--verifier" >&2; exit 2; }
 sec() { grep -m1 "^$1=" "$PILE/secrets/$2" | cut -d= -f2- | tr -d '\r\n'; }
 TMP=$(mktemp -d /dev/shm/bm.XXXXXX); chmod 700 "$TMP"; PRIS=0
-fin() { local rc=$?; [[ $PRIS == 1 ]] && grep -q '^box-bouton-marche' "$VERROU" 2>/dev/null && rm -f "$VERROU"; rm -rf "$TMP"; exit $rc; }; trap fin EXIT
+. "$PILE/scripts/garde-kodi.sh"   # reprise-20261227 : verrou pris par création exclusive (noclobber), rendu seulement s'il est encore le nôtre
+GK_VERROU=$VERROU
+fin() { local rc=$?; [[ $PRIS == 1 ]] && gk_rendre_verrou; rm -rf "$TMP"; exit $rc; }; trap fin EXIT
 sec COREELEC_PASSWORD media.env > "$TMP/pw"; printf '#!/bin/sh\ncat %s\n' "$TMP/pw" > "$TMP/ap"; chmod 700 "$TMP/ap"
 printf 'user = "%s:%s"\n' "$(sec KODI_WEB_USER apps.env)" "$(sec KODI_WEB_PASSWORD apps.env)" > "$TMP/curl"; H=$(sec COREELEC_HOST media.env)
 SO=(-o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$PILE/config/kodi-ssh/known_hosts -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive -o NumberOfPasswordPrompts=1 -o LogLevel=ERROR)
@@ -18,9 +20,9 @@ die() { echo "ERREUR : $*" >&2; exit 1; }
 [[ $(rssh hostname </dev/null) == CoreELEC ]] || die "hôte non CoreELEC"
 python3 -I -c 'import sys,xml.etree.ElementTree as E;E.parse(sys.argv[1])' "$SRC" || die "XML du kit invalide"
 garde() { local p i
-  p=$(rpc '{"jsonrpc":"2.0","id":1,"method":"Player.GetActivePlayers"}'); [[ $p == *'"result":[]'* ]] || die "lecture en cours : rien n'est écrit"
+  p=$(rpc '{"jsonrpc":"2.0","id":1,"method":"Player.GetActivePlayers"}'); [[ $p == *'"result":[]'* ]] || die "lecture en cours (ou Kodi muet) : rien n'est écrit"
   i=$(rpc '{"jsonrpc":"2.0","id":1,"method":"XBMC.GetInfoBooleans","params":{"booleans":["System.IdleTime(120)"]}}'); [[ $i == *'"System.IdleTime(120)":true'* ]] || die "box active depuis moins de 2 min"
-  [[ ! -e $VERROU ]] || die "KODI-VERROU présent"; echo "box-bouton-marche $TS" > "$VERROU"; PRIS=1; }
+  gk_prendre_verrou box-bouton-marche "$TS" || die "KODI-VERROU présent : $(head -c 120 "$VERROU" 2>/dev/null)"; PRIS=1; }
 case $MODE in
 --simuler) rssh "ls -l $DEST 2>&1; grep -n -E '<power>|<sleep>' /usr/share/kodi/system/keymaps/keyboard.xml" </dev/null; echo "ferait : copie d'avant, dépôt de $DEST, kodi-send Action(reloadkeymaps)" ;;
 --verifier) rssh "ls -l $DEST; cat $DEST | grep -E 'power|sleep'; grep -c 'reloadkeymaps\|Loaded keymap\|zz-bouton' /storage/.kodi/temp/kodi.log; grep -i 'zz-bouton' /storage/.kodi/temp/kodi.log | tail -3" </dev/null ;;

@@ -107,7 +107,8 @@ fi
 
 # ------------------------------------------------------------------ accès à la box
 for t in ssh tar zstd sha256sum python3 curl jq; do command -v "$t" >/dev/null || die "outil manquant : $t"; done
-TMP=$(mktemp -d /dev/shm/box-sauv.XXXXXX); chmod 700 "$TMP"; trap 'rm -rf "$TMP"' EXIT
+. "$PILE/scripts/garde-kodi.sh"; GK_VERROU=$VERROU   # reprise-20261227 : verrou pris par création exclusive (pid) pendant l'archive
+TMP=$(mktemp -d /dev/shm/box-sauv.XXXXXX); chmod 700 "$TMP"; trap 'gk_rendre_verrou; rm -rf "$TMP"' EXIT
 sec COREELEC_PASSWORD media.env > "$TMP/pw"; [[ -s $TMP/pw ]] || die "secret manquant : COREELEC_PASSWORD (media.env)"
 printf '#!/bin/sh\ncat %s\n' "$TMP/pw" > "$TMP/ap"; chmod 700 "$TMP/ap"
 KODI_USER=$(sec KODI_WEB_USER apps.env); KODI_PASS=$(sec KODI_WEB_PASSWORD apps.env)
@@ -140,6 +141,17 @@ if [[ $MODE == --appliquer ]]; then
   lect=$(printf 'user = "%s:%s"\n' "$KODI_USER" "$KODI_PASS" | curl -s -m 8 -K - -H 'Content-Type: application/json' \
     -d '{"jsonrpc":"2.0","method":"Player.GetActivePlayers","id":1}' "http://$H:8080/jsonrpc" 2>/dev/null | jq -r 'if .result then (.result|length) else "?" end' 2>/dev/null || echo "?")
   if [[ $lect != 0 && $lect != "?" ]]; then log "lecture en cours sur la box : sauvegarde reportée"; exit 0; fi
+  # reprise-20261227 (lot kodi-verrous, MATRICE P2) : « ? » (Kodi ne répond pas) continuait comme « aucune lecture ». Désormais : Kodi arrêté
+  # (pidof) = aucune lecture possible, on sauvegarde ; Kodi qui tourne sans répondre = état inconnu, traité comme une lecture (report).
+  if [[ $lect == "?" ]]; then
+    if rssh 'pidof kodi.bin >/dev/null 2>&1'; then log "Kodi tourne mais ne répond pas (état de lecture inconnu, traité comme une lecture) : sauvegarde reportée"; exit 0; fi
+    log "Kodi arrêté : aucune lecture possible, sauvegarde faite"
+  fi
+  # reprise-20261227 : KODI-VERROU PRIS pendant l'archive (aucun écrivain ne modifie les bases au milieu du tar) ; --ignorer-verrou : l'appelant le tient
+  if [[ $IGN == 0 ]] && ! gk_prendre_verrou media-box-sauvegarde "archive de la box"; then
+    [[ -e $VERROU ]] && { log "KODI-VERROU pris entre-temps : sauvegarde reportée"; exit 0; }
+    die "KODI-VERROU impossible à poser ($VERROU) : sauvegarde non faite"
+  fi
 fi
 
 # commande distante (busybox) : liste des fichiers = tar avec exclusions des caches régénérables

@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # tls-maison.sh : certificat HTTPS de la page « Mes demandes » (https://10.0.0.10:8484), autorité locale de la maison (assistant-20261219).
 #   --simuler   : affiche les dates d'expiration (autorité, certificat serveur), ne change rien
-#   --appliquer : renouvelle le certificat serveur (397 jours, IP:10.0.0.10) avec l'autorité existante, puis redémarre media-demandes
-#   --retour    : remet le certificat serveur précédent (copie .avant-<date>), puis redémarre media-demandes
+#   --appliquer : renouvelle le certificat serveur (397 jours, IP:10.0.0.10) avec l'autorité existante, puis redémarre media-demandes ET media-porte
+#   --retour    : remet le certificat serveur précédent (copie .avant-<date>), puis redémarre media-demandes ET media-porte
+# audits-20261227 : depuis pwa-flux-20261223, le HTTPS 8484 est servi par media-porte (compose.yaml : ports 8480/8484 publiés par la porte), qui ne
+#   lit le certificat qu'à son démarrage : redémarrer media-demandes seul laissait l'ancien certificat (expiré) sur 8484. media-demandes monte
+#   encore les mêmes fichiers (tls.py, 8443 interne) : redémarré aussi. Coupure de quelques secondes de « Mes demandes » : hors soirée.
 # La clé de l'autorité (secrets/tls/ca.key, 600 root) n'est jamais affichée ni copiée ailleurs. Le téléphone n'a rien à refaire
 # tant que l'autorité ne change pas (validité 10 ans).
 set -euo pipefail
@@ -24,13 +27,13 @@ case "${1:-}" in
     chown 985:966 demandes.key.neuf demandes.crt.neuf; chmod 600 demandes.key.neuf; chmod 644 demandes.crt.neuf
     # écriture en place (même inode) : les fichiers sont montés un par un dans le conteneur
     cat demandes.key.neuf > demandes.key; cat demandes.crt.neuf > demandes.crt; rm -f demandes.key.neuf demandes.crt.neuf
-    docker restart media-demandes >/dev/null
+    docker restart media-demandes media-porte >/dev/null   # audits-20261227 : la porte tient 8484 (certificat lu au démarrage)
     openssl x509 -in demandes.crt -noout -enddate ;;
   --retour)
     A=$(ls -1t demandes.crt.avant-* 2>/dev/null | head -1); [[ -n "$A" ]] || { echo "aucune copie précédente"; exit 1; }
     K=${A/crt/key}
     cat "$K" > demandes.key; cat "$A" > demandes.crt
-    docker restart media-demandes >/dev/null
+    docker restart media-demandes media-porte >/dev/null   # audits-20261227 : la porte tient 8484 (certificat lu au démarrage)
     openssl x509 -in demandes.crt -noout -enddate ;;
   *) echo "usage : $0 --simuler|--appliquer|--retour"; exit 2 ;;
 esac

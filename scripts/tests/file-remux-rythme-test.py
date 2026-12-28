@@ -4,7 +4,7 @@ envois ; toujours sous le plafond commun de la nuit (8 films, 400 Go) et la gard
 (qui passe par le vrai plafond commun comme ameliorer.traiter_film), aucune recherche, aucun réseau."""
 import datetime, importlib.util, json, os, sqlite3, sys, tempfile
 
-PILE = "/srv/media-stack"
+PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 T = tempfile.mkdtemp(prefix="file-remux-")
 os.environ["PLAFOND_NUIT_ETAT"] = T + "/plafond.json"
 os.environ["PLAFOND_NUIT_CONFIG"] = T + "/plafond-config.json"

@@ -28,7 +28,7 @@
 # Les fichiers de l'archive contiennent des secrets (passwords.xml, connman, clés SSH, sources SMB) : ils sont analysés, jamais affichés.
 # Variables : MEDIA_BOX_DEST, MEDIA_BOX_DEST2, MEDIA_BOX_ETAT (mêmes défauts que sauvegarde-box.sh), MEDIA_BOX_KIT (kit des add-ons maison),
 #             MEDIA_BOX_VERROU_ATTENTE (secondes).
-import json, os, re, shutil, signal, sqlite3, stat, statistics, subprocess, sys, tempfile, time, traceback, base64, fcntl, urllib.request
+import json, os, re, shutil, signal, sqlite3, stat, statistics, subprocess, sys, tempfile, time, traceback, fcntl
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -134,15 +134,6 @@ def purger_anciens():
 def lancer(cmd, **kw):
     # nice/ionice idle : la bibliothèque peut être lue par la box au même moment
     return subprocess.run(NICE + cmd, capture_output=True, **kw)
-
-
-def lire_env(fichier, cle):
-    try:
-        for l in (PILE / "secrets" / fichier).read_text(errors="replace").splitlines():
-            if l.startswith(cle + "="): return l.split("=", 1)[1].strip()
-    except OSError:
-        pass
-    return ""
 
 
 def lire_etat(nom):
@@ -744,15 +735,18 @@ def controles(racine, a, wants=()):
 
 
 def kodi(res):
-    """Comparaison informative avec la box (JSON-RPC, méthodes Get* uniquement)."""
-    hote = lire_env("media.env", "COREELEC_HOST")
-    u, pw = lire_env("apps.env", "KODI_WEB_USER"), lire_env("apps.env", "KODI_WEB_PASSWORD")
-    if not (hote and u and pw): info("comparaison avec la box : hôte ou identifiants absents"); return
-    auth = "Basic " + base64.b64encode(("%s:%s" % (u, pw)).encode()).decode()
+    """Comparaison informative avec la box (JSON-RPC, méthodes Get* uniquement).
+    audits-20261227 : box en pause d'absence (config/BOX-ABSENTE, MATRICE n°100) = comparaison sautée, rien envoyé ; la restauration à blanc,
+    elle, est faite (code inchangé). Transport lib_commun.kodi_rpc (COREELEC_HOST puis repli, identifiants de apps.env jamais affichés, liste
+    noire) au lieu d'une copie locale (AUDIT-COHERENCE §3 proposition 3, M14)."""
+    sys.path.insert(0, str(PILE / "scripts"))
+    import lib_commun as lc
+    if lc.box_absente():
+        info("box en pause d'absence : comparaison sautée (rien n'est envoyé à la box)"); return
+    if not (lc.env("KODI_WEB_USER") and lc.env("KODI_WEB_PASSWORD")):
+        info("comparaison avec la box : identifiants absents"); return
     def rpc(m, p):
-        q = urllib.request.Request("http://%s:8080/jsonrpc" % hote, data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": m, "params": p}).encode(),
-                                   headers={"Content-Type": "application/json", "Authorization": auth})
-        with urllib.request.urlopen(q, timeout=8) as r: return json.load(r)["result"]["limits"]["total"]
+        return lc.kodi_rpc(m, p, timeout=8)["limits"]["total"]
     try:
         f = rpc("VideoLibrary.GetMovies", {"limits": {"start": 0, "end": 1}})
         e = rpc("VideoLibrary.GetEpisodes", {"limits": {"start": 0, "end": 1}})

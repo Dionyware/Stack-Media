@@ -4,8 +4,10 @@
 Volets : collections de la base de films telles que Radarr les connaît (tous les volets, possédés ou non) ; univers à ordre de l'histoire
 connu (liste UNIVERS de scripts/collections-calcul.py, reprise telle quelle) : ils réunissent plusieurs collections.
 Pour chaque saga : ordre de sortie, ordre de l'histoire quand il diffère, ce qui est possédé, vu par profil, prochain à regarder par
-profil, ce qui manque (avec date si à venir), qualité de chaque volet et volet en dessous des autres."""
-import importlib.util, os, statistics
+profil, ce qui manque (avec date si à venir), qualité de chaque volet et volet en dessous des autres.
+Titres (finitions du 26/12) : le titre français passe devant le titre anglais quand il est déjà connu, sans réseau : cache de la page
+(data/dispo.db, fiches de la base de films en français), puis le relevé de nuit plafonné d'episodes_fr.py (titres-films-fr, même cache d'état)."""
+import importlib.util, json, os, re, statistics
 
 import fonctions_commun as F
 
@@ -59,6 +61,44 @@ def _date_volet(D, tmdb, annee, statut):
     return None, False, ("Sorti en %s, pas chez toi." % annee) if annee else "Pas chez toi."
 
 
+TITRES_FR = os.path.join(F.ETAT, "titres-films-fr.json")
+
+
+def titres_fr(ids, dispo_db=None, cache=None):
+    """{tmdb: titre français} sans réseau : cache de la page (« movie:<id> », puis films des sagas « saga:movie:<id> »), puis le relevé de nuit."""
+    ids = sorted({int(i) for i in ids if str(i).isdigit()})
+    out, sagas = {}, {}
+    ok = lambda t: t.strip() if isinstance(t, str) and t.strip() and len(t) <= 200 and re.search(r"[A-Za-zÀ-ÿ]", t) else ""
+    try:
+        c = F.sqlite_ro(dispo_db or os.path.join(F.DATA, "dispo.db"))
+        try:
+            cles = ["movie:%d" % i for i in ids] + ["saga:movie:%d" % i for i in ids]
+            for n in range(0, len(cles), 400):
+                q = cles[n:n + 400]
+                for r in c.execute("SELECT cle, json FROM meta WHERE cle IN (%s)" % ",".join("?" * len(q)), q):
+                    try:
+                        v = json.loads(r["json"])
+                    except (TypeError, ValueError):
+                        continue
+                    if r["cle"].startswith("saga:"):
+                        for f in (v.get("films") or []) if isinstance(v, dict) else []:
+                            if isinstance(f, dict) and f.get("tmdb") in ids and ok(f.get("titre")):
+                                sagas.setdefault(f["tmdb"], ok(f["titre"]))
+                    elif isinstance(v, dict) and ok(v.get("titre")):
+                        out[int(r["cle"].split(":")[1])] = ok(v["titre"])
+        finally:
+            c.close()
+    except Exception:
+        pass
+    for i, t in sagas.items():
+        out.setdefault(i, t)
+    nuit = F.lire_json(cache or TITRES_FR, {}) or {}
+    for k, v in (nuit.get("films") or {}).items() if isinstance(nuit.get("films"), dict) else ():
+        if str(k).isdigit() and int(k) in ids and isinstance(v, dict) and ok(v.get("titre")):
+            out.setdefault(int(k), ok(v["titre"]))
+    return out
+
+
 def calculer(D):
     auj = D.auj.isoformat()
     # 1. volets bruts par collection
@@ -92,6 +132,7 @@ def calculer(D):
         del sagas[k]
     # 3. détail
     out, par_film = [], {}
+    fr = titres_fr({i for s_ in sagas.values() for i in s_["ids"]})        # finitions 26/12 : titres français déjà connus, sans réseau
     for s in sagas.values():
         volets = []
         for i in s["ids"]:
@@ -99,7 +140,7 @@ def calculer(D):
             f = D.film(i)
             possede = f["possede"]
             sortie = f.get("sortie") or (D.dates_film(i).get("salle_monde") or {}).get("date")
-            v = {"tmdb": i, "titre": f["titre"] or x.get("titre"), "annee": f["annee"] or x.get("annee"), "sortie": sortie,
+            v = {"tmdb": i, "titre": fr.get(i) or f["titre"] or x.get("titre"), "annee": f["annee"] or x.get("annee"), "sortie": sortie,
                  "duree_min": f["duree_min"] or x.get("duree"), "affiche": f["affiche"] or x.get("affiche"), "possede": possede,
                  "enfants": f["enfants"], "vu": {}}
             if possede:

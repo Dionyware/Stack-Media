@@ -1,0 +1,16 @@
+# lingarr-20261227 (accord jmorin du 27/12) : origine = scripts/media-st-traduire.service du dépôt (branche amelioration/lingarr-20261227),
+# copié dans /etc/systemd/system/. Retour : python3 -I /srv/media-stack/scripts/st-traduire-nuit.py --retour [--appliquer]
+[Unit]
+Description=Traduction locale de nuit des sous-titres anglais -> français (Bazarr -> Lingarr -> qwen4), 6 au plus, arret avant 07:00
+Documentation=file:///srv/media-stack/scripts/st-traduire-nuit.py
+After=media-stack.service media-lingarr-relais.service network-online.target
+OnFailure=media-notifier-echec@%n.service
+# tant que la branche n est pas fusionnee sur main, le script n existe pas sous /srv/media-stack/scripts : passage saute sans erreur
+ConditionPathExists=/srv/media-stack/scripts/st-traduire-nuit.py
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /srv/media-stack/scripts/st-traduire-nuit.py --appliquer
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=6h

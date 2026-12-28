@@ -24,7 +24,7 @@ document.head.insertAdjacentHTML("beforeend",`<style id="se-style">
 #se-bloc>ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .se-carte{background:var(--s1);border-radius:12px;overflow:hidden}
 #se-suite{display:grid;gap:10px;padding:16px;background:var(--s1);border-radius:12px}
-#se-suite .se-sur{display:flex;align-items:center;gap:8px;margin:0;font-size:12px;font-weight:600;letter-spacing:.02em;color:var(--laiton-txt,#D4A54A);text-transform:uppercase}
+#se-suite .se-sur{display:flex;align-items:center;gap:8px;margin:0;font-size:12px;font-weight:600;letter-spacing:.02em;color:var(--laiton,#D4A54A);text-transform:uppercase}
 #se-suite .se-sur span:first-child{flex:1}
 #se-suite h4{margin:0;font-size:16px;font-weight:600;font-variant-numeric:tabular-nums}
 #se-suite p{margin:0;font-size:14px;color:var(--t2);font-variant-numeric:tabular-nums}
@@ -45,6 +45,8 @@ html[data-theme="clair"] .se-pst.ok{color:#145C33}html[data-theme="clair"] .se-p
 .se-bande i.b{background:var(--t3);opacity:.6}
 .se-bande i.m{background:transparent;box-shadow:inset 0 0 0 1px var(--t3)}
 .se-bande i.a{background:transparent;box-shadow:none;outline:1px dashed var(--t3);outline-offset:-1px}
+.se-bande i.n{background:var(--t3);opacity:.25}
+#se-bloc>.se-fin{margin:0 0 4px;font-size:14px;color:var(--t2)}
 .se-c{padding:2px 16px 16px;display:grid;gap:14px}.se-c[hidden]{display:none}
 .se-c.entre{animation:se-entre .2s cubic-bezier(.2,.8,.2,1)}
 @keyframes se-entre{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
@@ -53,9 +55,11 @@ html[data-theme="clair"] .se-pst.ok{color:#145C33}html[data-theme="clair"] .se-p
 .se-ft{display:grid;grid-template-columns:84px 1fr;gap:10px;margin:0;font-size:14px}
 .se-ft dt{color:var(--t3)}.se-ft dd{margin:0;overflow-wrap:anywhere}.se-ft dd small{display:block;font-size:12px;color:var(--t2)}
 .se-ep{margin:10px 0 12px;color:var(--t1)}
+.se-i{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;margin:-12px -10px -12px -4px;padding:0;border:0;background:transparent;color:var(--t2);vertical-align:middle}
 .se-leg{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0;font-size:12px;color:var(--t2)}
 .se-leg span{display:inline-flex;align-items:center;gap:6px}.se-leg i{width:14px;height:6px;border-radius:2px;background:var(--t1)}
 .se-leg i.b{background:var(--t3);opacity:.6}.se-leg i.m{background:transparent;box-shadow:inset 0 0 0 1px var(--t3)}.se-leg i.a{background:transparent;outline:1px dashed var(--t3);outline-offset:-1px}
+.se-leg i.n{background:var(--t3);opacity:.25}
 .se-zone{display:grid;gap:8px}
 .se-zone button{min-height:48px;border-radius:12px;border:0;background:var(--s2);color:var(--t1);font-size:16px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:8px}
 .se-fait{display:grid;grid-template-columns:20px 1fr;gap:8px;margin:0;font-size:14px}.se-fait .ic{color:var(--ok);margin-top:2px}html[data-theme="clair"] .se-fait .ic{color:#145C33}
@@ -64,26 +68,47 @@ html[data-theme="clair"] .se-pst.ok{color:#145C33}html[data-theme="clair"] .se-p
 @media(min-width:900px){#se-suite,#se-bloc{margin-left:32px;margin-right:32px}}
 </style>`);
 
+/* lot 3 (vague 3) : 4e élément facultatif d'une ligne de fiche technique = la source, derrière un (i) (feuille commune) */
+const srcBt=x=>x?`<button type="button" class="se-i" data-se-src="${esc(x)}" aria-label="D'où vient cette information ?">${IC("info",16)}</button>`:"";
 function pastille(s){
+  if(enf()&&(s.repere==="Mélangée"||s.repere==="En dessous du reste"))return "";   /* vague 3, lot 13 : pas de repère de qualité pour Enfants */
   if(s.repere==="Absente")return `<span class="se-pst">Pas chez toi</span>`;
   if(s.repere==="À venir")return `<span class="se-pst">À venir</span>`;
-  if(s.repere==="Incomplète"||s.repere==="En cours")return `<span class="se-pst at">${s.repere} · ${s.presents} sur ${s.repere==="En cours"?s.nb:s.diffuses}</span>`;
+  if(s.repere==="Incomplète"||s.repere==="En cours")return `<span class="se-pst at">${s.repere} · ${s.presents} sur ${s.repere==="En cours"?s.nb-(s.non_suivis||0):s.diffuses-(s.non_suivis||0)}</span>`;   /* L2 (27/12) : sur les épisodes suivis */
   if(s.repere)return `<span class="se-pst at">${esc(s.repere)}</span>`;
   return "";
 }
 function bande(s){
-  const b=[...s.bande],n=c=>b.filter(x=>x===c).length,h=n("H"),bb=n("B"),m=n("M"),a=n("A");
-  return `<span class="se-bande" aria-hidden="true">${b.map(x=>`<i class="${{B:"b",M:"m",A:"a"}[x]||""}"></i>`).join("")}</span>
-    <span class="se-sr">${s.presents?`${h+bb} épisode${h+bb>1?"s":""} chez toi sur ${s.nb}`+(bb?`, dont ${bb} en qualité inférieure`:"")+(m?`, ${m} manquant${m>1?"s":""}`:"")+(a?`, ${a} pas encore diffusé${a>1?"s":""}`:""):"Aucun épisode chez toi"}</span>`;
+  const b=[...s.bande],n=c=>b.filter(x=>x===c).length,h=n("H"),bb=n("B"),m=n("M"),a=n("A"),ns=n("N");
+  return `<span class="se-bande" aria-hidden="true">${b.map(x=>`<i class="${{B:"b",M:"m",A:"a",N:"n"}[x]||""}"></i>`).join("")}</span>
+    <span class="se-sr">${s.presents?`${h+bb} épisode${h+bb>1?"s":""} chez toi sur ${s.nb}`+(bb?`, dont ${bb} en qualité inférieure`:"")+(m?`, ${m} manquant${m>1?"s":""}`:"")+(ns?`, ${ns} que tu ne suis pas`:"")+(a?`, ${a} pas encore diffusé${a>1?"s":""}`:""):"Aucun épisode chez toi"}</span>`;
 }
+/* L2 (27/12) : « vue » seulement si toute la saison diffusée est vue (avant : dès que les épisodes chez toi l'étaient) ;
+   les épisodes que tu ne suis pas sont dits à part, en gris, sans repère */
+const nsTxt=s=>s.non_suivis?` · ${s.non_suivis} que tu ne suis pas`:"";
+function saisonVue(s,V){const v=V&&V[String(s.n)];return !!(v&&v.vus&&s.diffuses&&v.vus>=s.diffuses)}
 function vusTxt(s,V){
   if(!s.presents)return `${s.nb} épisode${s.nb>1?"s":""}`;
-  const v=V&&V[String(s.n)];if(v&&v.vus){return v.vus>=s.presents?"vue":`${v.vus} vu${v.vus>1?"s":""} sur ${s.presents}`}
-  return `${s.presents} épisode${s.presents>1?"s":""}`;
+  const v=V&&V[String(s.n)];
+  if(v&&v.vus){
+    if(saisonVue(s,V))return "vue";
+    const nv=Math.min(v.vus,s.presents);
+    return nv>=s.presents&&s.presents<s.diffuses?`${nv} vu${nv>1?"s":""} sur ${s.presents} chez toi (${s.diffuses} dans la saison)`:`${nv} vu${nv>1?"s":""} sur ${s.presents}${nsTxt(s)}`}
+  return `${s.presents} épisode${s.presents>1?"s":""}${s.non_suivis?" chez toi":""}${nsTxt(s)}`;
+}
+/* L2 (27/12) : série terminée, arrêtée ou en cours, en mots (état de la fiche) ; rien si l'état n'est pas connu */
+const FIN={"ended":"fin","canceled":"arret","cancelled":"arret","returning series":"cours","in production":"cours","continuing":"cours"};
+function finTxt(D){
+  const k=FIN[String(D.o&&D.o.statut_tmdb||"").trim().toLowerCase()];if(!k)return "";
+  if(k==="cours")return "Toujours en cours";
+  const S=(D.r.saisons||[]).filter(s=>s.diffuses>0),tout=!enf()&&S.length&&S.every(s=>saisonVue(s,D.V));
+  if(tout)return k==="fin"?"Tu as tout vu : la série est terminée":"Tu as tout vu : pas de suite prévue";
+  const n=(D.r.total||{}).saisons;
+  return k==="fin"?(n?`Série terminée : ${n} saison${n>1?"s":""}`:"Série terminée"):"Arrêtée : pas de suite prévue";
 }
 function zone(s,D){
   const o=D.o;let h="";
-  if(!enf()&&s.demander)h+=D.dem[s.n]?`<p class="se-fait">${IC("check",18)}<span>C'est demandé. Tu la retrouves dans « En cours ».</span></p>`
+  if(!enf()&&s.demander)h+=D.dem[s.n]?`<p class="se-fait">${IC("check",18)}<span>C'est demandé. Tu la suis dans Plus › Demandes.</span></p>`
     :`<button type="button" data-se-dem="${s.n}">${IC("plus",18)}Demander la saison ${s.n}</button>`;
   if(!enf()&&s.chercher)h+=D.dem[s.n]?`<p class="se-fait">${IC("check",18)}<span>Recherche relancée pour les épisodes manquants.</span></p>`
     :`<button type="button" data-se-dem="${s.n}">${IC("search",18)}Chercher ${s.chercher>1?`les ${s.chercher} épisodes manquants`:"l'épisode manquant"}</button>`;
@@ -91,14 +116,16 @@ function zone(s,D){
   return h?`<div class="se-zone">${h}</div>`:"";
 }
 function carte(s,D){
-  const ouv=OUV.has(s.n),exc=s.phrase,id="se-c-"+s.n;
-  const leg=s.presents&&/[BMA]/.test(s.bande)?`<p class="se-leg" aria-hidden="true"><span><i></i>meilleure qualité de la saison</span>${s.bande.includes("B")?'<span><i class="b"></i>en dessous</span>':""}${s.bande.includes("M")?'<span><i class="m"></i>pas chez toi</span>':""}${s.bande.includes("A")?'<span><i class="a"></i>pas encore diffusé</span>':""}</p>`:"";
+  const ouv=OUV.has(s.n),id="se-c-"+s.n;
+  /* vague 3, lot 13 : pour Enfants, seulement ce qui manque ou arrive (première phrase), jamais la qualité */
+  const exc=!enf()?s.phrase:(s.repere==="Incomplète"||s.repere==="En cours")?(String(s.phrase||"").match(/^[^.]*\./)||[""])[0]:"";
+  const leg=s.presents&&/[BMAN]/.test(s.bande)?`<p class="se-leg" aria-hidden="true"><span><i></i>meilleure qualité de la saison</span>${s.bande.includes("B")?'<span><i class="b"></i>en dessous</span>':""}${s.bande.includes("M")?'<span><i class="m"></i>pas chez toi</span>':""}${s.bande.includes("N")?'<span><i class="n"></i>pas suivi</span>':""}${s.bande.includes("A")?'<span><i class="a"></i>pas encore diffusé</span>':""}</p>`:"";
   return `<li class="se-carte"><button type="button" class="se-t" aria-expanded="${ouv}" aria-controls="${id}" data-se-s="${s.n}">
      <span class="se-l1">Saison ${s.n} <small>${vusTxt(s,D.V)}</small>${pastille(s)}</span>
      <span class="se-l2">${esc(s.l2)}</span>${bande(s)}${IC("chevron-down",20)}</button>
    <div class="se-c" id="${id}" ${ouv?"":"hidden"}>
      ${exc?`<p class="se-rem">${IC(s.repere==="En cours"?"hourglass":"info",18)}<span>${esc(exc)}</span></p>`:""}
-     ${s.ft?`<dl class="se-ft">${s.ft.map(([t,a,b])=>`<dt>${esc(t)}</dt><dd>${esc(a)}${b?`<small>${esc(b)}</small>`:""}</dd>`).join("")}</dl>`:""}
+     ${s.ft?`<dl class="se-ft">${s.ft.map(([t,a,b,x])=>`<dt>${esc(t)}</dt><dd>${esc(a)}${srcBt(x)}${b?`<small>${esc(b)}</small>`:""}</dd>`).join("")}</dl>`:""}
      ${leg}${zone(s,D)}</div></li>`;
 }
 function rendreSuite(D,fi){
@@ -112,7 +139,7 @@ function rendreSuite(D,fi){
   const lib=`${sv.entame?"Reprendre":"Lire"} S${sv.s} É${sv.e} sur la TV`;
   z.innerHTML=`<p class="se-sur"><span>${sv.etat==="pas_chez_toi"?"Suite pas encore chez toi":"Épisode suivant"}</span>${sv.pret?`<span class="se-pst ok">${IC("check",14)}Prêt</span>`:`<span class="se-pst at">${IC("hourglass",14)}Pas encore là</span>`}</p>
     <h4 id="se-suite-t">Saison ${+sv.s} · épisode ${+sv.e}</h4>
-    <p>${sv.pret?esc(sv.qualite||"")||"Chez toi":sv.a_venir?(sv.libelle&&/ le /.test(sv.libelle)?"Diffusé le "+esc(sv.libelle.split(" le ").pop())+".":"Pas encore diffusé : il arrivera tout seul."):"Pas encore chez toi."}${sv.entame?" · commencé":""}</p>
+    <p>${sv.pret?(!enf()&&esc(sv.qualite||""))||"Chez toi":sv.a_venir?(sv.libelle&&/ le /.test(sv.libelle)?"Diffusé le "+esc(sv.libelle.split(" le ").pop())+".":"Pas encore diffusé : il arrivera tout seul."):"Pas encore chez toi."}${sv.entame?" · commencé":""}</p>
     ${sv.pret&&!deja?`<button type="button" class="se-lire" data-se-lire>${IC("tv",18)}${lib}</button>`:!sv.pret?`<button type="button" class="se-lire sec" data-se-eps="${+sv.s}">Voir la saison ${+sv.s}</button>`:""}`;
 }
 function rendre(D){
@@ -123,7 +150,8 @@ function rendre(D){
   if(!b){b=document.createElement("section");b.id="se-bloc";b.setAttribute("aria-labelledby","se-bloc-t")}
   if(el.previousElementSibling!==b)el.before(b);
   const r=D.r,t=r.total||{};
-  const html=`<h3 id="se-bloc-t">Saisons</h3><p class="se-tot">${t.saisons} saison${t.saisons>1?"s":""} · ${t.presents} épisode${t.presents>1?"s":""} sur ${t.diffuses} chez toi${t.chez_toi<t.saisons?` · ${t.saisons-t.chez_toi} saison${t.saisons-t.chez_toi>1?"s":""} absente${t.saisons-t.chez_toi>1?"s":""}`:""}</p>
+  const fin=finTxt(D);
+  const html=`<h3 id="se-bloc-t">Saisons</h3>${fin?`<p class="se-fin">${esc(fin)}</p>`:""}<p class="se-tot">${t.saisons} saison${t.saisons>1?"s":""} · ${t.presents} épisode${t.presents>1?"s":""} sur ${t.diffuses} chez toi${t.non_suivis?` · ${t.non_suivis} que tu ne suis pas`:""}${t.chez_toi<t.saisons?` · ${t.saisons-t.chez_toi} saison${t.saisons-t.chez_toi>1?"s":""} absente${t.saisons-t.chez_toi>1?"s":""}`:""}</p>
     <ul>${r.saisons.map(s=>carte(s,D)).join("")}</ul>`;
   if(b.dataset.h!==html){b.dataset.h=html;b.innerHTML=html}
 }
@@ -155,7 +183,7 @@ async function demander(n,b){
   try{const r=await fetch("/w/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","X-Requested-With":"demandes"},
       body:JSON.stringify({profil:typeof profil!=="undefined"?profil:"parent",action:"telecharger",type:"tv",tmdb:+D.o.tmdb,saison:n})});
     const x=await r.json();
-    if(x.ok){D.dem[n]=1;if(typeof msg==="function")msg(s.demander?`Saison ${n} demandée : suivi dans « En cours ».`:"Recherche relancée.")}
+    if(x.ok){D.dem[n]=1;if(typeof msg==="function")msg(s.demander?`Saison ${n} demandée : suivi dans Plus › Demandes.`:"Recherche relancée.")}
     else if(typeof msg==="function")msg(x.message||"Demande impossible pour l'instant.")}
   catch(e){if(typeof msg==="function")msg("Service injoignable pour l'instant.")}
   b.disabled=false;b.removeAttribute("aria-busy");rendre(D);
@@ -173,11 +201,15 @@ async function ficheEpisode(e){
   const au=p.querySelector(".ep-aud"),al=p.querySelector(".st-alerte");
   const l=f.ft.filter(([t])=>!(t==="Sous-titres"&&al)&&!(t==="Langues"&&au&&!f.langues_connues));
   if(au&&f.langues_connues){const b=[au.nextSibling,au.previousSibling].find(x=>x&&x.nodeName==="BR");if(b)b.remove();au.remove()}
-  const h=`<dl class="se-ft se-ep">${l.map(([t,a,b])=>`<dt>${esc(t)}</dt><dd>${esc(t==="Taille"&&ep.fichier.taille_txt||a)}${b?`<small>${esc(b)}</small>`:""}</dd>`).join("")}</dl>`;
+  const h=`<dl class="se-ft se-ep">${l.map(([t,a,b,x])=>`<dt>${esc(t)}</dt><dd>${esc(t==="Taille"&&ep.fichier.taille_txt||a)}${srcBt(x)}${b?`<small>${esc(b)}</small>`:""}</dd>`).join("")}</dl>`;
   const av=[...p.children].find(x=>x.matches(".vx-entree,.tel"));if(av)av.insertAdjacentHTML("beforebegin",h);else p.insertAdjacentHTML("beforeend",h);
 }
 document.addEventListener("click",e=>{const d=e.target.closest("[data-detail]");if(d)setTimeout(()=>ficheEpisode(+d.dataset.detail).catch(()=>{}),0)});
 document.addEventListener("click",e=>{
+  const i=e.target.closest("[data-se-src]");
+  if(i){e.preventDefault();e.stopPropagation();if(!window.designFeuille)return;const f=window.designFeuille("se-source","D'où ça vient"),c=$(".d-feuille-c",f);
+    if(c){c.innerHTML=`<p style="margin:0 0 8px">${esc(i.closest("dd")&&i.closest("dd").firstChild?i.closest("dd").firstChild.textContent:"")}</p><p style="margin:0;color:var(--t2);font-size:14px">${esc(i.dataset.seSrc)}</p>`}
+    if(!f.open)f.showModal();return}
   const t=e.target.closest("[data-se-s]");
   if(t){const n=+t.dataset.seS;OUV.has(n)?OUV.delete(n):OUV.add(n);const c=document.getElementById("se-c-"+n),o=OUV.has(n);t.setAttribute("aria-expanded",o);
     if(c){c.hidden=!o;if(o){c.classList.remove("entre");void c.offsetWidth;c.classList.add("entre")}}
@@ -189,6 +221,68 @@ document.addEventListener("click",e=>{
   const l=e.target.closest("[data-se-lire]");
   if(l){const D=charger.D,sv=D&&D.r.suivant;if(sv&&window.lireTV)window.lireTV(D.o,+sv.s,+sv.e,l)}
 });
+/* ---------- finitions du 26/12 (lot 7, côté page) : épisodes en français dans la liste de la saison ----------
+   Ligne : vignette 16:9 de 120 px (chargée seulement quand elle devient visible), « 1. Titre » (français, sinon titre d'origine), la durée,
+   la jauge (vu ou en cours), et 2 lignes de résumé SEULEMENT si l'épisode est déjà vu dans ce profil (aucun divulgâchage). Toucher la ligne
+   ouvre le détail habituel ; les boutons passent dans « … ». Données : GET /w/serie/fr (serie.py ; profil Enfants : filtre commun).
+   Une ligne n'est réécrite que si son contenu change (clé gardée sur la ligne) : au repos, aucune écriture. */
+document.head.insertAdjacentHTML("beforeend",`<style id="se-fr-style">
+#f-options .ep.se-fr{grid-template-columns:minmax(0,1fr) auto;position:relative;align-items:start;padding:10px 0!important}
+#f-options .ep.se-fr>.no{position:absolute;left:4px;top:14px;z-index:1;font-size:0;min-width:0;gap:0}
+#f-options .ep.se-fr>.no .vu-ind{margin:0;width:28px;height:28px;background:rgba(0,0,0,.62);color:#fff}
+#f-options .ep.se-fr>.no .vu-ind.vu{color:#7EE2A8}#f-options .ep.se-fr>.no .vu-ind.encours{color:#F2C46B}
+#f-options .ep.se-fr .tt{display:grid!important;grid-template-columns:120px minmax(0,1fr);column-gap:12px;row-gap:2px;align-items:start;align-content:start;min-height:68px}
+#f-options .ep.se-fr .tt>*{grid-column:2}
+#f-options .ep.se-fr .tt>.se-vg{grid-column:1;grid-row:1/span 6}
+#f-options .ep.se-fr .tt>b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:16px;line-height:1.3}
+.se-vg{position:relative;display:block;width:120px;height:68px;border-radius:8px;overflow:hidden;background:var(--s2)}
+.se-vg img{display:block;width:100%;height:100%;object-fit:cover}
+.se-j{position:absolute;left:0;right:0;bottom:0;height:4px;background:rgba(0,0,0,.55)}.se-j b{display:block;height:100%;background:var(--laiton-fond,#D4A54A)}
+.se-du{font-size:14px!important;color:var(--t2);font-variant-numeric:tabular-nums}
+.se-rs{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:2px;font-size:14px!important;line-height:1.4;color:var(--t2)}
+#f-options .ep.se-fr .bt>button:not(.d-plus-ep){display:none!important}
+#f-options .ep.se-fr .bt{align-self:center}
+</style>`);
+const FR={};
+const profCour=()=>{try{return typeof profil!=="undefined"?String(profil):""}catch(e){return ""}};
+function epFr(){
+  const O=window.optFiche&&window.optFiche();
+  if(!O||!O.o||O.o.type!=="tv"||!O.d||O.d.refuse||!$("#fiche")||!$("#fiche").open)return;
+  const bloc=$("#f-options .bloc.eps");if(!bloc)return;
+  const tm=+O.o.tmdb,sa=+O.d.saison;if(!tm||!(sa>=0))return;
+  const k=tm+":"+sa+":"+profCour();
+  let c=FR[k];
+  if(!c||Date.now()-c.t>120000){
+    if(c&&c.encours)return;
+    c=FR[k]={t:Date.now(),d:c&&c.d||null,encours:true};
+    fetch(`/w/serie/fr?tmdb=${tm}&saison=${sa}`,{credentials:"same-origin"}).then(r=>r.ok?r.json():null).catch(()=>null)
+      .then(d=>{c.encours=false;c.d=d&&d.ok&&d.eps&&typeof d.eps==="object"?d.eps:(c.d||{});epFr()});
+    if(!c.d)return;
+  }
+  if(!c.d)return;
+  const FI=window.vusFiche&&window.vusFiche(),VS=FI&&FI.o&&+FI.o.tmdb===tm&&FI.d&&FI.d.saisons?FI.d.saisons[String(sa)]:null;
+  bloc.querySelectorAll(".ep[data-ep]").forEach(r=>{
+    const e=+r.dataset.ep,x=c.d[String(e)],tt=r.querySelector(":scope>.tt"),b=tt&&tt.querySelector(":scope>b");
+    if(!x||!tt||!b)return;
+    const vb=VS&&VS.episodes&&VS.episodes[String(e)],vu=!!x.vu||!!(vb&&vb.etat==="vu");
+    const p=vu?100:Math.max(+x.p||0,vb&&vb.etat==="encours"?+vb.pct||0:0);
+    const titre=`${e}. ${x.t||b.textContent.replace(/^\d+\. /,"")}`,du=+x.d>0?`${+x.d} min`:"",rs=x.vu&&x.r?String(x.r):"";
+    const cle=JSON.stringify([k,titre,du,x.i||"",rs,p]);
+    if(r.dataset.seFr===cle)return;
+    r.dataset.seFr=cle;r.classList.add("se-fr");
+    let vg=tt.querySelector(":scope>.se-vg");
+    const vh=`${x.i?`<img src="${esc(x.i)}" alt="" width="120" height="68" loading="lazy" decoding="async">`:""}${p>0?`<i class="se-j"><b style="width:${Math.min(100,Math.max(0,Math.round(p)))}%"></b></i>`:""}`;
+    if(!vg){vg=document.createElement("span");vg.className="se-vg";vg.setAttribute("aria-hidden","true");tt.prepend(vg)}
+    if(vg.dataset.h!==vh){vg.dataset.h=vh;vg.innerHTML=vh}
+    if(b.textContent!==titre)b.textContent=titre;
+    let d=tt.querySelector(":scope>.se-du");
+    if(du){if(!d){d=document.createElement("span");d.className="se-du";b.after(d)}if(d.textContent!==du)d.textContent=du}else if(d)d.remove();
+    let z=tt.querySelector(":scope>.se-rs");
+    if(rs){if(!z){z=document.createElement("span");z.className="se-rs";tt.appendChild(z)}if(z.textContent!==rs)z.textContent=rs}else if(z)z.remove();
+  });
+}
+window.serieEpisodesFr=epFr;
+{const fc=$("#f-corps");if(fc){let t=0;new MutationObserver(()=>{clearTimeout(t);t=setTimeout(()=>{try{epFr()}catch(e){}},60)}).observe(fc,{childList:true,subtree:true})}}
 {const prev=window.ficheReplisApres;window.ficheReplisApres=function(){if(prev)prev();try{charger()}catch(e){}}}
 {const f=$("#fiche");if(f)f.addEventListener("close",()=>{CLE="";charger.D=null;["#se-bloc","#se-suite"].forEach(q=>{const x=$(q);if(x)x.remove()})})}
 window.serieSaisons=()=>charger.D;

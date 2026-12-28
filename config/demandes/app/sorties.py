@@ -323,6 +323,19 @@ def est_auto(profil, genre, tmdb):
 
 
 # ---------------------------------------------------------------- sagas incomplètes (collections Radarr, lecture seule)
+def noms_sagas_fr():
+    """idees-20261226 : {identifiant TMDb de la collection: nom français}, d'après collections.json (rayons « saga-<id> » de collec.py,
+    recalculés chaque heure sur la station). Lecture seule ; module absent ou fichier illisible : {} (nom de Radarr, comme avant)."""
+    co = sys.modules.get("collec")
+    try:
+        d = co.donnees() if co and hasattr(co, "donnees") else None
+        L = d.get("collections") if isinstance(d, dict) else None
+        return {x["id"][5:]: x["titre"].strip() for x in L or [] if isinstance(x, dict) and isinstance(x.get("id"), str) and x["id"].startswith("saga-")
+                and isinstance(x.get("titre"), str) and x["titre"].strip()}
+    except Exception:
+        return {}
+
+
 def sagas(profil):
     def f():
         P = CTX["portail"]
@@ -337,9 +350,10 @@ def sagas(profil):
                 continue
             res.append((len(presents) / len(films), len(presents), c, presents, manq))
         res.sort(key=lambda r: (-r[0], -r[1], r[2].get("title") or ""))
-        sortie = []
+        sortie, noms = [], noms_sagas_fr()
+        tfr = getattr(P, "_titre_fr", None)
         for ratio, n, c, presents, manq in res:
-            nom = re.sub(r"\s*(Collection|- Saga|Saga)$", "", c.get("title") or "").strip()
+            nom = noms.get(str(c.get("tmdbId") or "")) or re.sub(r"\s*(Collection|- Saga|Saga)$", "", c.get("title") or "").strip()
             for m in sorted(manq, key=lambda m: m.get("year") or 0)[:2]:
                 tmdb = m.get("tmdbId")
                 if not tmdb:
@@ -348,7 +362,13 @@ def sagas(profil):
                 if profil == "enfants" and (not P.pour_enfants(genres, m.get("certification") or "") or P.exclu("movie", tmdb, m.get("title"))):
                     continue
                 poster = next((i.get("remoteUrl") for i in m.get("images") or [] if i.get("coverType") == "poster" and i.get("remoteUrl")), "")
-                x = P.carte_meta("movie", tmdb, {"titre": m.get("title"), "poster": poster, "annee": m.get("year"), "genres": genres,
+                # idees-20261226 : titre français de la fiche déjà en cache (préchauffée par fond()) ; Radarr ne donne que le titre anglais
+                # (« Despicable Me 4 », « Serial (Bad) Weddings » pour « Qu'est-ce qu'on a fait au Bon Dieu ? ») ; sans fiche : titre de Radarr
+                try:
+                    titre = tfr("movie", int(tmdb), m.get("title") or "?") if tfr else m.get("title")
+                except Exception:
+                    titre = m.get("title")
+                x = P.carte_meta("movie", tmdb, {"titre": titre, "poster": poster, "annee": m.get("year"), "genres": genres,
                                                   "raison": "Saga %s : tu en as %d sur %d" % (nom, len(presents), len(presents) + len(manq))}, profil)
                 x["saga"] = nom
                 sortie.append(x)

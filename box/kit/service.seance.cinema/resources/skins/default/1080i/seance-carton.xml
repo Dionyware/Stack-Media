@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Carton de séance (27/12/2026) : titre, heure de fin, compte à rebours. Fond noir (OLED), image du film très assombrie.
+     Indépendant du skin : images fournies par l'add-on ; polices font13, font14, font45, font60 (présentes dans Arctic Fuse 3, Estuary, Lumière).
+     Un seul bouton : OK = commencer tout de suite ; Retour = annuler (géré par seance_carton.py). -->
+<window>
+    <defaultcontrol always="true">10</defaultcontrol>
+    <zorder>5</zorder>
+    <controls>
+        <control type="image">
+            <width>1920</width>
+            <height>1080</height>
+            <texture colordiffuse="FF000000">seance-blanc.png</texture>
+        </control>
+        <control type="image">
+            <width>1920</width>
+            <height>1080</height>
+            <aspectratio>scale</aspectratio>
+            <texture colordiffuse="38FFFFFF" background="true">$INFO[Window.Property(Fond)]</texture>
+        </control>
+        <control type="label">
+            <left>160</left>
+            <top>300</top>
+            <width>1600</width>
+            <height>70</height>
+            <align>center</align>
+            <aligny>center</aligny>
+            <font>font45</font>
+            <textcolor>FFFFFFFF</textcolor>
+            <label>$INFO[Window.Property(Titre)]</label>
+        </control>
+        <control type="label">
+            <left>160</left>
+            <top>410</top>
+            <width>1600</width>
+            <height>110</height>
+            <align>center</align>
+            <aligny>center</aligny>
+            <font>font60</font>
+            <textcolor>FFFFFFFF</textcolor>
+            <label>$INFO[Window.Property(Fin)]</label>
+        </control>
+        <control type="label">
+            <left>160</left>
+            <top>540</top>
+            <width>1600</width>
+            <height>50</height>
+            <align>center</align>
+            <aligny>center</aligny>
+            <font>font13</font>
+            <textcolor>CCFFFFFF</textcolor>
+            <label>$INFO[Window.Property(Detail)]</label>
+        </control>
+        <control type="progress" id="20">
+            <left>660</left>
+            <top>660</top>
+            <width>600</width>
+            <height>6</height>
+            <texturebg colordiffuse="40FFFFFF">seance-blanc.png</texturebg>
+            <midtexture colordiffuse="FFFFFFFF">seance-blanc.png</midtexture>
+        </control>
+        <control type="button" id="10">
+            <left>660</left>
+            <top>700</top>
+            <width>600</width>
+            <height>96</height>
+            <align>center</align>
+            <aligny>center</aligny>
+            <font>font14</font>
+            <textcolor>FFFFFFFF</textcolor>
+            <focusedcolor>FF000000</focusedcolor>
+            <texturefocus colordiffuse="F2FFFFFF" border="40">seance-boite.png</texturefocus>
+            <texturenofocus colordiffuse="B3101010" border="40">seance-boite.png</texturenofocus>
+            <label>Commencer tout de suite</label>
+        </control>
+        <control type="label">
+            <left>160</left>
+            <top>820</top>
+            <width>1600</width>
+            <height>50</height>
+            <align>center</align>
+            <aligny>center</aligny>
+            <font>font13</font>
+            <textcolor>CCFFFFFF</textcolor>
+            <label>$INFO[Window.Property(Reste)]  ·  Retour : annuler</label>
+        </control>
+    </controls>
+</window>

@@ -47,8 +47,8 @@ rc=0; ep_controler "$W/depot" kit-v2026.12.24.1 "$W/signataires" 2>/dev/null || 
 "${G[@]}" -C "$W/depot" -c gpg.format=ssh -c user.signingkey="$W/cle-autorisee" tag -s -m "autre identité" kit-v2026.12.24.2
 rc=0; ep_controler "$W/depot" kit-v2026.12.24.2 "$W/signataires" 2>/dev/null || rc=$?; verif "bonne clé mais adresse réelle : refus (rc=$rc)" test "$rc" = 7
 
-PUB=/srv/media-stack/scripts/publier-github.sh
-VRAIE_CLE=/srv/media-stack/secrets/signature-kit.key
+PUB=${MEDIA_STACK_RACINE:-/srv/media-stack}/scripts/publier-github.sh   # essais-racine-20261227 : script essayé dans la racine choisie, défaut inchangé
+VRAIE_CLE=/srv/media-stack/secrets/signature-kit.key        # vraie clé de la station (présence seulement) : volontairement fixe
 if [[ ! -f $PUB || ! -f $VRAIE_CLE || $(id -u) != 0 ]]; then
   echo "### B. sautée : seulement sur la machine du mainteneur, en root (script de publication et clé de signature présents)"
 else

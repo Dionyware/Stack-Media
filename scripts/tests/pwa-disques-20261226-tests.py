@@ -331,7 +331,11 @@ def station(b, B):
     neuf = {k: x for k, x in tele().items() if " - Version disque" in k}
     v("les épisodes d'avant n'ont pas bougé", {k: x for k, x in tele().items() if k not in neuf} == avant)
     fiche = b.POOL + "/tv/Lost (2004) {tvdb-301} - Version disque/tvshow.nfo"
-    v("la télé reconnaît le dossier voisin par sa fiche", os.path.exists(fiche) and "themoviedb.org/tv/4607" in open(fiche).read())
+    # version-disque-20261226 (23b1615) : la fiche en fait une série À PART (uniqueid « station ») ; un identifiant TMDb la fusionnerait avec l'originale
+    t = open(fiche, encoding="utf-8").read() if os.path.exists(fiche) else ""
+    v("la télé reconnaît le dossier voisin par sa fiche (série à part, sans identifiant TMDb ni TVDB)", "<title>Lost (Version disque)</title>" in t
+      and re.findall(r"<uniqueid[^>]*>[^<]*</uniqueid>", t) == ['<uniqueid type="station" default="true">lost-version-disque</uniqueid>']
+      and not re.search(r"themoviedb|thetvdb|tmdb|tvdb|4607", t, re.I), t)
     b.lancer("--retour", "dernier")
     v("retour d'un épisode : la fiche reste pour l'autre", os.path.exists(fiche))
     b.lancer("--retour", "dernier")

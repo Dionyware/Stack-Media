@@ -2,12 +2,13 @@
 # -*- coding: utf-8 -*-
 """tls-expiration.py (revue-pm M-8, 19/12/2026) : rappel ntfy quand le certificat HTTPS de la page 8484 ou l'autorité de la maison expire bientôt.
 Certificat serveur : alerte à 60 jours (renouveler : scripts/tls-maison.sh --appliquer). Autorité : alerte à 180 jours. Lecture seule (aucune clé lue).
+audits-20261227 : le renouvellement redémarre media-porte (qui sert le HTTPS 8484 et ne lit le certificat qu'à son démarrage) et media-demandes.
 usage : tls-expiration.py [--simuler]   (minuterie media-tls-expiration.timer : chaque lundi 08:00 ; une alerte par semaine au plus tant que c'est vrai)"""
 import datetime, subprocess, sys
 
 sys.path.insert(0, "/srv/media-stack/scripts/qualite")
 D = "/srv/media-stack/secrets/tls"
-SEUILS = (("demandes.crt", 60, "certificat HTTPS de « Mes demandes » (8484) : scripts/tls-maison.sh --appliquer"),
+SEUILS = (("demandes.crt", 60, "certificat HTTPS de « Mes demandes » (8484, servi par media-porte) : scripts/tls-maison.sh --appliquer (relance media-porte et media-demandes)"),
           ("ca.crt", 180, "autorité de la maison : les téléphones devront réinstaller le certificat (/ca-maison.crt)"))
 
 

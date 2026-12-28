@@ -18,6 +18,11 @@
 # Secrets : jamais affichés ni passés en argument. Le mot de passe SSH transite par un fichier temporaire 600
 #   (sshpass -f si présent, sinon SSH_ASKPASS), supprimé à la sortie.
 # Test : KODI_FAUX=<dossier> remplace la box par un faux hôte local (voir scripts/tests/kodi-faux-hote/).
+# reprise-20261227 (lot kodi-verrous, MATRICE P1) : --appliquer et --retour ARRÊTENT Kodi. Avant tout arrêt : refus (code 75) pendant une lecture
+#   (pause comprise), si KODI-VERROU est pris, si la box est en pause d'absence, si quelqu'un a touché la télécommande il y a moins de 2 min, ou si
+#   Kodi tourne mais ne répond ni en HTTP ni en TCP 9090 (état inconnu = occupé) ; Kodi déjà arrêté = rien à protéger. KODI-VERROU pris (création
+#   exclusive, pid) jusqu'à la fin, rendu à la sortie. « --forcer » : un humain au terminal passe outre l'état inconnu ou les menus récents,
+#   jamais une lecture ni le verrou d'un autre (scripts/garde-kodi.sh). KIT_VERROU : autre chemin du verrou (essais sur faux hôte seulement).
 set -euo pipefail
 umask 077
 
@@ -34,12 +39,13 @@ ST=$R/storage
 UD=$ST/.kodi/userdata
 TS=$(date +%Y%m%d-%H%M%S)
 
-usage() { echo "usage : $0 --simuler | --appliquer | --retour [AAAAMMJJ-HHMMSS] | --changer-mdp-ssh --simuler|--appliquer" >&2; exit 2; }
-MODE=""; MDP=0; HORO=""
+usage() { echo "usage : $0 --simuler | --appliquer [--forcer] | --retour [AAAAMMJJ-HHMMSS] [--forcer] | --changer-mdp-ssh --simuler|--appliquer" >&2; exit 2; }
+MODE=""; MDP=0; HORO=""; FORCER=0
 for a in "$@"; do
   case $a in
     --simuler|--appliquer|--retour) [[ -z $MODE ]] || usage; MODE=$a ;;
     --changer-mdp-ssh) MDP=1 ;;
+    --forcer) FORCER=1 ;;
     [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]) HORO=$a ;;
     *) usage ;;
   esac
@@ -47,6 +53,9 @@ done
 [[ -n $MODE ]] || usage
 [[ $MDP == 1 && $MODE == --retour ]] && usage
 [[ -n $HORO && $MODE != --retour ]] && usage
+[[ $FORCER == 1 && ( $MODE == --simuler || $MDP == 1 ) ]] && usage
+export GARDE_KODI_VERROU=${KIT_VERROU:-$PILE/KODI-VERROU}     # reprise-20261227
+. "$PILE/scripts/garde-kodi.sh"
 
 etape() { printf '\n== %s\n' "$*"; }
 info()  { printf '  %s\n' "$*"; }
@@ -67,6 +76,7 @@ nettoyer() {
     echo "!! Échec (code $rc). Retour arrière : $0 --retour $TS" >&2
   fi
   [[ $SSH_MAITRE == 1 ]] && ssh "${SSHOPT[@]}" -O exit "$U@$H" >/dev/null 2>&1 || true
+  gk_rendre_verrou      # reprise-20261227 : après le redémarrage de Kodi ci-dessus
   rm -rf "$TMP"
   exit $rc
 }
@@ -127,6 +137,26 @@ kodi_arreter() {
   KODI_ARRETE=1; info "Kodi arrêté proprement (réglages écrits par Kodi)"
 }
 kodi_demarrer() { rssh "systemctl start kodi"; KODI_ARRETE=0; info "Kodi démarré"; }
+garde_box() {   # reprise-20261227 : avant le PREMIER arrêt de Kodi (--appliquer, --retour) ; le verrou est gardé jusqu'à la sortie
+  local e
+  [[ -e $GARDE_KODI_VERROU ]] && gk_refuser "KODI-VERROU déjà pris : $(head -c 120 "$GARDE_KODI_VERROU" 2>/dev/null) : rien n'a été fait"
+  [[ $FORCER == 1 ]] && ! gk_forcer_permis && gk_refuser "--forcer est réservé à un humain au terminal"
+  # « arrete » seulement sur une réponse explicite de la box : un échec SSH (code 255, sortie vide) n'est PAS « Kodi arrêté » (état inconnu)
+  e=$(rssh 'if pidof kodi.bin >/dev/null 2>&1; then echo actif; else echo arrete; fi' </dev/null 2>/dev/null || true)
+  if [[ $e == actif ]]; then [[ -n $TCP ]] || ouvrir_tunnel; e=$(py kodi lecture --http "$HTTP" ${TCP:+--tcp "$TCP"} 2>/dev/null || true)
+  elif [[ $e != arrete ]]; then e=inconnu; fi
+  case $e in
+    arrete) info "Kodi déjà arrêté : aucune lecture possible" ;;
+    libre) info "aucune lecture, télécommande au repos depuis 2 min" ;;
+    lecture) gk_refuser "lecture en cours sur la box (pause comprise) : Kodi n'est pas arrêté, rien n'a été fait (--forcer n'y change rien)" ;;
+    occupe) [[ $FORCER == 1 ]] || gk_refuser "télécommande utilisée il y a moins de 2 min : Kodi n'est pas arrêté, réessayer plus tard"
+            info "ATTENTION : --forcer : télécommande utilisée récemment, on continue" ;;
+    *) [[ $FORCER == 1 ]] || gk_refuser "Kodi tourne mais ne répond pas (HTTP ni TCP) : état de lecture inconnu, traité comme occupé ; un humain devant la télé peut relancer avec --forcer"
+       info "ATTENTION : --forcer : Kodi ne répond pas, on continue sur la parole de l'opérateur" ;;
+  esac
+  gk_prendre_verrou kodi-appliquer "${MODE#--} : arrêt de Kodi, kit" || gk_refuser "KODI-VERROU pris entre-temps : rien n'a été fait"
+  info "KODI-VERROU pris ($GK_PRIS)"
+}
 attendre() { py kodi attendre --http "$HTTP" ${TCP:+--tcp "$TCP"}; }
 pousser() {   # pousser FICHIER_LOCAL CHEMIN_DISTANT PERMS (écriture atomique)
   rssh "cat > '$2.claude-new' && chmod $3 '$2.claude-new' && mv -f '$2.claude-new' '$2'" < "$1"
@@ -136,6 +166,7 @@ pousser() {   # pousser FICHIER_LOCAL CHEMIN_DISTANT PERMS (écriture atomique)
 # ------------------------------------------------------------------ accès box
 EN_LIGNE=0
 etape "Accès à la box"
+[[ $MODE == --simuler || $MDP == 1 || ! -e $GK_ABSENTE ]] || gk_refuser "box en pause d'absence (config/BOX-ABSENTE) : rien n'est envoyé"   # reprise-20261227
 if joignable && ouvrir_ssh; then
   EN_LIGNE=1
   rssh "cat '$R/etc/os-release'" > "$TMP/os-release" || true
@@ -220,6 +251,7 @@ info "profil au démarrage : « $PNOM » ($PDIR) ; sources : $R_SRC ; base : $R_
 # ------------------------------------------------------------------ mode --retour
 if [[ $MODE == --retour ]]; then
   etape "Retour arrière"
+  garde_box       # reprise-20261227 : avant toute écriture sur la box
   if [[ -z $HORO ]]; then
     HORO=$(rssh "ls -1d '$ST'/backup-claude-* 2>/dev/null | tail -1" | sed 's#.*backup-claude-##')
     [[ -n $HORO ]] || HORO=$(ls -1d "$SAUV"/kodi-[0-9]* 2>/dev/null | tail -1 | sed 's#.*/kodi-##')
@@ -335,6 +367,8 @@ EOF
 fi
 
 # ------------------------------------------------------------------ mode --appliquer
+etape "Garde : lecture et KODI-VERROU"
+garde_box
 LOC=$SAUV/kodi-$TS; mkdir -p "$LOC"; chmod 700 "$LOC"
 exec > >(tee -a "$LOC/journal.txt") 2>&1
 etape "Arrêt de Kodi"

@@ -20,9 +20,10 @@ NUITS = os.path.join(RACINE, "intelligence", "decisions", "nuits")
 PROFIL_OK = re.compile(r"[a-z][a-z0-9-]{1,23}")
 ID_OK = re.compile(r"[A-Za-z0-9_-]{3,60}")
 LIEN_OK = re.compile(r"#(fiche/(movie|tv)/\d{1,9}|nuit/\d{4}-\d\d-\d\d|notifications)")
-TYPES = ("sortie", "episode", "arrivee", "montee", "probleme", "info", "date", "annonce", "nuit", "ensemble")   # « ensemble » : proposition « À voir ensemble » (lot ensemble2)
+TYPES = ("sortie", "episode", "arrivee", "montee", "probleme", "info", "date", "annonce", "nuit", "ensemble", "pas_pret")   # « ensemble » : proposition « À voir ensemble » (lot ensemble2)
 PLURIEL = {"sortie": "sorties", "episode": "nouveaux épisodes", "arrivee": "arrivées chez toi", "montee": "meilleures versions", "date": "dates changées",
-           "annonce": "annonces", "probleme": "problèmes", "info": "nouvelles", "nuit": "nuits", "ensemble": "propositions à voir ensemble"}
+           "annonce": "annonces", "probleme": "problèmes", "info": "nouvelles", "nuit": "nuits", "ensemble": "propositions à voir ensemble",
+           "pas_pret": "soirs pas prêts"}   # vague 3, lot 15
 JOURS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre")
 PAR_PAGE = 20
@@ -64,13 +65,42 @@ def jour_txt(t, maintenant):
     return "%s %s %s" % (JOURS[a.tm_wday].capitalize(), "1er" if a.tm_mday == 1 else a.tm_mday, MOIS[a.tm_mon - 1])
 
 
+ESSAI = re.compile(r"^\s*\[ESSAI\]|\(EmailTest\)")   # vague3-audit : notification d'essai de la station (« ignorer ») : pas dans le centre de la page
+
+
+def mots(p):
+    """vague3-audit : pas d'anglais ni de nom de logiciel dans l'annonce d'une nouvelle version du système de la box."""
+    p = re.sub(r"\bNouvelle release CoreELEC(?: [\w.-]+)? : Release ([\w.-]+)", r"Nouvelle version du système de la box : \1", p)
+    return re.sub(r"\b[Rr]elease\b", "version", p)
+
+
+NOMS_FILES = (("qualite-audit", "le contrôle de qualité"), ("intelligence-suite", "la préparation des suites"), ("qualite-inventaire", "l'inventaire de qualité"),
+              ("la file des remux", "la file des copies intégrales du disque"), ("file-remux", "la file des copies intégrales du disque"))
+
+
+def mots_nuit(p):
+    """vague3-audit : la ligne du plafond de la nuit nomme des files de la station par leur nom interne (« qualite-audit », « intelligence-suite »)."""
+    for a, b in NOMS_FILES:
+        p = re.sub(r"(?<![\w-])%s(?![\w-])" % re.escape(a), b, p)
+    return p
+
+
 def phrase(e):
     """La phrase sans le titre répété, « S01E02 » dit « S1 · É2 »."""
     p, ti = t_(e.get("phrase")), t_(e.get("titre"))
     if ti:
         p = re.sub(r"^«\s*%s\s*»\s*:?\s*" % re.escape(ti), "", p)
     p = re.sub(r"\bS0*(\d+)E0*(\d+)\b", r"S\1 · É\2", p).replace(" ….", "…")
+    p = re.sub(r"\s*\(https?://[^\s)]*\)", "", p)                                                   # audit 26/12 : pas d'adresse brute à l'écran
+    p = re.sub(r"\s*\(?https?://[^\s)]*\)?|\s*\((?:h|ht|htt|https?)$", "", p)                      # vague 3 lot 12 : adresse nue, ou coupée en fin de phrase
+    p = re.sub(r"\s*Ouvre la page Santé \(bouton Ouvrir\) pour le détail\.?", "", p)              # ce bouton n'existe que dans la notification du téléphone
+    p = mots(p)
     return p[:1].upper() + p[1:]
+
+
+def titre(e):
+    """Le titre sans parenthèse d'adresse, même coupée en route (« … Release T5a (ht »)."""
+    return mots(re.sub(r"\s*\((?:h|ht|htt|https?|https?:\S*)$|\s*\(https?://[^\s)]*\)", "", t_(e.get("titre")))) or "Médiathèque"
 
 
 # ---------------------------------------------------------------- « lu »
@@ -105,15 +135,31 @@ def appliquer(elements, G):
     return elements
 
 
+def par_defaut(profil):
+    """Vague 3, lot 13 (constat 4) : types coupés par défaut, seulement quand le profil n'a pas de fichier de préférences.
+    Titulaire : rien ; second adulte : « nuit » (résumé de la station) ; enfant : « nuit » et « montee » (meilleures versions)."""
+    f_ = sys.modules.get("foyer")
+    try:
+        enf = bool(f_.enfant(profil)) if f_ else profil == "enfants"
+    except Exception:
+        enf = profil == "enfants"
+    if profil == "parent":
+        return {}
+    return {"nuit": False, "montee": False} if enf else {"nuit": False}
+
+
 def elements(profil):
     """Éléments affichables du profil (types coupés retirés, sauf une panne grave), du plus récent au plus ancien."""
     j = lire(NOTIFS, profil + ".json")
-    types = d_(lire(NOTIFS, "preferences", profil + ".json").get("types"))
+    pref = lire(NOTIFS, "preferences", profil + ".json")
+    types = d_(pref.get("types")) if pref else par_defaut(profil)
     L = []
     for e in l_(j.get("elements")):
         e = dict(d_(e))
         ty = e.get("type") if e.get("type") in TYPES else "info"
         if not ID_OK.fullmatch(t_(e.get("id"))) or not n_(e.get("quand")) or not (t_(e.get("titre")) or t_(e.get("phrase"))):
+            continue
+        if ESSAI.search(t_(e.get("titre"))) or ESSAI.search(t_(e.get("phrase"))):
             continue
         if types.get(ty) is False and e.get("grave") is not True:
             continue
@@ -129,7 +175,10 @@ def ligne(e):
     if g in ("movie", "tv") and isinstance(tm, int) and not isinstance(tm, bool):
         aff = images_loc.affiche(g, tm, grande=False) or (t_(e.get("affiche")) if t_(e.get("affiche")).startswith("https://") else "")
     li = t_(e.get("lien"))
-    return {"id": e["id"], "type": e["type"], "titre": t_(e.get("titre")) or "Médiathèque", "phrase": phrase(e), "court": t_(e.get("resume_court")), "affiche": aff,
+    ti, ph = titre(e), phrase(e)
+    if ph.rstrip(". ") and re.sub(r"^Alerte : ", "", ti).rstrip(". ") == ph.rstrip(". "):   # vague3-audit : la phrase redisait le titre mot pour mot
+        ph = ""
+    return {"id": e["id"], "type": e["type"], "titre": ti, "phrase": ph, "court": t_(e.get("resume_court")), "affiche": aff,
             "quand": int(e["quand"]), "lu": e["lu"], "lien": li if LIEN_OK.fullmatch(li) else "", "grave": e.get("grave") is True and e.get("clos") is not True,
             "clos": e.get("clos") is True, "retabli": e.get("retabli") is True}
 
@@ -254,12 +303,13 @@ def nuit(date=""):
             continue
         vus.add((ef, cle))
         g = ("movie" if m.group(1) == "film" else "tv") if m else ""
-        tas.setdefault(ef, []).append({"type": g, "tmdb": int(m.group(2)) if m else 0, "titre": re.sub(r"\s*\(\d{4}\)(?= S\d|$)", "", ti), "pourquoi": t_(x.get("pourquoi")),
+        tas.setdefault(ef, []).append({"type": g, "tmdb": int(m.group(2)) if m else 0, "titre": re.sub(r"\bS0*(\d+)E0*(\d+)\b", r"S\1 · É\2", re.sub(r"\s*\(\d{4}\)(?= S\d|$)", "", ti)),   # vague3-audit : « S01E01 » dit « S1 · É1 »
+                                        "pourquoi": t_(x.get("pourquoi")),
                                        "affiche": images_loc.affiche(g, int(m.group(2)), grande=False) if m else ""})
     connus = {k for k, _ in EFFETS}
     r["nuit"] = {"nuit": date, "libelle": nuit_txt(date), "ouverte": d.get("close") is not True, "phrase": t_(res.get("phrase")) or "Nuit calme.",
                  "faits": [t_(d_(x).get("texte")) for x in l_(res.get("faits")) if t_(d_(x).get("texte"))], "laisses": [t_(d_(x).get("texte")) for x in l_(res.get("laisses")) if t_(d_(x).get("texte"))],
-                 "plafond": t_(d_(d.get("plafond")).get("ligne")),
+                 "plafond": mots_nuit(t_(d_(d.get("plafond")).get("ligne"))),
                  "groupes": [{"titre": n, "effet": k, "items": tas[k][:60]} for k, n in EFFETS if tas.get(k)] + [{"titre": "Autres", "effet": "autre", "items": sum((v for k, v in tas.items() if k not in connus), [])[:60]}] * any(k not in connus for k in tas)}
     return r
 
