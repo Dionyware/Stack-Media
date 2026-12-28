@@ -1,0 +1,11 @@
+# durees-taches-20261228
+[Unit]
+Description=Relevé des durées des tâches media-* : toutes les 15 minutes
+
+[Timer]
+OnCalendar=*:07/15
+AccuracySec=30s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

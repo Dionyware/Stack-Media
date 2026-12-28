@@ -85,6 +85,69 @@ def ecrire_sup(chemin, repliques):
     open(chemin, "wb").write(bytes(out))
 
 
+# ------------------------------------------------------------ fabrication d'un faux VobSub (DVD : .idx + .sub)
+def rle_dvd_ligne(row):
+    nibs = []; x = 0; w = len(row)
+    while x < w:
+        c = int(row[x]); n = 1
+        while x + n < w and row[x + n] == c and n < 255:
+            n += 1
+        if x + n == w and n > 3:
+            v = c; k = 4                                   # longueur 0 : jusqu'au bout de la ligne
+        else:
+            v = (n << 2) | c; k = 1 if n < 4 else 2 if n < 16 else 3 if n < 64 else 4
+        nibs += [(v >> (4 * (k - 1 - j))) & 15 for j in range(k)]
+        x += n
+    if len(nibs) % 2:
+        nibs.append(0)
+    return bytes((nibs[k] << 4) | nibs[k + 1] for k in range(0, len(nibs), 2))
+
+
+def spu(ind, x, y, duree):
+    h, w = ind.shape
+    haut = b"".join(rle_dvd_ligne(ind[k]) for k in range(0, h, 2)); bas = b"".join(rle_dvd_ligne(ind[k]) for k in range(1, h, 2))
+    o_haut = 4; o_bas = 4 + len(haut); ctl = o_bas + len(bas)
+    x2, y2 = x + w - 1, y + h - 1
+    c1 = struct.pack(">HH", 0, 0) + bytes([0x03, 0x32, 0x10, 0x04, 0xFF, 0xF0, 0x05,
+         x >> 4, ((x & 15) << 4) | (x2 >> 8), x2 & 0xFF, y >> 4, ((y & 15) << 4) | (y2 >> 8), y2 & 0xFF, 0x06]) + struct.pack(">HH", o_haut, o_bas) + bytes([0x01, 0xFF])
+    o2 = ctl + len(c1)
+    c1 = c1[:2] + struct.pack(">H", o2) + c1[4:]
+    c2 = struct.pack(">HH", int(duree * 90000 / 1024), o2) + bytes([0x02, 0xFF])
+    corps = haut + bas + c1 + c2
+    return struct.pack(">HH", 4 + len(corps), ctl) + corps
+
+
+def pes(payload, pts):
+    out = bytearray(); premier = True
+    while payload or premier:
+        part = payload[:2000]; payload = payload[2000:]
+        if premier:
+            p = int(pts * 90000); ts = bytes([0x21 | ((p >> 29) & 0x0E), (p >> 22) & 0xFF, 0x01 | ((p >> 14) & 0xFE), (p >> 7) & 0xFF, 0x01 | ((p << 1) & 0xFE)])
+            ent = bytes([0x81, 0x80, 5]) + ts
+        else:
+            ent = bytes([0x81, 0x00, 0])
+        corps = ent + b"\x20" + part
+        out += b"\x00\x00\x01\xba\x44\x00\x04\x00\x04\x01\x01\x89\xc3\xf8" + b"\x00\x00\x01\xbd" + struct.pack(">H", len(corps)) + corps
+        premier = False
+    return bytes(out)
+
+
+def ecrire_vobsub(base, repliques):
+    sub = bytearray(); ts = []
+    for debut, fin, lignes, ital in repliques:
+        ind = image_texte(lignes, ital)[:, :]
+        # DVD : 720 x 576, lettres deux fois plus petites que le PGS d'essai
+        im = Image.fromarray(ind * 80).resize((ind.shape[1] // 2, ind.shape[0] // 2), Image.NEAREST)
+        ind = (np.array(im) // 80).astype(np.uint8)
+        ts.append((debut, len(sub))); sub += pes(spu(ind, 40, 400, fin - debut), debut)
+    hms = lambda t: "%02d:%02d:%02d:%03d" % (int(t) // 3600, int(t) // 60 % 60, int(t) % 60, round(t * 1000) % 1000)
+    pal = ["000000", "f0f0f0", "202020"] + ["808080"] * 13
+    idx = "# VobSub index file, v7\nsize: 720x576\norg: 0, 0\nscale: 100%, 100%\nalpha: 100%\nsmooth: OFF\nfadein/out: 0, 0\n" \
+          "align: OFF at LEFT TOP\ntime offset: 0\nforced subs: OFF\npalette: " + ", ".join(pal) + "\ncustom colors: OFF, tridx: 0000, colors: 000000, 000000, 000000, 000000\n" \
+          "langidx: 0\n\nid: fr, index: 0\n" + "".join("timestamp: %s, filepos: %09x\n" % (hms(t), p) for t, p in ts)
+    open(base + ".idx", "w").write(idx); open(base + ".sub", "wb").write(bytes(sub))
+
+
 REPLIQUES = [
     (1.0, 3.5, ["Tout le monde dit que tout a changé."], True),
     (4.0, 6.0, ["Je le croyais, moi aussi..."], False),
@@ -116,6 +179,14 @@ verif("italique détecté (répliques 1 et 4)", [all(l["italique"] for l in a) f
       [[l["pente"] for l in a] for a in an])
 verif("points recomptés sur l'image", [[l["points"] for l in a] for a in an] == [[[1]], [[3]], [[], [1]], [[3]], [[3], [1]], [[]]],
       [[l["points"] for l in a] for a in an])
+# sous-titres « HDR » (remux 2160p, blanc à ~150) : lignes, italiques et points vus quand même (chaîne 1.3)
+sombres = [dict(i, palette={k: (tuple(int(c * 0.6) for c in rgb), a_) for k, (rgb, a_) in i["palette"].items()}) for i in imgs]
+an_s = [M.analyser(i)[1] for i in sombres]
+verif("HDR sombre : mêmes lignes, italiques et points que le blanc", [[(l["italique"], l["points"]) for l in a_] for a_ in an_s]
+      == [[(l["italique"], l["points"]) for l in a_] for a_ in an], an_s)
+d3 = dict(imgs[0], objets=[(0, 0, 37, 10, bytes(np.pad(np.kron(np.array([[1, 0, 1, 0, 1]]), np.ones((6, 6), dtype=np.uint8)), ((2, 2), (2, 5)))
+          .astype(np.uint8).tobytes()))])
+verif("« ... » seuls reconnus (images sans lettres des sous-titres pour sourds)", M.analyser(d3)[1][0].get("points_seuls") == 3, M.analyser(d3)[1])
 verif("recaler : 'alors.' + image 3 points -> 'alors...'", M.recaler_points("alors.", [3]) == ("alors...", 1))
 verif("recaler : 'Bah....' + image 3 points", M.recaler_points("Bah....", [3])[0] == "Bah...")
 verif("recaler : point oublié en fin de ligne", M.recaler_points("Tu es", [3]) == ("Tu es...", 1))
@@ -155,6 +226,8 @@ q = M.qualite(bon + [{"debut": 5, "fin": 6, "texte": "<i></i>"}], 3, 0)
 verif("réplique vide -> a-revoir", q["statut"] == "a-revoir" and q["vides"] == 1, q)
 q = M.qualite([{"debut": 1, "fin": 2, "texte": "Xqzt wrrpl bflk |"}], 1, 0)
 verif("charabia et | -> a-revoir", q["statut"] == "a-revoir" and q["inconnus"] == 3 and q["suspects"] == 1, q)
+q_ = M.qualite([{"debut": 1, "fin": 2, "texte": "*-Vous avez deux messages."}], 1, 0)
+verif("« * » en tête (convention des sous-titres pour sourds) : pas suspect", q_["suspects"] == 0, q_)
 q = M.qualite(bon, 10, 0)
 verif("écart répliques/images -> a-revoir", q["statut"] == "a-revoir" and q["ecart_pct"] == 80.0, q)
 q = M.qualite([{"debut": 1, "fin": 2, "texte": "Eren arrive jusqu’au mur."}, {"debut": 3, "fin": 4, "texte": "Eren, viens."}], 2, 0)
@@ -271,7 +344,8 @@ p, r = M.choisir_piste([piste(2, "HDMV PGS", forcee=True)]); verif("complet : se
 p, r = M.choisir_piste([piste(2, "HDMV PGS", n=900), piste(3, "HDMV PGS", nom="Forcés", n=40)], "forcee"); verif("forcée : la piste forcée (nom) est choisie", p and p["id"] == 3, r)
 p, r = M.choisir_piste([piste(2, "HDMV PGS", forcee=True), piste(3, "SubRip/SRT", forcee=True)], "forcee"); verif("forcée : déjà en texte -> non concerné", p is None, r)
 p, r = M.choisir_piste([piste(2, "HDMV PGS", lang="eng", forcee=True)], "forcee"); verif("forcée : langue autre -> non concerné", p is None, r)
-p, r = M.choisir_piste([piste(2, "VobSub")]); verif("VobSub reconnu comme image (mais pas encore lu)", p and M.type_image(p) == "vobsub" and "vobsub" not in M.TRAITES, r)
+p, r = M.choisir_piste([piste(2, "VobSub")]); verif("VobSub reconnu comme image et pris en charge", p and M.type_image(p) == "vobsub" and "vobsub" in M.TRAITES, r)
+p, r = M.choisir_piste([piste(2, "VobSub", n=0), piste(3, "HDMV PGS", n=0)]); verif("PGS et VobSub : les deux lisibles, le plus fourni (égalité : premier)", p is not None, r)
 d = tempfile.mkdtemp(prefix="st-ocr-ext-")
 for n in ("Film (2020).mkv", "Film (2020).fr.srt", "Autre (2021).mkv", "Autre (2021).en.srt", "Autre (2021).fr.forced.srt"):
     open(os.path.join(d, n), "w").close()
@@ -283,6 +357,159 @@ verif("fenêtre : 03:00 dedans, 00:59 et 07:00 dehors", M.dans_fenetre(_dt.datet
       and not M.dans_fenetre(_dt.datetime(2026, 12, 28, 7, 0)))
 ent = {"type": "movie", "id": 5, "serieId": None, "mode": "forcee"}; e2 = dict(ent, type="episode", serieId=9, mode="complet")
 verif("rangement : films/ et forcee ; séries inchangées", M.chemins(ent) == ("films/5.fr.forcee.srt", "rapports/films/5.forcee.json") and M.chemins(e2)[0] == "9/5.fr.srt", (M.chemins(ent), M.chemins(e2)))
+
+print("6. VobSub (DVD .idx/.sub, ocr-vobsub-20261228)")
+VS = T + "/vs"; os.makedirs(VS)
+ecrire_vobsub(VS + "/essai", REPLIQUES)
+taille, pal, temps = M.lire_idx(VS + "/essai.idx")
+verif(".idx : taille, palette, 6 horodatages", taille == (720, 576) and pal[1] == (240, 240, 240) and len(temps) == 6 and temps[0] == (1.0, 0), (taille, pal[:3], temps[:2]))
+vs_sets, vs_err = M.lire_vobsub(VS + "/essai.idx", VS + "/essai.sub")
+vs_imgs, _f = M.images_sup(vs_sets)
+verif("VobSub : 6 images, aucun paquet illisible, horodatages (à 1/88 s près)", vs_err == 0 and len(vs_imgs) == 6
+      and all(abs(i["debut"] - r[0]) < 0.02 and abs(i["fin"] - r[1]) < 0.02 for i, r in zip(vs_imgs, REPLIQUES)),
+      [(i["debut"], i["fin"]) for i in vs_imgs])
+ind = (np.arange(37 * 9) % 3).reshape(9, 37).astype(np.uint8); ind[4, :] = 0; ind[5, 30:] = 2
+s1 = M.decoder_spu(spu(ind, 10, 20, 2.0))
+verif("RLE DVD relu à l'identique (champs entrelacés, fin de ligne)", s1 and (s1["x"], s1["y"], s1["w"], s1["h"]) == (10, 20, 37, 9) and s1["indices"] == ind.tobytes()
+      and abs(s1["fin_s"] - 2.0) < 0.02, s1 and (s1["w"], s1["h"]))
+verif("palette et transparence DVD", s1["couleurs"][:3] == (0, 1, 2) and s1["alphas"] == (0, 15, 15, 15), (s1["couleurs"], s1["alphas"]))
+verif("paquet tronqué : compté illisible, sans planter", (lambda d: M.lire_vobsub(VS + "/essai.idx", VS + "/tronque.sub")[1])(
+      open(VS + "/tronque.sub", "wb").write(open(VS + "/essai.sub", "rb").read()[:300])) >= 5)
+verif("VobSub agrandi x 2 pour Tesseract (PGS inchangé)", all(i["echelle"] == 2 for i in vs_imgs) and all(i["echelle"] == 1 for i in imgs))
+
+print("7. post-traitement 1.0 (notes, typographie, I/l/|, répliques vides)")
+POSTCAS = {
+    "# Monts et merveilles #": "♪ Monts et merveilles ♪",
+    "♫ Histoire éternelle ♬": "♪ Histoire éternelle ♪",
+    "* Il suffit d'y croire *": "♪ Il suffit d’y croire ♪",
+    "# Il suffit d'y croire": "♪ Il suffit d’y croire",
+    "|] suffit de croire à l'amour": "Il suffit de croire à l’amour",
+    "lci, Lumière.": "Ici, Lumière.",
+    "Pouf! Pouf!": "Pouf\u00a0! Pouf\u00a0!",
+    "Attention: elle arrive": "Attention\u00a0: elle arrive",
+    "Rendez-vous à 12:30 ici": "Rendez-vous à 12:30 ici",
+    "Quoi?!": "Quoi\u00a0?!",
+    "C'est l' heure, qu' il vienne": "C’est l’heure, qu’il vienne",
+    "<<Bonjour>>": "«\u00a0Bonjour\u00a0»",
+    "Bonjour , Belle": "Bonjour, Belle",
+    "# #": "",
+    "- *": "",
+    "J'arrive !": "J’arrive\u00a0!",
+    "*-Vous-avez-deux-messages.": "*-Vous-avez-deux-messages.",
+    "Nous voyez \\": "Nous voyez\u00a0!",
+    "- Ketebece \\": "- Ketebece\u00a0!",
+    "3x4=9.": "3 x 4 = 9.",
+    "Je gobais quatre douzaines d'œufs": "Je gobais quatre douzaines d’œufs",
+    "Laissez-le sortir ! I! est blessé.": "Laissez-le sortir\u00a0! Il est blessé.",
+    "Papa!": "Papa\u00a0!",
+    "* Histoire éternelle": "* Histoire éternelle",
+    "3 x 4 = 12": "3 x 4 = 12",
+}
+for a_, b_ in POSTCAS.items():
+    r = M.post_ligne(M.corriger_ligne(a_))
+    verif("post %r" % a_, r == b_, repr(r))
+for a_, b_ in CAS.items():
+    r = M.post_ligne(M.corriger_ligne(a_))
+    verif("post garde %r" % a_, r == b_, repr(r))
+B = {"version": 1, "chaine": M.CHAINE_OCR, "ensembles": 10, "fusions": 0, "images": [
+    {"debut": 1.0, "fin": 2.0, "lignes": [{"italique": False, "points": []}], "brut": "Bonjour.", "encre": 1},
+    {"debut": 2.1, "fin": 3.0, "lignes": [{"italique": False, "points": []}], "brut": "Bonjour.", "encre": 1},
+    {"debut": 4.0, "fin": 5.0, "lignes": [{"italique": True, "points": []}], "brut": "# #", "encre": 1},
+    {"debut": 6.0, "fin": 7.0, "lignes": [{"italique": False, "points": []}], "brut": "", "encre": 1},
+    {"debut": 8.0, "fin": 9.0, "lignes": [{"italique": False, "points": []}], "brut": "Au revoir!", "encre": 1},
+    {"debut": 9.2, "fin": 10.0, "lignes": [{"italique": False, "points": []}], "brut": "Au revoir!", "encre": 1}]}
+reps, q = M.assembler(B)
+verif("répliques : identiques rapprochées fusionnées, notes seules retirées", [r["texte"] for r in reps] == ["Bonjour.", "Au revoir\u00a0!"]
+      and reps[0]["fin"] == 3.0 and reps[1]["fin"] == 10.0 and q["fusions_identiques"] == 2 and q["images_texte_retire"] == 1, (reps, q))
+verif("écart = images à encre que Tesseract n'a pas lues (1 pour 2 répliques)", q["images_perdues"] == 1 and q["ecart_pct"] == 33.33, q)
+verif("aucune réplique vide, version du post-traitement notée", q["vides"] == 0 and q["post"] == M.POST, q)
+
+print("8. priorité de la file (séries en cours, films récents, le reste)")
+PR = T + "/priorite.json"; BZ = T + "/bazarr-etat.json"
+json.dump({"titres": [{"cle": "serie-1429", "titre": "L'Attaque des Titans", "pourquoi_bientot": "série en cours (parent, dernier vu S02E04)"},
+                      {"cle": "serie-31910", "titre": "Naruto", "pourquoi_bientot": "dans Ma liste (parent)"},
+                      {"cle": "film-57158", "titre": "Le Hobbit", "pourquoi_bientot": "goûts"}]}, open(PR, "w"))
+json.dump({"ancres": {"362696": [4, 8, "The Witcher"]}}, open(BZ, "w"))
+M.PRIORITE_PAGE = PR; M.ETAT_BAZARR_PRIO = BZ
+prio = M.priorites()
+verif("priorités lues (page : série en cours + ancre ; bazarr : ancre tvdb ; bientôt : films)", prio["series_tmdb"] == {1429: (2, 4)}
+      and prio["series_tvdb"] == {362696: (4, 8)} and 57158 in prio["bientot_tmdb"] and 31910 not in prio["series_tmdb"], prio)
+import time as _t
+maint = _t.time(); iso = lambda j: _dt.datetime.fromtimestamp(maint - j * 86400, _dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+def E(cle, typ, i, **k):
+    d = {"cle": cle, "type": typ, "id": i, "mode": "forcee" if cle.endswith(":forcee") else "complet", "serieId": None, "saison": None, "episode": None}
+    d.update(k); return d
+F = [("a-faire", E("movie:1", "movie", 1, ajout=iso(1), annee=1990, tmdbId=1)),
+     ("a-faire", E("movie:2", "movie", 2, ajout=iso(5), annee=2026, tmdbId=2)),
+     ("a-faire", E("movie:3", "movie", 3, ajout=iso(2), annee=2024, tmdbId=3)),
+     ("a-faire", E("movie:4", "movie", 4, ajout=iso(20), annee=2013, tmdbId=57158)),
+     ("a-faire", E("episode:10", "episode", 10, serieId=23, tmdbId=1429, tvdbId=267440, saison=2, episode=3, ajout=iso(900))),
+     ("a-faire", E("episode:11", "episode", 11, serieId=23, tmdbId=1429, tvdbId=267440, saison=2, episode=6, ajout=iso(900))),
+     ("a-faire", E("episode:12", "episode", 12, serieId=23, tmdbId=1429, tvdbId=267440, saison=2, episode=5, ajout=iso(900))),
+     ("a-faire", E("episode:20", "episode", 20, serieId=40, tmdbId=71912, tvdbId=362696, saison=4, episode=9, ajout=iso(3))),
+     ("a-faire", E("episode:30", "episode", 30, serieId=50, tmdbId=31910, tvdbId=1, saison=1, episode=1, ajout=iso(1))),
+     ("a-ameliorer", E("episode:13", "episode", 13, serieId=23, tmdbId=1429, tvdbId=267440, saison=2, episode=7, ajout=iso(900))),
+     ("a-faire", E("movie:2:forcee", "movie", 2, ajout=iso(5), annee=2026, tmdbId=2)),
+     ("a-ameliorer", E("movie:26", "movie", 26, ajout=iso(20), annee=2002, tmdbId=2899, statut_actuel="a-revoir"))]
+ordre = [e["cle"] for s_, e in sorted(F, key=lambda se: M.cle_priorite(se[1], se[0], prio, "recent", maint))]
+verif("ordre : séries en cours (après le dernier vu d'abord), films récents, le reste (« bientôt », Naruto puis le Hobbit, d'abord), à améliorer en dernier (« a-revoir » d'abord)",
+      ordre == ["episode:12", "episode:11", "episode:10", "episode:20", "movie:2", "movie:3", "movie:2:forcee", "episode:30", "movie:4", "movie:1", "movie:26", "episode:13"], ordre)
+M.PRIORITE_PAGE = T + "/absent.json"; M.ETAT_BAZARR_PRIO = T + "/absent2.json"
+verif("sources de priorité absentes : file quand même (films récents puis le reste)", M.priorites() == {"series_tmdb": {}, "series_tvdb": {}, "bientot_tmdb": {}})
+
+print("9. bout à bout VobSub (film, faux Radarr) et post-traitement refait sans relire la vidéo")
+if not (shutil.which("tesseract") and shutil.which("mkvmerge") and shutil.which("mkvextract") and os.path.isfile(modele)):
+    verif("outils présents", False, "partie 9 non jouée")
+else:
+    FB = T + "/bibf/Films/Film Essai (2001)"; os.makedirs(FB)
+    MKVF = FB + "/Film Essai (2001).mkv"
+    ecrire_vobsub(VS + "/f", REPLIQUES)
+    r = subprocess.run(["mkvmerge", "-q", "-o", MKVF, "--language", "0:fre", "--track-name", "0:法文", VS + "/f.idx"], capture_output=True, text=True)
+    verif("MKV d'essai VobSub fabriqué", r.returncode == 0 and os.path.exists(MKVF), r.stdout + r.stderr)
+    os.chmod(MKVF, 0o444); hf = hashlib.sha256(open(MKVF, "rb").read()).hexdigest(); bibf_av = fichiers(T + "/bibf")
+
+    class Radarr(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def do_GET(self):
+            if self.path.startswith("/api/v3/movie"):
+                d = [{"id": 91, "title": "Film Essai", "year": 2001, "tmdbId": 4242, "hasFile": True, "added": "2026-12-20T10:00:00Z",
+                      "movieFile": {"id": 910, "path": "/movies/Films/Film Essai (2001)/Film Essai (2001).mkv", "dateAdded": "2026-12-20T10:00:00Z"}}]
+                b_ = json.dumps(d).encode(); self.send_response(200); self.end_headers(); self.wfile.write(b_)
+            else:
+                self.send_response(404); self.end_headers()
+    srv2 = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Radarr); threading.Thread(target=srv2.serve_forever, daemon=True).start()
+    DON2 = T + "/donnees2/st-ocr"
+    ENV2 = dict(ENV, ST_OCR_DONNEES=DON2, ST_OCR_RADARR_URL="http://127.0.0.1:%d/api/v3" % srv2.server_address[1],
+                ST_OCR_CORRESPONDANCES=json.dumps({"/movies": T + "/bibf"}), ST_OCR_PRIORITE=PR, ST_OCR_BAZARR_PRIO=BZ)
+    open(KODI_ETAT, "w").write("libre")
+    c, o = lancer("--simuler", "--film", "91", env=ENV2)
+    verif("--simuler : film VobSub à faire, file affichée (groupe 2 : 2001 n'est pas récent)", c == 0 and "a-faire 1" in o and "g2" in o and not os.path.exists(DON2), o)
+    c, o = lancer("--appliquer", "--film", "91", env=ENV2)
+    s = open(DON2 + "/films/91.fr.srt", encoding="utf-8").read() if os.path.exists(DON2 + "/films/91.fr.srt") else ""
+    blocs = [b_ for b_ in s.strip().split("\n\n") if b_]
+    verif("VobSub --appliquer : 6 répliques, italiques, accents", c == 0 and len(blocs) == 6 and "<i>alors...</i>" in s and "château\u00a0?" in s, o + s)
+    ix = json.load(open(DON2 + "/index.json", encoding="utf-8")) if os.path.exists(DON2 + "/index.json") else {"entrees": {}}
+    e = ix["entrees"].get("movie:91", {})
+    verif("index : piste vobsub, S_VOBSUB, post et lecture brute notés", e.get("piste", {}).get("type") == "vobsub" and e["piste"].get("codec") == "S_VOBSUB"
+          and e.get("outil", {}).get("post") == M.POST and os.path.exists(DON2 + "/" + e["outil"].get("brut", "-")), e)
+    verif("VobSub : RIEN dans la bibliothèque, vidéo intacte", fichiers(T + "/bibf") == bibf_av and hashlib.sha256(open(MKVF, "rb").read()).hexdigest() == hf)
+    # post-traitement plus récent : refait depuis la lecture brute, sans mkvextract (vidéo rendue illisible pour le prouver)
+    e["outil"]["post"] = "0.9 (ancien)"; ix["entrees"]["movie:91"] = e
+    json.dump(ix, open(DON2 + "/index.json", "w", encoding="utf-8"), ensure_ascii=False)
+    c, o = lancer("--simuler", "--film", "91", env=ENV2)
+    verif("post-traitement ancien + lecture brute : « a-repasser »", "a-repasser 1" in o, o)
+    os.makedirs(T + "/sans-mkvextract", exist_ok=True); TEMOIN = T + "/mkvextract-appele"
+    open(T + "/sans-mkvextract/mkvextract", "w").write("#!/bin/sh\ntouch %s\nexit 99\n" % TEMOIN); os.chmod(T + "/sans-mkvextract/mkvextract", 0o755)
+    c, o = lancer("--appliquer", "--film", "91", env=dict(ENV2, PATH=T + "/sans-mkvextract:" + os.environ.get("PATH", "")))
+    ix = json.load(open(DON2 + "/index.json", encoding="utf-8"))
+    verif("repassé sans relire la vidéo (mkvextract jamais appelé) : post à jour", c == 0 and "repassé" in o and not os.path.exists(TEMOIN)
+          and ix["entrees"]["movie:91"]["outil"]["post"] == M.POST, o)
+    # SRT d'avant (sans lecture brute) : « a-ameliorer », en fin de file
+    x = ix["entrees"]["movie:91"]; x["outil"]["post"] = "0.9"; x["outil"].pop("brut")
+    json.dump(ix, open(DON2 + "/index.json", "w", encoding="utf-8"), ensure_ascii=False)
+    c, o = lancer("--simuler", "--film", "91", env=ENV2)
+    verif("SRT d'avant sans lecture brute : « a-ameliorer », groupe 3", "a-ameliorer 1" in o and "g3" in o, o)
+    srv2.shutdown()
 
 shutil.rmtree(T, ignore_errors=True)
 print("%d ok, %d échecs" % (OK, KO))

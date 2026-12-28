@@ -6,6 +6,8 @@
    de fond attend quand le budget est épuisé, périmé ou illisible ; une vérification demandée par jmorin (fiche ouverte) n'est jamais freinée.
 Aucune requête réseau : dispo.rafraichir est remplacé par un enregistreur. usage : python3 -I scripts/tests/pwa-qualite-tests.py"""
 import datetime, json, os, re, secrets, subprocess, sys, tempfile, threading, time
+import os as _os_choix, tempfile as _tmp_choix
+_os_choix.environ["NOTIF_CHOIX_ETAT"] = _os_choix.path.join(_tmp_choix.mkdtemp(prefix="notif-choix-"), "choix.json")     # jamais /data de la station : le second passage de l'essai se taisait
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 PILE = os.path.abspath(os.path.join(ICI, "..", ".."))

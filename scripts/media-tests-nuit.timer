@@ -1,8 +1,10 @@
+# planning-nuit-20261228 : 05:30 -> 00:30 : hors de la mesure hebdomadaire de la station (si-bench, dimanche 05:30) et du groupe 05:30-06:25 ; verrou commun de nuit.
+# Retour : git revert du commit planning-nuit-20261228, recopie dans /etc/systemd/system, systemctl daemon-reload.
 [Unit]
-Description=Tests de non-régression hors ligne de la pile média, chaque jour à 05:30 (avant le contrôle de 06:25)
+Description=Tests de non-régression hors ligne de la pile média, chaque jour à 00:30 (avant la chaîne de nuit et le contrôle de 06:25)
 
 [Timer]
-OnCalendar=*-*-* 05:30:00
+OnCalendar=*-*-* 00:30:00
 RandomizedDelaySec=5min
 Persistent=true
 

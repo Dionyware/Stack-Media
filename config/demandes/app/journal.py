@@ -88,6 +88,8 @@ def mesure_propre(c):
     e["stock_mo"] = _borne(c.get("stock_mo"), 1_000_000, 1)
     e["quota_mo"] = _borne(c.get("quota_mo"), 10_000_000, 1)
     e["local_ko"] = _borne(c.get("local_ko"), 100_000)
+    if isinstance(c.get("persiste"), bool):            # vague 3 reste (28/12) : copies protégées de la purge de Safari ? (seulement si le navigateur le dit)
+        e["persiste"] = c["persiste"]
     if e["ouverture_ms"] is None and e["retour_ms"] is None:
         return None
     return e
@@ -162,7 +164,34 @@ def resume(appareil, maintenant=None):
     detail = "Au pire : %s · %d ouverture%s en 30 jours" % (", ".join(pires), n, "s" if n > 1 else "")
     if st and st.get("quota_mo"):
         detail += (" · place utilisée : %s Mo" % ("%.1f" % st["stock_mo"]).replace(".", ","))
-    return {"ok": True, "n": n, "texte": "Ouverture sur %s : %s" % (nom, ", ".join(morceaux)), "detail": detail}
+    return {"ok": True, "n": n, "texte": "Ouverture sur %s : %s" % (nom, ", ".join(morceaux)), "detail": detail, "etat": etat_appareil(L)}
+
+
+def _taille(mo):
+    return ("%.1f Go" % (mo / 1024.0) if mo >= 1024 else "%.0f Mo" % mo if mo >= 10 else "%.1f Mo" % mo).replace(".", ",")
+
+
+def etat_appareil(L):
+    """vague 3 reste, lot 6 (28/12) : seconde ligne de « Ce téléphone », d'après la dernière mesure : mode installé ou non, place utilisée sur
+    la place permise, copies protégées ou non, et temps médian du retour dans l'application. Mots fixes, aucun texte venu du téléphone."""
+    ouv = [x for x in L if x.get("type") == "ouverture"]
+    der = ouv[-1] if ouv else None
+    morceaux = []
+    if der is not None:
+        morceaux.append("ouverte depuis l'écran d'accueil" if der.get("installe") else "ouverte dans le navigateur, pas depuis l'écran d'accueil")
+    st = next((x for x in reversed(L) if x.get("stock_mo") is not None and x.get("quota_mo")), None)
+    if st:
+        morceaux.append("place : %s sur %s permis" % (_taille(st["stock_mo"]), _taille(st["quota_mo"])))
+    pe = next((x.get("persiste") for x in reversed(L) if isinstance(x.get("persiste"), bool)), None)
+    if pe is True:
+        morceaux.append("copies protégées")
+    elif pe is False:
+        morceaux.append("copies effaçables après 7 jours sans ouverture")
+    rt = [x["retour_ms"] for x in L if x.get("type") == "retour" and x.get("retour_ms")]
+    if rt:
+        morceaux.append("retour dans l'application : %s" % _s(_mediane(rt)))
+    t = " · ".join(morceaux)
+    return t[:1].upper() + t[1:]
 
 
 def route_mesure(h, meth, chemin):

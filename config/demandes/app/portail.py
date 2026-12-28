@@ -27,6 +27,7 @@ ENCOURS = ("recherche", "attente", "telechargement", "import", "echec", "bloque"
 GENRES_ENFANTS = {"animation", "familial", "family", "kids", "enfants", "anime"}
 CERTIF_ADULTE = {"r", "nc-17", "tv-ma", "tv-14", "16", "18", "-16", "-18", "x"}
 CERTIF_FR_OK, CERTIF_US_OK = {"u", "tp", "10", "12", "-10", "-12", "al"}, {"g", "pg", "pg-13", "tv-y", "tv-y7", "tv-g", "tv-pg", "nr"}
+CERTIF_US = CERTIF_US_OK | {"r", "nc-17", "tv-ma", "tv-14", "x", "not rated", "unrated"}     # le reste (TP, U, 10, 12, 16, 18) est français
 GENRES_SOMBRES = {"horreur", "horror", "crime", "thriller", "guerre", "war"}
 MOIS = ["", "janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]
 LANGUES_NOM = {"english": "en", "french": "fr", "japanese": "ja", "korean": "ko", "german": "de", "spanish": "es", "italian": "it", "chinese": "zh"}
@@ -140,13 +141,28 @@ def pour_enfants(genres, certif="", langue=""):
 
 
 def certif_film(tmdb):
-    """Classification d'un film : FR d'abord, sinon US (fiche TMDb d'Ombi), gardée 30 jours dans la base de dispo.py (clé « cert: »)."""
+    """Classification d'un film : FR d'abord, sinon US (fiche TMDb d'Ombi), gardée 30 jours dans la base de dispo.py (clé « cert2: »).
+    lot-page-3 (28/12) : Ombi ne renvoie jamais les classifications (1 334 réponses vides en cache) : le contrôle ne bloquait donc aucun film absent de
+    la médiathèque. Radarr, qui les connaît, est demandé quand Ombi n'en donne pas. Radarr muet : l'erreur remonte et le titre est refusé aux Enfants."""
     dispo = CTX["dispo"]
-    cle = "cert:movie:%d" % tmdb
+    cle = "cert2:movie:%d" % tmdb
     c = dispo.lire("meta", cle, 30 * 86400)
     if c is not None:
         return c.get("c", "")
-    d = dispo.ombi("/api/v2/Search/movie/%d" % tmdb) or {}
+    try:
+        v = certif_de(dispo.ombi("/api/v2/Search/movie/%d" % tmdb) or {})
+    except Exception:
+        v = ""
+    if not v:
+        r = CTX["arr"]("movie", "movie/lookup/tmdb?tmdbId=%d" % tmdb) or {}
+        r = str(((r[0] if r else {}) if isinstance(r, list) else r).get("certification") or "").strip()
+        v = ("us:" if r.lower() in CERTIF_US else "fr:") + r if r else ""
+    dispo.ecrire("meta", cle, {"c": v})
+    return v
+
+
+def certif_de(d):
+    """Classification lue dans une fiche TMDb déjà reçue (perf-chaine : sortie de certif_film, même règle)."""
     fr, us = "", ""
     for pays in (d.get("releaseDates") or {}).get("results") or []:
         for r in pays.get("releaseDate") or []:
@@ -155,9 +171,7 @@ def certif_film(tmdb):
                 fr = v
             if v and pays.get("isoCode") == "US" and not us:
                 us = v
-    v = ("fr:" + fr) if fr else ("us:" + us) if us else ""
-    dispo.ecrire("meta", cle, {"c": v})
-    return v
+    return ("fr:" + fr) if fr else ("us:" + us) if us else ""
 
 
 MOTS_ADULTES = {"adult animation", "adult humor", "sex", "sexuality", "nudity", "gore", "erotic", "drugs", "violence"}
@@ -443,7 +457,7 @@ def carte_meta(genre, tmdb, extra=None, profil="parent"):
         dt = jour(s.get("date")) or jour(x.get("date")) or (None if code in ("dispo", "indispo") else jour(m.get("cin_fr")) or jour(m.get("sortie")))
     langue = code_langue(m) if m else str(x.get("langue") or "")[:2]
     return {"type": genre, "tmdb": tmdb, "titre": titre, "annee": m.get("annee") or x.get("annee"),
-            "poster": x.get("poster") or m.get("poster") or "", "resume": (m.get("resume") or x.get("resume") or "")[:420],
+            "poster": x.get("poster") or m.get("poster") or "", "resume": dispo.coupe(m.get("resume") or x.get("resume"), 420),
             "note": m.get("note") or x.get("note") or 0, "genres": [ng(g) for g in genres],
             "code": code, "badge": s.get("badge") or "", "detail": s.get("detail") or x.get("detail") or "",
             "date": dt.isoformat() if dt else None, "date_fr": court(dt) if dt else "", "raison": x.get("raison") or x.get("pourquoi") or " · ".join(
@@ -595,13 +609,15 @@ def _vitrine(profil):
 
 
 # ---------------------------------------------------------------- fiche, recherche
+def plateformes_lues(genre, tmdb):
+    r = CTX["dispo"].ombi("/api/v2/Search/stream/%s/%d" % ("movie" if genre == "movie" else "tv", tmdb)) or []
+    return [{"nom": x.get("streamingProvider"), "logo": "https://image.tmdb.org/t/p/w92" + x["logo"] if x.get("logo") else ""}
+            for x in sorted(r, key=lambda x: x.get("order", 99)) if x.get("streamingProvider") and "with Ads" not in x.get("streamingProvider", "")][:6]
+
+
 def plateformes(genre, tmdb):
-    def f():
-        r = CTX["dispo"].ombi("/api/v2/Search/stream/%s/%d" % ("movie" if genre == "movie" else "tv", tmdb)) or []
-        return [{"nom": x.get("streamingProvider"), "logo": "https://image.tmdb.org/t/p/w92" + x["logo"] if x.get("logo") else ""}
-                for x in sorted(r, key=lambda x: x.get("order", 99)) if x.get("streamingProvider") and "with Ads" not in x.get("streamingProvider", "")][:6]
     try:
-        return memo("stream:%s:%d" % (genre, tmdb), 12 * 3600, f)
+        return memo("stream:%s:%d" % (genre, tmdb), 12 * 3600, lambda: plateformes_lues(genre, tmdb))
     except Exception:
         return []
 
@@ -620,19 +636,43 @@ def fiche(genre, tmdb, profil):
     dispo = CTX["dispo"]
     if profil == "enfants" and enfants_refuse(genre, tmdb):
         return {"type": genre, "tmdb": tmdb, "refuse": True, "erreur": "Profil Enfants : ce titre est réservé au profil Parent."}   # L1-fiche-film (28/12) : refus, pas une panne (pas de « Réessayer »)
-    s = dispo.statut(genre, tmdb, 0)        # comme l'ouverture d'une fiche à la TV : au plus UNE vérification mise en file (plafonds de dispo.py)
-    m = dispo.meta(genre, tmdb)
+    fc, gardee, ttl_meta = sys.modules.get("fiches_cache"), None, None
+    if fc and fc.CTX:        # perf-chaine (28/12) : casting, durée, vidéos et plateformes gardés sur le disque ; périmés, servis puis relus en arrière-plan
+        try:
+            gardee, ttl_meta = fc.prendre(genre, tmdb)
+        except Exception as e:          # source en panne : chemin d'avant, avec ses propres replis
+            log("copie de la fiche %s:%d : %s" % (genre, tmdb, type(e).__name__))
+    s = dispo.statut(genre, tmdb, 0, ttl_meta=ttl_meta)        # comme l'ouverture d'une fiche à la TV : au plus UNE vérification mise en file (plafonds de dispo.py)
+    m = dispo.meta(genre, tmdb, ttl=ttl_meta)
     c = carte_meta(genre, tmdb, {"statut": s}, profil)
-    c.update(plateformes=plateformes(genre, tmdb), titre_orig=m.get("titre_orig"), statut_tmdb=m.get("statut_tmdb"), fanart=m.get("fanart") or "")
+    c.update(plateformes=gardee["plateformes"] if gardee else plateformes(genre, tmdb), titre_orig=m.get("titre_orig"), statut_tmdb=m.get("statut_tmdb"), fanart=m.get("fanart") or "")
     if s.get("code") == "dispo" and s.get("langue"):
         c["langue_dispo"] = {"multi": "VO + VF", "vostfr": "VO sous-titrée", "vo": "VO", "vf": "VF seule"}.get(s["langue"], "")
     try:
-        c.update(enrichir_fiche(genre, tmdb, s, profil))
+        c.update(enrichir_fiche(genre, tmdb, s, profil, gardee["detail"] if gardee else None))
     except Exception as e:          # la fiche de base reste utilisable
         log("fiche enrichie %s:%d : %s" % (genre, tmdb, type(e).__name__))
+    completer_fiche(c, genre, tmdb, s, gardee["detail"] if gardee else None)
     if genre == "movie" and s.get("code") == "bib":
         langue_du_fichier(c, tmdb)
     return c
+
+
+def completer_fiche(c, genre, tmdb, s, d=None):
+    """fiches-completes-20261228 : résumé entier, et champs vides d'un titre présent remplis avec ce que la station sait déjà."""
+    try:
+        import fiche_complete
+        try:
+            entier = (detail_ombi(genre, tmdb) if d is None else d).get("overview") or ""
+        except Exception:
+            entier = ""
+        if s.get("code") == "bib":
+            t = next((x for x in CTX["dispo"].titres_arr(genre) if x.get("tmdbId") == tmdb), None)
+            fiche_complete.completer(c, genre, tmdb, t, entier)
+        elif entier:
+            c["resume"] = fiche_complete.coupe(entier, fiche_complete.RESUME_MAX)
+    except Exception as e:          # jamais une panne de la fiche
+        log("fiche complétée %s:%d : %s" % (genre, tmdb, type(e).__name__))
 
 
 def langue_du_fichier(c, tmdb):
@@ -651,11 +691,27 @@ def langue_du_fichier(c, tmdb):
     return c
 
 
-def chercher_phrase(q, profil):
+EDITION = re.compile(r"\s+(?:en\s+)?(?:version\s+(?:longue|cin[ée]ma|imax|fran[çc]aise|originale|int[ée]grale)|director['’]?s\s+cut|(?:en\s+)(?:4k|vf|vo|vostfr|imax))\s*$", re.I)
+
+
+def sans_edition(q):
+    """« Le Seigneur des anneaux version longue » -> « Le Seigneur des anneaux » : la base de titres ne connaît pas les éditions. [pur]"""
+    s = EDITION.sub("", q)
+    return s if len(s) >= 2 else q
+
+
+# pertinence-20261228 : débuts de phrase qui sont une demande, pas un titre
+DEMANDE = re.compile(r"^(?:(?:je (?:veux|voudrais|cherche)|trouve moi|propose moi|montre moi|envie d(?: un| une)?) )?(?:un |une |des |d |les )?(?:(?:bons?|bonnes?|petite?s?|vieux|vieil|vieille|grande?s?) )*"
+                     r"(?:films?|series?|comedies?|thrillers?|polars?|westerns?|documentaires?|docus?|dessins? animes?|animes?|trucs?|quelque chose|qqch|qqchose) ")
+
+
+def chercher_phrase(q, profil, partiel=False):
     """ia-autour-20261225 (amélioration 3) : une PHRASE comprise par le moteur de critères (assistant.repondre_criteres, même moteur que
     l'assistant) est servie depuis la médiathèque et les titres connus, sans rien envoyer à la base en ligne. -> réponse de /w/chercher
     enrichie de « compris » (pastilles), « non_compris », « n_total », « bloquant » ; None si la phrase n'est pas entièrement comprise
-    (recherche par titre, comme avant)."""
+    (recherche par titre, comme avant).
+    partiel=True (pertinence-20261228) : demande (« un film de guerre intimiste ») dont une partie seulement est comprise ; il faut au moins un
+    critère en plus de « film » ou « série » ; les mots laissés de côté sont rendus dans « non_compris » et dits à l'écran."""
     a_ = sys.modules.get("assistant")
     if not a_ or not getattr(a_, "CRIT", None) or len(q.split()) < 2:
         return None
@@ -664,7 +720,9 @@ def chercher_phrase(q, profil):
         return None
     r = a_.CRIT.chercher(q, cat["items"], cat["lexique"], profil, a_._adultes(cat), n_max=20, gouts=a_._fiche_gouts(profil))
     c = r["criteres"]
-    if r["repli_titre"] or r["non_compris"] or not r["compris"] or c["action"] != "aucune" or c["intention"] != "recherche" or c["source"] in ("streaming", "a_venir"):
+    if r["repli_titre"] or (r["non_compris"] and not partiel) or not r["compris"] or c["action"] != "aucune" or c["intention"] != "recherche" or c["source"] in ("streaming", "a_venir"):
+        return None
+    if partiel and (not r["items"] or not DEMANDE.match(norm(q) + " ") or {x["champ"] for x in r["compris"]} <= {"type", "sorte", "tri"}):
         return None
     items = []
     for it in r["items"]:
@@ -673,7 +731,7 @@ def chercher_phrase(q, profil):
             g = it["type"]
             items.append({"type": g, "tmdb": int(num), "titre": it["titre"] or "?", "annee": it.get("annee"), "poster": _poster_tmdb(g, int(num)), "resume": ""})
     out = _decorer(items, profil)
-    out.update(compris=r["compris"], non_compris=[], n_total=r["n"], bloquant=r.get("bloquant"), phrase=True)
+    out.update(compris=r["compris"], non_compris=r["non_compris"][:6], n_total=r["n"], bloquant=r.get("bloquant"), phrase=True)
     return out
 
 
@@ -712,14 +770,15 @@ def _chercher(q, profil):
         rp = None
     if rp is not None:
         return rp
-    q = " ".join((q or "").split())[:60]
+    phrase = " ".join((q or "").split())[:200]
+    q = sans_edition(phrase)[:60]
     if len(q) < 2:
         return {"items": []}
 
     def f():
         r = CTX["dispo"].ombi("/api/v2/Search/multi/%s" % urllib.parse.quote(q), {"movies": True, "tvShows": True, "people": False, "music": False}) or []
         return _resultats(r)
-    return _chercher_suite(q, profil, f)
+    return _chercher_suite(q, profil, f, phrase)
 
 
 def _resultats(r):
@@ -739,9 +798,11 @@ def _resultats(r):
     return sortie
 
 
-def _chercher_suite(q, profil, f):
+def _chercher_suite(q, profil, f, phrase=None):
     items = memo("cherche:" + norm(q), 600, f)
     corrige = None
+    art = lambda t: re.sub(r"^(?:the|le|la|les|l|un|une) (?=\S)", "", norm(t))
+    items = sorted(items, key=lambda x: art(x["titre"]) != art(q))      # « les avengers » : « Avengers » avant les titres qui ne font que le citer
     try:       # remediation-titre-original (27/12) : titre d'origine ou alternatif déjà connu ici (« Sen to Chihiro ») : exact devant, début derrière
         ex, de = par_alias(q)
         pos = {(x["type"], x["tmdb"]): x for x in items}
@@ -753,6 +814,14 @@ def _chercher_suite(q, profil, f):
     except Exception as e:
         log("chercher (alias) : %s" % type(e).__name__)
         ex = []
+    if not items:      # pertinence-20261228 : aucun titre de ce nom : la demande comprise en partie vaut mieux qu'un écran vide ou qu'une fausse correction
+        try:
+            rp = chercher_phrase(phrase or q, profil, partiel=True)
+        except Exception as e:
+            log("chercher (phrase en partie) : %s" % type(e).__name__)
+            rp = None
+        if rp is not None:
+            return rp
     if not ex and len(norm(q)) >= 4 and (len(items) < 3 or not any(norm(q) in norm(x["titre"]) for x in items[:5])):          # 19/12 : recherche tolérante aux fautes (« interstelar », « dnue », « gray anatomy »)
         corrige = correction(q)
         if corrige:
@@ -807,10 +876,10 @@ def _decorer(items, profil):
 
 
 # ---------------------------------------------------------------- bandes-annonces (relais vers media-trailers ; le jeton ne quitte pas le serveur)
-def choix_youtube(genre, tmdb, profil, langue):
+def choix_youtube(genre, tmdb, profil, langue, d=None):
     """-> (identifiant YouTube, est_francais) d'après les vidéos TMDb d'Ombi. VF d'abord ; pour un film en VO (profil Parent) : VOST d'abord."""
     try:
-        d = detail_ombi(genre, tmdb)
+        d = detail_ombi(genre, tmdb) if d is None else d
         d = {"videos": [v for v in ((d.get("videos") or {}).get("results") or []) if v.get("site") == "YouTube" and v.get("key")],
              "trailer": d.get("trailer") or ""}
     except Exception:
@@ -838,6 +907,9 @@ def choix_youtube(genre, tmdb, profil, langue):
         return v["key"], (v.get("iso_639_1") == "fr" and v.get("type") in ("Trailer", "Teaser"))
     t = d.get("trailer") or ""
     m = re.search(r"([A-Za-z0-9_-]{11})$", t)
+    if not m and genre == "movie":   # fiches-completes-20261228 : aucune vidéo dans la fiche en ligne : celle que Radarr connaît
+        f = next((x for x in CTX["dispo"].titres_arr("movie") if x.get("tmdbId") == tmdb), None) or {}
+        m = re.fullmatch(r"([A-Za-z0-9_-]{11})", str(f.get("youTubeTrailerId") or ""))
     return (m.group(1) if m else ""), False
 
 
@@ -927,8 +999,61 @@ def etiquette_enfants(genre):
     return e if e is not None else arr(genre, "tag", "POST", {"label": ETIQUETTE_ENFANTS})["id"]
 
 
+class DejaLa(Exception):
+    """Ajout refusé parce que le titre est déjà là (ajouté entre-temps, ou non vu par la recherche de fiche)."""
+
+
+def _poster(genre, tmdb, nom, chemin, t):
+    """Ajout chez Radarr / Sonarr. Refus « 400 » : si le titre est en fait déjà là, c'est dit ainsi (DejaLa) au lieu d'une erreur de la station."""
+    try:
+        CTX["arr"](genre, chemin, "POST", t)
+    except CTX["Erreur"] as e:
+        if "HTTP 400" not in str(e):
+            raise
+        CTX["vider_cache"]()
+        try:
+            ex = deja_la(genre, tmdb, t.get("tvdbId"))
+        except CTX["Erreur"]:
+            ex = None
+        if not ex:
+            raise
+        raise DejaLa(phrase_deja(genre, nom, ex))
+
+
+def deja_la(genre, tmdb, tvdb=None):
+    """chaine-page-20261228 : titre déjà présent chez la station (dict Radarr / Sonarr), ou None. Lecture seule.
+    Film : GET movie?tmdbId=N (movie/lookup/tmdb renvoie id absent même pour un film déjà ajouté : 18 refus « déjà ajouté » le 27/12, film 1177369).
+    Série : GET series?tvdbId=N si le numéro TheTVDB est connu, sinon la liste déjà gardée par dispo (par numéro TMDb)."""
+    arr = CTX["arr"]
+    if genre == "movie":
+        r = arr("movie", "movie?tmdbId=%d" % int(tmdb))
+    elif tvdb:
+        r = arr("tv", "series?tvdbId=%d" % int(tvdb))
+    else:
+        r = [x for x in CTX["dispo"].titres_arr("tv") if isinstance(x, dict) and x.get("tmdbId") == tmdb]
+    r = [r] if isinstance(r, dict) else r if isinstance(r, list) else []
+    return next((x for x in r if isinstance(x, dict) and x.get("id")), None)
+
+
+def phrase_deja(genre, nom, ex):
+    """[pur] « déjà dans la médiathèque » seulement s'il y a un fichier ; sinon la demande existe déjà (en pause ou suivie)."""
+    a_fichier = bool(ex.get("hasFile")) if genre == "movie" else ((ex.get("statistics") or {}).get("episodeFileCount") or 0) > 0
+    if a_fichier or ex.get("monitored") is None:
+        return "« %s » est déjà dans la médiathèque." % nom
+    if not ex.get("monitored"):
+        return "« %s » est déjà demandé, mais en pause : rien n'est cherché pour l'instant. Suivi dans Plus › Demandes." % nom
+    return "« %s » est déjà demandé. Suivi dans Plus › Demandes." % nom
+
+
 def ajouter(genre, tmdb, mode, profil):
     """mode = demander (recherche immédiate si le titre est sorti) | prevenir (surveillé ; recherche seulement s'il est déjà sorti)."""
+    try:
+        return _ajouter(genre, tmdb, mode, profil)
+    except DejaLa as e:
+        return False, str(e)
+
+
+def _ajouter(genre, tmdb, mode, profil):
     arr, dispo = CTX["arr"], CTX["dispo"]
     if genre == "movie":
         t = arr("movie", "movie/lookup/tmdb?tmdbId=%d" % tmdb)
@@ -940,7 +1065,13 @@ def ajouter(genre, tmdb, mode, profil):
         return False, "Titre introuvable (TMDb %d)." % tmdb
     nom = "%s (%s)" % (t["title"], t["year"]) if t.get("year") else t["title"]
     if t.get("id"):
-        return False, "« %s » est déjà dans la médiathèque." % nom
+        return False, phrase_deja(genre, nom, t)
+    try:      # chaine-page-20261228 : la recherche de fiche ne dit pas toujours que le titre est déjà là
+        ex = deja_la(genre, tmdb, t.get("tvdbId"))
+    except CTX["Erreur"]:
+        ex = None
+    if ex:
+        return False, phrase_deja(genre, nom, ex)
     if profil == "enfants" and exclu(genre, tmdb, t.get("title"), t.get("originalTitle")):
         return False, "Profil Enfants : « %s » est dans la liste des titres réservés aux grands." % nom
     if profil == "enfants" and (not pour_enfants(t.get("genres") or [], t.get("certification")) or not ok_enfants(genre, tmdb)):
@@ -961,12 +1092,12 @@ def ajouter(genre, tmdb, mode, profil):
         t["tags"] = sorted(set(t.get("tags") or []) | {etiquette_enfants(genre)})
     if genre == "movie":
         t.update({"minimumAvailability": "released", "addOptions": {"searchForMovie": bool(chercher_), "monitor": "movieOnly"}})
-        arr("movie", "movie", "POST", t)
+        _poster(genre, tmdb, nom, "movie", t)
     else:
         futur = mode == "prevenir" and sorti            # série déjà diffusée : « Me prévenir » = nouveaux épisodes seulement, sans recherche
         t.update({"seasonFolder": True, "addOptions": {"monitor": "future" if futur else "all", "searchForMissingEpisodes": bool(chercher_) and not futur,
                                                        "searchForCutoffUnmetEpisodes": False}})
-        arr("tv", "series", "POST", t)
+        _poster(genre, tmdb, nom, "series", t)
     CTX["journaliser"]("web" + ("-enfants" if profil == "enfants" else ""), genre, nom, "demandé" if mode == "demander" else "surveillé (me prévenir)")
     _MEMO.pop("vitrine:" + profil, None)
     CTX["vider_cache"]()
@@ -1112,8 +1243,14 @@ VISE = {"parent": "Visé : 4K Dolby Vision (FEL > MEL > P8 > HDR10), son TrueHD 
         "enfants": "Visé : meilleure version MULTi (piste VF incluse)"}
 
 
-def enrichir_fiche(genre, tmdb, s, profil):
-    d = detail_ombi(genre, tmdb)
+def enrichir_fiche(genre, tmdb, s, profil, d=None):
+    gardee = d is not None        # perf-chaine : copie de fiches_cache, écrite avec la méta et les dates : rien à redemander ici
+    if d is None:
+        try:
+            d = detail_ombi(genre, tmdb)
+        except Exception as e:          # fiches-completes-20261228 : base en ligne muette : la qualité, la liste et les sources locales restent données
+            log("détail %s:%d : %s" % (genre, tmdb, type(e).__name__))
+            d = {}
     sortie = {"tagline": d.get("tagline") or "", "youtube": None, "vise": VISE.get(profil, "")}
     if genre == "movie":
         cr = d.get("credits") or {}
@@ -1135,7 +1272,7 @@ def enrichir_fiche(genre, tmdb, s, profil):
         sortie["chaine"] = (d.get("network") or {}).get("name") or ""
         sortie["saisons"] = len([x for x in d.get("seasonRequests") or [] if x.get("seasonNumber")])
     try:
-        sortie["youtube"] = choix_youtube(genre, tmdb, profil, "")[0] or None
+        sortie["youtube"] = choix_youtube(genre, tmdb, profil, "", d)[0] or None
     except Exception:
         pass
     # qualité : version disponible (nom de la release vérifiée la nuit) ou version déjà dans la médiathèque (Radarr/Sonarr)
@@ -1167,7 +1304,7 @@ def enrichir_fiche(genre, tmdb, s, profil):
     so = sys.modules.get("sorties")          # sorties-20261219 : jalons de sortie, bonne version attendue, option auto
     if so:
         try:
-            sortie["sorties"] = so.jalons(genre, tmdb, False, profil)
+            sortie["sorties"] = so.jalons(genre, tmdb, gardee, profil)
         except Exception as e:
             log("jalons %s:%d : %s" % (genre, tmdb, type(e).__name__))
         sortie["auto"] = so.est_auto(profil, genre, tmdb)
@@ -1245,7 +1382,8 @@ def par_alias(q):
         return [], []
     v = alias_titres()
     ex, de, vus = [], [], set()
-    debuts = [ids for a, ids in v["alias"].items() if a.startswith(n + " ")] if len(n) >= 4 else []
+    sans = lambda a: re.sub(r"^(?:the|le|la|les|l) (?=\S)", "", a)      # « lord of the rings » = « The Lord of the Rings… » (pertinence-20261228)
+    debuts = [ids for a, ids in v["alias"].items() if a.startswith(n + " ") or sans(a).startswith(sans(n) + " ")] if len(n) >= 4 else []
     for cible, ids in [(ex, v["alias"].get(n, []))] + [(de, x) for x in debuts]:
         for g, t in ids:
             if (g, t) not in vus and len(vus) < 8:

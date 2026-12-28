@@ -1,0 +1,11 @@
+# chaine-nuit-perf-20261228 : relevé toutes les 15 minutes (13, 28, 43, 58 : le dernier avant le bilan du matin est celui de 07:28).
+[Unit]
+Description=Chaîne complète de la pile média : toutes les 15 minutes
+
+[Timer]
+OnCalendar=*:13/15
+AccuracySec=30s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

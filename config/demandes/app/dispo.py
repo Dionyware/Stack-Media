@@ -39,6 +39,7 @@ JOURS_CINEMA_AVANT_RECHERCHE = 45
 RES_MAX, GO_FILM, GO_EPISODE, GO_PACK = 2160, 35.0, 8.0, 120.0
 VERROU = threading.RLock()
 VERROU_PROW = threading.Lock()
+VERROU_MEMO = threading.Lock()
 _DERNIERE = [0.0]
 MOIS = ["", "janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]
 MOIS_LONG = ["", "janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
@@ -222,21 +223,49 @@ def dates_film(det):
     return {"cin_fr": mn(fr_c), "cin_monde": mn(m_c), "vid_fr": mn(fr_v), "vid_monde": mn(m_v)}
 
 
+def coupe(t, n):
+    """Résumé coupé à un mot entier avec « … » (fiches-completes-20261228 : avant, la coupe tombait au milieu d'un mot, sans le dire)."""
+    t = str(t or "").strip()
+    return t if len(t) <= n else t[:n].rsplit(None, 1)[0].rstrip(" ,;:.…") + "…"
+
+
+def _meta_radarr(tmdb):
+    """Méta d'un film présent d'après Radarr seul (base en ligne muette, rien en cache) ; None s'il n'est pas chez nous. Jamais écrite."""
+    t = next((x for x in titres_arr("movie") if x.get("tmdbId") == tmdb), None)
+    if not t or not t.get("title"):
+        return None
+    nom = ((t.get("originalLanguage") or {}).get("name") or "").strip()
+    inv = {v: k for k, v in LANGUES.items()}
+    j = lambda k: iso(jour(t.get(k)))
+    note = ((t.get("ratings") or {}).get("tmdb") or {})
+    vid = min((x for x in (j("digitalRelease"), j("physicalRelease")) if x), default=None)
+    return {"type": "movie", "tmdb": tmdb, "titre": t["title"], "titre_orig": t.get("originalTitle"), "langue": inv.get(nom, nom.lower()[:2]),
+            "genres": list(t.get("genres") or []), "poster": CTX["affiche"](t), "fanart": CTX["affiche"](t, True), "resume": coupe(t.get("overview"), 500),
+            "note": round(float(note.get("value") or 0), 1), "votes": note.get("votes") or 0, "pop": 0, "statut_tmdb": t.get("status"),
+            "sortie": j("inCinemas") or vid, "imdb": t.get("imdbId"), "annee": t.get("year"), "cin_fr": None, "cin_monde": j("inCinemas"), "vid_fr": None, "vid_monde": vid}
+
+
 def poster_tmdb(p, large=False):
     return ("https://image.tmdb.org/t/p/%s%s" % ("w780" if large else "w500", p)) if p else ""
 
 
-def meta_film(tmdb, forcer=False):
+def meta_film(tmdb, forcer=False, ttl=None):
     cle = "movie:%d" % tmdb
-    c = None if forcer else lire("meta", cle, TTL_META)
+    c = None if forcer else lire("meta", cle, ttl or TTL_META)
     if c:
         return c
-    det = ombi("/api/v2/Search/movie/%d" % tmdb)
+    try:
+        det = ombi("/api/v2/Search/movie/%d" % tmdb)
+    except Erreur:                  # fiches-completes-20261228 : fiche gardée même périmée, sinon Radarr ; réessayé à la prochaine ouverture
+        m = lire("meta", cle, 0) or _meta_radarr(tmdb)
+        if not m:
+            raise
+        return m
     if not det or not det.get("title"):
         raise Erreur("film %d introuvable" % tmdb)
     m = {"type": "movie", "tmdb": tmdb, "titre": det.get("title"), "titre_orig": det.get("originalTitle"), "langue": det.get("originalLanguage") or "",
          "genres": [g.get("name") for g in det.get("genres") or []], "poster": poster_tmdb(det.get("posterPath")),
-         "fanart": poster_tmdb(det.get("backdropPath"), True), "resume": (det.get("overview") or "")[:500], "note": round(det.get("voteAverage") or 0, 1),
+         "fanart": poster_tmdb(det.get("backdropPath"), True), "resume": coupe(det.get("overview"), 500), "note": round(det.get("voteAverage") or 0, 1),
          "votes": det.get("voteCount") or 0, "pop": round(det.get("popularity") or 0, 1), "statut_tmdb": det.get("status"),
          "sortie": (det.get("releaseDate") or "")[:10] or None, "imdb": det.get("imdbId")}
     m["annee"] = int(m["sortie"][:4]) if m["sortie"] else None
@@ -253,15 +282,16 @@ def meta_film(tmdb, forcer=False):
     return m
 
 
-def meta_serie(tmdb, forcer=False):
+def meta_serie(tmdb, forcer=False, ttl=None):
     cle = "tv:%d" % tmdb
-    c = None if forcer else lire("meta", cle, TTL_META)
+    c = None if forcer else lire("meta", cle, ttl or TTL_META)
     if c:
         return c
+    muette = False
     try:
         det = ombi("/api/v2/Search/tv/moviedb/%d" % tmdb) or {}
     except Erreur:
-        det = {}
+        det, muette = {}, True
     try:
         s = CTX["arr"]("tv", "series/lookup?term=tmdb:%d" % tmdb) or []
         s = s[0] if s else {}
@@ -269,6 +299,10 @@ def meta_serie(tmdb, forcer=False):
         s = {}
     if not det.get("title") and not s.get("title"):
         raise Erreur("série %d introuvable" % tmdb)
+    if muette:                      # fiches-completes-20261228 : avant, le titre et le résumé anglais de Sonarr prenaient la place du français
+        m = lire("meta", cle, 0)
+        if m:
+            return dict(m, prochain=iso(jour(s.get("nextAiring"))), derniere=iso(jour(s.get("lastAired"))) or m.get("derniere")) if s else m
     langue = ((s.get("originalLanguage") or {}).get("name") or "").strip()
     inv = {v: k for k, v in LANGUES.items()}
     r = s.get("ratings") or {}
@@ -276,17 +310,19 @@ def meta_serie(tmdb, forcer=False):
     derniere = jour(s.get("lastAired"))
     m = {"type": "tv", "tmdb": tmdb, "titre": det.get("title") or s.get("title"), "titre_orig": s.get("title") or det.get("title"), "langue": inv.get(langue, langue.lower()[:2]),
          "genres": [g.get("name") for g in det.get("genres") or []] or [g for g in s.get("genres") or []], "poster": "", "fanart": "",
-         "resume": (det.get("overview") or s.get("overview") or "")[:500], "note": round(float(r.get("value") or det.get("rating") or 0), 1) if (r or det.get("rating")) else 0,
+         "resume": coupe(det.get("overview") or s.get("overview"), 500), "note": round(float(r.get("value") or det.get("rating") or 0), 1) if (r or det.get("rating")) else 0,
          "votes": r.get("votes") or 0, "pop": 0, "statut_tmdb": det.get("status") or s.get("status"), "sortie": iso(premiere), "annee": s.get("year") or (premiere.year if premiere else None),
          "prochain": iso(jour(s.get("nextAiring"))), "derniere": iso(derniere), "tvdb": s.get("tvdbId"), "langue_nom": langue}
     if s:
         m["poster"], m["fanart"] = CTX["affiche"](s), CTX["affiche"](s, True)
-    ecrire("meta", cle, m)
+    if not muette:                  # repli anglais jamais gardé : la base en ligne est redemandée à la prochaine ouverture
+        ecrire("meta", cle, m)
     return m
 
 
-def meta(genre, tmdb, forcer=False):
-    return meta_film(tmdb, forcer) if genre == "movie" else meta_serie(tmdb, forcer)
+def meta(genre, tmdb, forcer=False, ttl=None):
+    """ttl : âge admis (perf-chaine : la fiche accepte une méta plus vieille, relue juste après par fiches_cache) ; None = TTL_META."""
+    return meta_film(tmdb, forcer, ttl) if genre == "movie" else meta_serie(tmdb, forcer, ttl)
 
 
 # ---------------------------------------------------------------- règles de langue et de qualité (copie des règles de media-stream)
@@ -567,9 +603,31 @@ def verifier(genre, tmdb, m, approfondi=False):
 _C = {}
 
 
-def memo(cle, ttl, f):
+_ENCOURS = set()        # relectures d'arrière-plan en cours (une à la fois par clé)
+REPLI = 60              # après un échec en arrière-plan, délai avant le nouvel essai
+
+
+def memo(cle, ttl, f, admis=0):
+    """admis (perf-chaine) : une valeur plus vieille que ttl mais de moins de « admis » secondes est rendue tout de suite et relue en arrière-plan."""
     c = _C.get(cle)
     if c and time.time() - c[0] < ttl:
+        return c[1]
+    if c and time.time() - c[0] < admis:
+        with VERROU_MEMO:
+            seul = cle not in _ENCOURS
+            _ENCOURS.add(cle)
+        if seul:
+            def relire():
+                try:
+                    v = f()
+                    _C[cle] = (time.time(), v)
+                except Exception as e:
+                    log("%s : %s" % (cle, e))
+                    _C[cle] = (time.time() - ttl + REPLI, c[1])
+                finally:
+                    with VERROU_MEMO:
+                        _ENCOURS.discard(cle)
+            threading.Thread(target=relire, daemon=True, name="dispo-relire").start()
         return c[1]
     try:
         v = f()
@@ -598,7 +656,9 @@ def kodi_tmdb(genre):
         else:
             r = CTX["kodi"]("VideoLibrary.GetTVShows", {"properties": ["uniqueid"]}).get("tvshows", [])
         return {str((x.get("uniqueid") or {}).get("tmdb")) for x in r if (x.get("uniqueid") or {}).get("tmdb")}
-    return memo("kodi:" + genre, 300, f) or set()
+    # perf-chaine : box éteinte ou injoignable, chaque recherche et chaque fiche attendait jusqu'à 8 s par adresse, à chaque titre hors de la
+    # médiathèque ; la liste d'avant (un jour au plus) sert tout de suite, la relecture se fait à côté
+    return memo("kodi:" + genre, 300, f, 86400) or set()
 
 
 def episodes_txt(t):
@@ -829,14 +889,14 @@ def rafraichir(genre, tmdb, approfondi=False, forcer=False):
 _ESSAI = threading.local()   # pwa-qualite-20261223 : posé par serveur.py pour une requête d'essai de navigateur (X-Essai-Navigateur: 1)
 
 
-def statut(genre, tmdb, attendre=0, approfondi=False, forcer=False, enregistrer=True):
+def statut(genre, tmdb, attendre=0, approfondi=False, forcer=False, enregistrer=True, ttl_meta=None):
     """Statut d'un titre. attendre = secondes d'attente d'une vérification (0 = réponse immédiate, éventuellement code « verif »)."""
     cle = "%s:%d" % (genre, tmdb)
     if getattr(_ESSAI, "oui", False):   # pwa-qualite-20261223 : essai : ni vérification d'indexeur mise en file, ni « vu récemment »
         enregistrer, attendre = False, 0
     if enregistrer:
         noter_vu(cle)
-    m = meta(genre, tmdb)
+    m = meta(genre, tmdb, ttl=ttl_meta) if ttl_meta else meta(genre, tmdb)
     loc = local(genre, tmdb)
     vf = None
     if not loc and doit_chercher(genre, m):

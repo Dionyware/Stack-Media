@@ -12,7 +12,7 @@ Aucune recherche, aucun indexeur, aucune requête vers Internet. Clés lues dans
 
 usage : releve.py --simuler | --appliquer | --retour
 """
-import datetime, json, os, sys, time, urllib.parse, urllib.request
+import datetime, json, os, re, sqlite3, sys, time, urllib.parse, urllib.request
 
 sys.dont_write_bytecode = True
 ICI = os.path.dirname(os.path.abspath(__file__))
@@ -45,6 +45,31 @@ def img(images, typ="poster"):
     return None
 
 
+def minutes(t):
+    """« 1:53:41 » -> 114 ; None si la durée n'est pas mesurée ou trop courte pour un film (même règle que la fiche de la page : plus de 20 min)."""
+    m = re.match(r"(\d+):(\d+):(\d+)", str(t or ""))
+    n = int(m.group(1)) * 60 + int(m.group(2)) if m else 0
+    return n + (int(m.group(3)) >= 30) if n > 20 else None
+
+
+def acteurs_series():
+    """{id Sonarr: [[nom, rôle]]} (10 au plus) : distribution que Sonarr garde mais que son API ne donne pas ; base lue seule, {} si illisible."""
+    out = {}
+    try:
+        c = F.sqlite_ro(os.path.join(F.RACINE, "config/sonarr/sonarr.db"))
+        for i, a in c.execute("select Id, Actors from Series"):
+            try:
+                L = [[x["name"], x.get("character") or None] for x in json.loads(a or "[]") if isinstance(x, dict) and x.get("name")][:10]
+            except ValueError:
+                L = []
+            if L:
+                out[i] = L
+        c.close()
+    except sqlite3.Error:
+        pass
+    return out
+
+
 def radarr():
     films = []
     for m in api(RADARR, "RADARR_API_KEY", "movie"):
@@ -55,7 +80,9 @@ def radarr():
                       "cert": m.get("certification"), "langue": (m.get("originalLanguage") or {}).get("name"), "affiche": img(m.get("images")),
                       "ajoute": (m.get("added") or "")[:10], "collection": (m.get("collection") or {}).get("tmdbId"),
                       # chantiers-fond-20261225 : définition MESURÉE par Radarr (lecture du fichier), même quand sa « qualité » est Unknown
-                      "res": ((m.get("movieFile") or {}).get("mediaInfo") or {}).get("resolution") or None})
+                      "res": ((m.get("movieFile") or {}).get("mediaInfo") or {}).get("resolution") or None,
+                      # fiches-completes-20261228 : durée MESURÉE du fichier (la même que la fiche de la page)
+                      "duree_fichier": minutes(((m.get("movieFile") or {}).get("mediaInfo") or {}).get("runTime"))})
     cols = []
     for c in api(RADARR, "RADARR_API_KEY", "collection"):
         cols.append({"tmdb": c.get("tmdbId"), "titre": c.get("title"),
@@ -66,14 +93,15 @@ def radarr():
 
 
 def sonarr():
-    a = F.aujourdhui()
+    a, acteurs = F.aujourdhui(), acteurs_series()
     series = []
     for s in api(SONARR, "SONARR_API_KEY", "series"):
         series.append({"id": s["id"], "tmdb": s.get("tmdbId"), "tvdb": s.get("tvdbId"), "titre": s.get("title"), "annee": s.get("year"),
                        "reseau": s.get("network"), "statut": s.get("status"), "suivi": s.get("monitored"), "duree": s.get("runtime"),
                        "cert": s.get("certification"), "genres": s.get("genres") or [], "langue": (s.get("originalLanguage") or {}).get("name"),
                        "affiche": img(s.get("images")), "episodes_fichiers": (s.get("statistics") or {}).get("episodeFileCount"),
-                       "ajoute": (s.get("added") or "")[:10], "type": s.get("seriesType")})      # type : « anime » range la série parmi les animés
+                       "ajoute": (s.get("added") or "")[:10], "type": s.get("seriesType"),
+                       "acteurs": acteurs.get(s["id"]) or []})      # type : « anime » range la série parmi les animés
     q = urllib.parse.urlencode({"start": (a - datetime.timedelta(days=AVANT)).isoformat(), "end": (a + datetime.timedelta(days=APRES)).isoformat(),
                                 "unmonitored": "true", "includeSeries": "false"})
     cal = [{"serie": e.get("seriesId"), "s": e.get("seasonNumber"), "e": e.get("episodeNumber"), "titre": e.get("title"),
@@ -144,11 +172,12 @@ def historique(prec):
 
 
 def roles(films, simuler):
-    """Rôles de la distribution (Radarr /credit, local) des films possédés, gardés dans roles.json ; ROLES_MAX nouvelles fiches par passage."""
+    """Rôles de la distribution (Radarr /credit, local) des films possédés, gardés dans roles.json ; ROLES_MAX nouvelles fiches par passage ;
+    une distribution vide est relue à chaque passage (fiches-completes-20261228 : avant, un vide restait pour toujours)."""
     cache = F.lire_json(ROLES, {}) or {}
     n = 0
     for f in films:
-        if not f.get("fichier") or not f.get("id") or str(f["tmdb"]) in cache or n >= ROLES_MAX:
+        if not f.get("fichier") or not f.get("id") or cache.get(str(f["tmdb"])) or n >= ROLES_MAX:
             continue
         try:
             cr = api(RADARR, "RADARR_API_KEY", "credit?movieId=%d" % f["id"], delai=20)

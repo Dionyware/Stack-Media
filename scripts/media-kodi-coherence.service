@@ -1,0 +1,47 @@
+# chaine-kodi-20261228 : PRÉPARÉE, PAS INSTALLÉE (accord de jmorin attendu : le premier pas écrit dans la bibliothèque de la box).
+#   1. kodi-art-reparer.py --appliquer : réencode les adresses d'illustrations avec un espace que Kodi refuse (VideoLibrary.Set*Details,
+#      KODI-VERROU pris, rien pendant une lecture). Les 34 adresses réparées à la main le 18/12 étaient revenues après l'actualisation des
+#      séries du 19/12 : repassé chaque nuit, une actualisation ne les laisse plus fautives que jusqu'au lendemain.
+#   2. kodi-coherence.py --appliquer : rapport de cohérence station / Kodi (LECTURE SEULE de la box, quatre appels), écrit dans
+#      /srv/media-stack/sauvegardes/kodi-coherence/ (AAAAMMJJ.json et dernier.txt).
+# Pose : cp scripts/media-kodi-coherence.{service,timer} /etc/systemd/system/ ; systemctl daemon-reload ; systemctl enable --now media-kodi-coherence.timer
+# Retour : systemctl disable --now media-kodi-coherence.timer ; rm /etc/systemd/system/media-kodi-coherence.{service,timer} ; systemctl daemon-reload
+#          (adresses d'illustrations : valeurs d'avant dans sauvegardes/kodi-art-reparer/<date>.json)
+[Unit]
+Description=Cohérence station / Kodi : adresses d'illustrations réparées, puis rapport des écarts (chaine-kodi-20261228)
+Documentation=file:///srv/media-stack/scripts/kodi-coherence.py
+After=media-stack.service media-kodi-nettoyage.service
+OnFailure=media-notifier-echec@%n.service
+
+[Service]
+Type=oneshot
+ExecCondition=/srv/media-stack/scripts/box-absence-condition.sh %N
+ExecStart=/usr/bin/python3 -I /srv/media-stack/scripts/kodi-art-reparer.py --appliquer
+ExecStart=/usr/bin/python3 -I /srv/media-stack/scripts/kodi-coherence.py --appliquer
+TimeoutStartSec=900
+Nice=19
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/media-stack -/run/media-verrous
+ProtectHome=yes
+# InaccessiblePaths= : dossiers propres à la station d'origine, retirés de la copie publique (à adapter chez soi si besoin)
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER CAP_FSETID CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH
+StandardOutput=null
+StandardError=journal
+SyslogLevel=notice

@@ -667,7 +667,7 @@ def analyser(x, probe, fin_txt, taille, hote, entendues=None):
     for e in ext:
         if e["fr"] and not e["force"] and e["nom"].lower().endswith(".srt") and duree > 600:
             f_ = fin_srt(os.path.join(os.path.dirname(hote), e["nom"]))
-            if f_ is None:
+            if f_ is None or f_ < 1:      # < 1 s : vidé exprès, le français est déjà gravé dans l'image (st-graves-20261228)
                 continue
             r = f_ / duree
             if f_ > duree + SEUIL_FIN_ST:

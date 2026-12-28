@@ -20,6 +20,9 @@ sur le disque, les remplacements de langue de la nuit et leur avancement, les ve
 une ligne de santé (tests, sauvegarde, essai de restauration, espace du Trident et du pool, conteneurs), puis « Rien à faire » ou
 « À regarder : … » (une seule action, la plus importante). Il reprend aussi les notifications non urgentes de la nuit, que les scripts
 posent sur le sujet « media-nuit » pendant les heures calmes (scripts/nuit_calme.py).
+Paragraphe « Chaîne » (bilan-chaine-20261228, administrateur seul, une ligne) : délai médian entre le fichier rangé et son sous-titre français
+sur 7 jours (scripts/delais-chaine.py), la même mesure 7 jours plus tôt quand elle a été gardée (/var/lib/media-bilan-matin/chaine/, écrite
+à l'envoi seulement), et la couverture des sous-titres français (rapport de scripts/st-couverture.py : conformes, en repli, en manque).
 Catégorie (table lib_commun.FAMILLES, famille « rapports ») : « rapport » (priorité 2) si tout va bien, « à voir » (3) s'il y a quelque chose à regarder.
 Jamais : aucune requête vers la box, aucune action sur les applis, aucun secret affiché. Historique : /var/lib/media-bilan-matin/historique.md.
 """
@@ -312,6 +315,7 @@ def sante(debut, maintenant):
     s["son_animation"] = sa.get("ligne_bilan") if sa and maintenant - (sa.get("quand") or 0) < 30 * 3600 else None
     s["signalements"] = signalements_ligne(debut)            # idees-vague2-a (26/12) : « Signaler un problème » depuis une fiche
     s["erreurs_unites"] = erreurs_unites(maintenant)          # environnement-20261225 : échecs des unités media-* non corrigés ni attendus
+    s["chaine_nuit"] = chaine_nuit(maintenant)                # chaine-nuit-perf-20261228 : tâche de nuit sautée plusieurs nuits, pas lancée, boucle de redémarrage
     sm = lire_json("/var/lib/media-sonarr-memoire/etat.json") or {}   # environnement-20261225 : recréation de Sonarr de la nuit (faite ou reportée)
     s["sonarr_memoire"] = sm.get("ligne_bilan") if sm and maintenant - (sm.get("quand") or 0) < 20 * 3600 else None
     rt = lire_json(ETAT + "/rattrapage.json") or {}          # socle-20261224 : échéances, versions d'images, sous-titres (scripts/bilan-rattrapage.py)
@@ -456,6 +460,116 @@ def memoire_lire():
 SOURCES = ("messages", "arr", "langue", "sante", "calendrier", "foyer")   # ordre d'affichage des lectures manquantes
 
 
+def chaine_nuit(maintenant, fichier="/var/lib/media-chaine-nuit/etat.json"):
+    """chaine-nuit-perf-20261228 : la ligne_bilan de scripts/chaine-nuit.py (relevé toutes les 15 min), SEULEMENT s'il y a quelque chose à
+    voir (niveau orange ou rouge : tâche de nuit en échec, pas lancée ou sautée plusieurs nuits de suite, boucle de redémarrage,
+    conteneur malsain, minuterie arrêtée) ; None si tout va bien, si le relevé est absent ou s'il a plus d'une heure."""
+    j = lire_json(fichier) or {}
+    if not j or maintenant - (j.get("quand") or 0) > 3600 or j.get("niveau") not in ("orange", "rouge"):
+        return None
+    return str(j.get("ligne_bilan") or "")[:400] or None
+
+
+# ------------------------------------------------------------------------------------------------ paragraphe « Chaîne » (bilan-chaine-20261228)
+# Une ligne pour l'administrateur, chaque matin : délai médian entre le fichier rangé et son sous-titre français sur 7 jours
+# (scripts/delais-chaine.py --jours 7 --json, lecture seule, sous-processus borné), comparé à la mesure faite 7 jours plus tôt quand elle
+# existe, et couverture des sous-titres français (rapport de scripts/st-couverture.py). Trace pour la semaine suivante : à l'envoi
+# seulement, delais-chaine.py --ecrire pose la mesure du jour dans ETAT/chaine/delais-AAAAMMJJ.json (seul dossier que l'unité peut écrire) ;
+# --simuler n'écrit rien.
+CHAINE_DOSSIER = os.environ.get("BILAN_MATIN_CHAINE", ETAT + "/chaine")
+CHAINE_DELAI_S = 45                      # durée maximale du relevé des délais (d'habitude 3 à 6 s)
+CHAINE_GARDE_J = 40                      # traces gardées
+CHAINE_COUVERTURE = os.environ.get("BILAN_MATIN_COUVERTURE", "/var/lib/media-st-couverture/couverture.json")
+CHAINE_COUVERTURE_MAX_H = 36             # rapport de couverture (chaque matin à 07:40) ignoré au-delà
+CHAINE_ECRIRE = [False]                  # mis à vrai par main() pour un vrai envoi (--envoyer sans --essai) : collecter() garde sa signature
+
+
+def chaine_trace(jour, dossier=None):
+    """Mesure gardée le jour donné (« AAAAMMJJ ») -> {"mediane_s", "n", "jour"} ou None (absente, illisible, incomplète ou sans mesure)."""
+    j = lire_json(os.path.join(dossier or CHAINE_DOSSIER, "delais-%s.json" % jour)) or {}
+    m = ((j.get("resume") or {}).get("arrivee_st_s") or {}) if isinstance(j, dict) else {}
+    if j.get("erreurs") or j.get("fenetre_j") != 7 or not m.get("n") or m.get("mediane") is None:
+        return None
+    return {"mediane_s": int(m["mediane"]), "n": int(m["n"]), "jour": jour}
+
+
+def chaine_delais(maintenant, ecrire=False, dossier=None, commande=None):
+    """-> {"mediane_s", "n", "avant": mesure d'il y a 7 jours (à défaut 8 ou 9) ou None} ; None si le relevé échoue, dépasse CHAINE_DELAI_S
+    ou si une source n'a pas répondu (médiane partielle : pas dite). ecrire=True : trace du jour posée par delais-chaine.py --ecrire."""
+    dossier = dossier or CHAINE_DOSSIER
+    jour = lambda n: (datetime.datetime.fromtimestamp(maintenant) - datetime.timedelta(days=n)).strftime("%Y%m%d")
+    cmd = list(commande or ["/usr/bin/python3", "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "delais-chaine.py")])
+    cmd += ["--jours", "7", "--json"] + (["--ecrire"] if ecrire else [])
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=CHAINE_DELAI_S,
+                           env=dict(os.environ, DELAIS_CHAINE_SORTIE=os.path.join(dossier, "delais-%s.json" % jour(0))))
+        j = json.loads(r.stdout) if r.returncode == 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        j = None
+    if ecrire:                           # ménage des vieilles traces (noms datés seulement)
+        for f in glob.glob(os.path.join(dossier, "delais-2???????.json")):
+            if os.path.basename(f)[7:15] < jour(CHAINE_GARDE_J):
+                try:
+                    os.remove(f)
+                except OSError:
+                    pass
+    m = ((j.get("resume") or {}).get("arrivee_st_s") or {}) if isinstance(j, dict) else None
+    if m is None or j.get("erreurs"):
+        return None
+    return {"mediane_s": m.get("mediane"), "n": int(m.get("n") or 0),
+            "avant": next((t for t in (chaine_trace(jour(n), dossier) for n in (7, 8, 9)) if t), None)}
+
+
+def chaine_couverture(maintenant, fichier=None):
+    """Rapport de st-couverture.py -> {"film": {"conforme", "repli", "manque"}, "episode": {…}} ; None s'il est absent, illisible ou trop vieux."""
+    f = fichier or CHAINE_COUVERTURE
+    try:
+        if maintenant - os.path.getmtime(f) > CHAINE_COUVERTURE_MAX_H * 3600:
+            return None
+    except OSError:
+        return None
+    j = lire_json(f) or {}
+    c = {g: dict.fromkeys(("conforme", "repli", "manque"), 0) for g in ("film", "episode")}
+    for l in (j.get("lignes") or []) if isinstance(j, dict) else []:
+        if isinstance(l, dict) and l.get("genre") in c and l.get("niveau") in c[l["genre"]]:
+            c[l["genre"]][l["niveau"]] += 1
+    return c if any(sum(v.values()) for v in c.values()) else None
+
+
+def chaine_matin(maintenant, ecrire=False):
+    """Faits du paragraphe « Chaîne » : {"delais": … ou None, "couverture": … ou None}. Jamais d'exception."""
+    out = {}
+    for cle, f in (("delais", lambda: chaine_delais(maintenant, ecrire)), ("couverture", lambda: chaine_couverture(maintenant))):
+        try:
+            out[cle] = f()
+        except Exception:
+            out[cle] = None
+    return out
+
+
+def duree_chaine(s):
+    """« 45 min », « 21 h », « 3 j » (arrondi : un ordre de grandeur suffit au bilan)."""
+    s = max(0, int(s))
+    return "%d min" % max(1, round(s / 60)) if s < 5400 else ("%d h" % round(s / 3600) if s < 2 * 86400 else "%d j" % round(s / 86400))
+
+
+def ligne_chaine(c):
+    """Faits de chaine_matin() -> UNE ligne « Chaîne : … » ou None s'il n'y a rien à dire. Pure."""
+    c, bouts = c or {}, []
+    dl = c.get("delais") or {}
+    if dl.get("n") and dl.get("mediane_s") is not None:
+        av = dl.get("avant") or {}
+        bouts.append("sous-titres français %s après l'arrivée (médiane de %s sur 7 jours%s)" % (
+            duree_chaine(dl["mediane_s"]), pluriel(dl["n"], "titre"),
+            " ; %s la semaine précédente" % duree_chaine(av["mediane_s"]) if av.get("mediane_s") is not None else ""))
+    cv = c.get("couverture") or {}
+    genres = [(nom, cv[g]) for g, nom in (("film", "films"), ("episode", "épisodes")) if sum((cv.get(g) or {}).values())]
+    if genres:
+        bouts.append("couverture : " + " ; ".join("%s %d conformes, %d en repli, %d en manque" % (nom, v["conforme"], v["repli"], v["manque"])
+                                                  for nom, v in genres))
+    return "Chaîne : %s." % " ; ".join(bouts) if bouts else None
+
+
 def collecter(debut, fin, maintenant=None, sans=()):
     """Faits de la fenêtre. Chaque source est lue à part, en parallèle (bilan-profils-20261224) : une source absente ou lente vaut None et
     est notée dans "erreurs", jamais d'exception ; "durees" = secondes par source. `sans` : sources à ne pas lire."""
@@ -485,6 +599,7 @@ def collecter(debut, fin, maintenant=None, sans=()):
         d["lancements"] = lancements_fond()
     except Exception:
         d["lancements"] = None
+    d["chaine"] = chaine_matin(maintenant, CHAINE_ECRIRE[0])  # bilan-chaine-20261228 (hors de sante(), comme « lancements »)
     return d
 
 
@@ -981,6 +1096,8 @@ def partie_admin(d, hier, aujourdhui):
         avoir.append(d["sante"]["erreurs_unites"])
     if (d.get("sante") or {}).get("sonarr_memoire"):                                    # environnement-20261225
         avoir.append(d["sante"]["sonarr_memoire"])
+    if (d.get("sante") or {}).get("chaine_nuit"):                                       # chaine-nuit-perf-20261228
+        avoir.append(d["sante"]["chaine_nuit"])
     avoir += [x for x in (d.get("sante") or {}).get("rattrapage") or [] if x not in avoir]   # socle-20261224 (constat 12)
     avoir += [x for x in avoir_controles((d.get("sante") or {}).get("controle")) if x not in avoir]   # audits-20261227 (reprise)
     avoir = ranger_avoir(avoir)                                                         # coherence-20261225 : ordre et regroupement
@@ -1014,6 +1131,8 @@ def partie_admin(d, hier, aujourdhui):
         aussi.append(lancements)
     if aussi:
         L.append(("Aussi : %s." % " ; ".join(aussi), 7))
+    if ligne_chaine(d.get("chaine")):                     # bilan-chaine-20261228 : délai rangé / sous-titres français et couverture, une ligne ;
+        L.append((ligne_chaine(d.get("chaine")), 7.5))   # au-delà de 10 lignes : part après « Déjà signalé, rien de neuf » (8), avant « Aussi » (7)
     if d.get("erreurs"):
         noms = {"messages": "notifications", "arr": "arrivées", "langue": "remplacements", "sante": "santé", "calendrier": "calendrier", "foyer": "profils"}
         L.append(("(Lecture incomplète : %s.)" % ", ".join(noms.get(e.split(" : ")[0], e.split(" : ")[0]) for e in d["erreurs"]), 5))
@@ -1203,6 +1322,8 @@ def main(a):
         debut, fin = d["debut"], d["fin"]
     else:
         debut, fin = fenetre(nuit)
+        # bilan-chaine-20261228 : la mesure des délais n'est gardée (pour la comparaison de la semaine suivante) qu'à un vrai envoi
+        CHAINE_ECRIRE[0] = a[0] == "--envoyer" and "--essai" not in a
         d = collecter(debut, fin, maintenant)
     if val("--figer") and a[0] == "--simuler":
         with open(val("--figer"), "w", encoding="utf-8") as f:

@@ -51,8 +51,9 @@ const cleDe=o=>(o.type==="tv"?"serie-":"film-")+(+o.tmdb);
 function retirer(o,non){   /* l'affiche quitte tout de suite les rayons de suggestions (jamais « Reprendre », « Nouveau » ni la Médiathèque) */
   document.querySelectorAll(`.ac-rayons .ac-c[data-k],#s-pourtoi [data-k],#vue-pour-toi [data-k]`).forEach(b=>{const x=typeof CARTES!=="undefined"&&CARTES.get(b.dataset.k);
     if(x&&x.type===o.type&&+x.tmdb===+o.tmdb){const c=b.closest("li,.tuile");if(c)c.hidden=non}})}
-async function geste(c,o){
+async function geste(c,o,avant){
   const d=await poster("/w/gouts/geste",c);if(!d)return false;
+  if(avant)avant();   /* parcours-20261227 : la feuille se ferme AVANT le message, sinon « Annuler » est posé dans la feuille et disparaît avec elle */
   if(o&&c.sorte==="titre")retirer(o,c.geste==="pas_pour_moi");
   if(c.geste==="annuler"||!window.annulable){if(typeof msg==="function")msg(d.message,"ok")}
   else window.annulable(d.message,async()=>{const r=await poster("/w/gouts/geste",Object.assign({},c,{geste:"annuler"}));if(r){if(o)retirer(o,false);msg(r.message,"ok");if(document.body.dataset.vue==="gouts")charger()}});
@@ -70,8 +71,8 @@ async function ouvrir(o){
     c.innerHTML=`<p class="ge-n">Un titre écarté ne t'est plus proposé. Un genre ou une personne passent après le reste. Rien n'est supprimé.</p>${S.map(l).join("")}`};
   c.onclick=async e=>{const b=e.target.closest("[data-ge]");if(!b)return;const x=S[+b.dataset.ge],deja=b.getAttribute("aria-pressed")==="true";
     const corps=x.sorte==="titre"?{sorte:"titre",cle:x.cle,nom:x.nom}:{sorte:x.sorte,valeur:x.nom};corps.geste=deja?"annuler":b.dataset.g;
-    b.disabled=true;const ok=await geste(corps,o);b.disabled=false;if(!ok)return;
-    x.etat=deja?"":b.dataset.g==="pas_pour_moi"?"ecarte":"voulu";if(x.sorte==="titre"&&x.etat==="ecarte")f.close();else rendre()};
+    b.disabled=true;const ok=await geste(corps,o,corps.sorte==="titre"&&corps.geste==="pas_pour_moi"?()=>f.close():null);b.disabled=false;if(!ok)return;
+    x.etat=deja?"":b.dataset.g==="pas_pour_moi"?"ecarte":"voulu";if(!(x.sorte==="titre"&&x.etat==="ecarte"))rendre()};
   rendre();if(!f.open)f.showModal();
   const d=await lire(`/w/gouts/sujets?type=${o.type==="tv"?"tv":"movie"}&tmdb=${+o.tmdb}`);
   if(!d||n!==DEM||!f.open)return;

@@ -24,7 +24,9 @@ case $U in
   media-kodi-nettoyage) D=18 ;;
   media-trident-kodi) D=20 ;;
   media-kodi-rattrapage) D=22 ;;
+  media-kodi-coherence) D=23 ;;    # chaine-kodi-20261228 : adresses d'illustrations puis rapport (après le rattrapage)
   media-controle-interface) D=24 ;;
+  media-kodi-resumes-fr) D=25 ;;   # kodi-resumes-fr-20261228 : résumés français des épisodes (après le rapport de cohérence)
   media-trailarr-kodi) D=26 ;;
   media-seance) D=28 ;;
   media-ecran-noir) D=30 ;;

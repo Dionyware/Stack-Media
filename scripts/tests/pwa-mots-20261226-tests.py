@@ -169,7 +169,7 @@ with open(os.path.join(APP, "criteres.py"), "rb") as f_:
     copie_ = f_.read()
 verifier("criteres.py de la page identique à scripts/intelligence/criteres.py, version commitée ou fichier (sinon : reposer, l'outil de pose le recopie)",
          copie_ == commite or (os.path.exists(ref) and filecmp.cmp(ref, os.path.join(APP, "criteres.py"), shallow=False)))
-verifier("barre de recherche : phrase comprise servie par le moteur, puis pastilles « J'ai compris »", "def chercher_phrase(q, profil):" in lire("portail.py")
+verifier("barre de recherche : phrase comprise servie par le moteur, puis pastilles « J'ai compris »", "def chercher_phrase(q, profil, partiel=False):" in lire("portail.py")
          and "J'ai compris" in page and "r.bloquant" in page and "J'ai compris" in JS["assistant.js"] and "Je n'ai pas compris" in JS["assistant.js"])
 verifier("dates : estimation unique lue dans dates.json, « date estimée » et « Repoussé » à l'écran", "def veille():" in so and "(date estimée" in so
          and "function repousse(t)" in JS["sorties.js"] and "date estimée" in JS["sorties.js"] and '"repousse"' in lire("sorties_cal.py"))

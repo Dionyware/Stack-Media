@@ -1,0 +1,29 @@
+# chaine-import-20261228 : imports bloqués par un nom de fichier illisible (file Radarr / Sonarr en « importPending », avertissement
+# « Unable to parse file » : un fichier rendu sous un nom court peut rester des heures dans la file sans alerte).
+# Mode --signaler : API des *arr en GET seulement, une notification par élément nouveau, propositions dans
+# /var/lib/media-import-noms/propositions.json. AUCUN import n'est fait par cette unité : l'import (commande ManualImport du fichier déjà
+# téléchargé, avec la qualité et les langues de la version prise) reste un geste explicite : scripts/qualite/import-noms-debrid.py --appliquer.
+# Retour : systemctl disable --now media-import-noms-debrid.timer ; rm /etc/systemd/system/media-import-noms-debrid.{service,timer} ;
+# systemctl daemon-reload ; rm -r /var/lib/media-import-noms
+[Unit]
+Description=Imports bloqués par un nom de fichier illisible : signalement et proposition, sans import (chaine-import-20261228)
+After=docker.service media-stack.service
+OnFailure=media-notifier-echec@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /srv/media-stack/scripts/qualite/import-noms-debrid.py --signaler
+TimeoutStartSec=300
+Nice=10
+IOSchedulingClass=idle
+StateDirectory=media-import-noms
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+StandardOutput=journal
+StandardError=journal

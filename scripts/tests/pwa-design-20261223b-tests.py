@@ -11,6 +11,8 @@ Les fonctions marquées « [pur] » sont extraites de design.js et exécutées p
      raccourcis du manifeste, cibles tactiles de 44 px, rangée « Pour toi » cachée au profil Enfants (bouton « Mes notes »).
 Aucune requête réseau. usage : python3 -I scripts/tests/pwa-design-20261223b-tests.py"""
 import glob, json, os, re, subprocess, sys
+import os as _os_choix, tempfile as _tmp_choix
+_os_choix.environ["NOTIF_CHOIX_ETAT"] = _os_choix.path.join(_tmp_choix.mkdtemp(prefix="notif-choix-"), "choix.json")     # jamais /data de la station : le second passage de l'essai se taisait
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 PILE = os.path.abspath(os.path.join(ICI, "..", ".."))
@@ -24,7 +26,7 @@ def verifier(nom, cond, detail=""):
     ok, ko = ok + bool(cond), ko + (not cond)
 
 
-SRC = open(APP + "/design.js", encoding="utf-8").read()
+SRC = open(APP + "/design.js", encoding="utf-8").read() + "\n" + open(APP + "/design_suite.js", encoding="utf-8").read()   # 28/12 (419d2f12) : C2, C3 et la liste des fonctions au second paquet (design_suite.js)
 
 
 def fonction(nom):
@@ -121,7 +123,7 @@ if R:
     s = R["s"]
     verifier("Suivi : téléchargement = 3 étapes faites, la 4e en cours, une seule étape courante",
              s["dl"]["cl"] == ["fait", "fait", "fait", "en", "avenir"] and s["dl"]["cur"] == 1, s["dl"])
-    verifier("Suivi : avancement, débit et temps restant affichés une fois", s["dlTxt"].count("42 %") == 1 and "38.5 Mo/s" in s["dlTxt"] and "reste 9 min" in s["dlTxt"]
+    verifier("Suivi : avancement, débit et temps restant affichés une fois", s["dlTxt"].count("42 %") == 1 and ("38.5 Mo/s" in s["dlTxt"] or "38,5 Mo/s" in s["dlTxt"]) and "reste 9 min" in s["dlTxt"]
              and "Prêt vers" in s["dlTxt"], s["dlTxt"][:300])
     verifier("Suivi : disponible = tout fait", s["ok"]["cl"] == ["fait"] * 5, s["ok"])
     verifier("Suivi : échec marqué sur l'étape Téléchargement", s["echec"]["cl"][3] == "en mauvais", s["echec"])

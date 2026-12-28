@@ -15,7 +15,13 @@ première passe (la première passe ne notifie rien : pas de rattrapage du pass�
 Doublons : l'envoi passe par lib_commun.ntfy, dont la politique (règle « pret-a-regarder ») ignore un épisode déjà annoncé dans les 24 h
 (« Disponible » de la page, « Nouvel épisode »). Quand media-pret-a-regarder.timer est posée, episodes-recents.py n'envoie plus son
 « Nouvel épisode » (ce serait annoncer trop tôt un épisode VO sans sous-titre) ; sa recherche des épisodes manquants continue.
-Lecture seule sur Sonarr et Bazarr (GET). État : /var/lib/media-pret-a-regarder/etat.json (PRET_ETAT pour les essais).
+FILMS (chaine-langues-20261228, audit du 28/12) : un film EN VO (origine non française, aucune piste audio française) arrivé depuis
+moins de FENETRE_J jours est annoncé « <Titre (année)> : prêt à regarder » quand son sous-titre français est là (mêmes règles que pour
+un épisode), ou au bout de ATTENTE_MAX_H (6 h) avec la mention « sans sous-titres français pour l'instant ». Un film en VF ou français
+n'est pas annoncé ici (la page dit déjà « Disponible »). Nouveau film = identifiant Radarr jamais vu avec un fichier : la première
+passe note tous les films présents sans rien annoncer, et un fichier REMPLACÉ (mise à niveau) n'est jamais annoncé. Une notification
+par film (3 au plus par passage), en plus de celle des épisodes.
+Lecture seule sur Sonarr, Radarr et Bazarr (GET). État : /var/lib/media-pret-a-regarder/etat.json (PRET_ETAT pour les essais).
 
 usage : python3 -I pret-a-regarder.py --simuler | --appliquer | --retour [--appliquer]
   --simuler   : lit tout, dit ce qui serait annoncé, n'écrit rien, n'envoie rien.
@@ -87,9 +93,10 @@ def doit_avoir_sous_titre(s, fichier):
     return not re.search(r"\bfre\b|\bfra\b|french|français|\bfr\b", audio + " " + noms)
 
 
-def sous_titre_fr(bz, ep_id, etat_st):
-    """(prêt, détail) d'après Bazarr : sous-titre français non forcé utilisable."""
-    d = ((bz.get("/api/episodes", {"episodeid[]": [ep_id]}) or {}).get("data") or [{}])[0]
+def sous_titre_fr(bz, ep_id, etat_st, film=False):
+    """(prêt, détail) d'après Bazarr : sous-titre français non forcé utilisable. film=True : ep_id est un identifiant Radarr."""
+    d = ((bz.get("/api/movies", {"radarrid[]": [ep_id]}) if film else bz.get("/api/episodes", {"episodeid[]": [ep_id]})) or {}).get("data") or [{}]
+    d = d[0]
     chemin_video = d.get("path") or ""
     traduits = {f.get("fichier"): f for f in etat_st.get("faits", [])}
     attente = ""
@@ -156,6 +163,74 @@ def composer(prets):
     return titre, "\n".join(L), {}
 
 
+FILMS_MAX = 3                  # films annoncés par passage (les suivants au passage d'après)
+
+
+def film_vo(f):
+    """Film en VO sans voix française (même règle que doit_avoir_sous_titre pour un épisode)."""
+    return doit_avoir_sous_titre(f, f.get("movieFile") or {})
+
+
+def composer_film(x):
+    """-> (titre, message, options ntfy) pour UN film. Le titre garde la forme « X : prêt à regarder » (règle « pret-a-regarder »)."""
+    nom = "%s (%s)" % (x["titre"], x["annee"]) if x.get("annee") else x["titre"]
+    if x["sans_st"]:
+        msg = "Film en version originale, sans sous-titres français pour l'instant : ils arriveront tout seuls. Tu peux déjà le regarder sur la TV ou sur ton téléphone."
+    else:
+        msg = "Film en version originale, sous-titres français prêts. Tu peux le regarder sur la TV ou sur ton téléphone."
+    return "%s : prêt à regarder" % nom, msg, x.get("options") or {}
+
+
+def options_film(f):
+    o = {}
+    if f.get("tmdbId"):
+        o["fiche"] = ("movie", f["tmdbId"])
+    img = next((i.get("remoteUrl") for i in f.get("images") or [] if i.get("coverType") == "poster" and i.get("remoteUrl")), "")
+    if img:
+        o["affiche"] = img
+    return o
+
+
+def films_prets(etat, bz, etat_st, films, maintenant):
+    """chaine-langues-20261228 : -> (prêts, en attente). Met à jour etat["films"] (fiches des films récents en VO) et etat["films_vus"]
+    (identifiants Radarr déjà vus avec un fichier : jamais annoncés, ni à la première passe ni après une mise à niveau)."""
+    premiere = "films_vus" not in etat
+    vus = set(etat.get("films_vus") or [])
+    fiches = etat.setdefault("films", {})
+    prets, attente = [], []
+    for f in films or []:
+        mf = f.get("movieFile") or {}
+        if not f.get("hasFile") or not mf.get("dateAdded"):
+            continue
+        k = str(f["id"])
+        nouveau = f["id"] not in vus
+        vus.add(f["id"])
+        fiche = fiches.get(k)
+        if fiche is None:
+            arrive = epoch(mf["dateAdded"])
+            if premiere or not nouveau or maintenant - arrive > FENETRE_J * 86400 or not film_vo(f):
+                continue          # déjà là, fichier remplacé, arrivé il y a longtemps, VF ou film français : rien à annoncer ici
+            fiche = fiches[k] = {"titre": f.get("title") or "?", "annee": f.get("year"), "arrive": iso(arrive)}
+        if fiche.get("notifie"):
+            continue
+        age = maintenant - epoch(fiche["arrive"])
+        nom = "%s (%s)" % (fiche["titre"], fiche.get("annee") or "?")
+        if age < SOSIE_MIN * 60:
+            attente.append("%s (arrivé il y a %d min)" % (nom, age // 60))
+            continue
+        sans_st = False
+        ok, detail = sous_titre_fr(bz, f["id"], etat_st, film=True)
+        if not ok:
+            if age < ATTENTE_MAX_H * 3600:
+                attente.append("%s : %s (attente %d min sur %d h)" % (nom, detail, age // 60, ATTENTE_MAX_H))
+                continue
+            sans_st, detail = True, "plus de %d h sans sous-titre : on prévient quand même" % ATTENTE_MAX_H
+        log("prêt : %s (%s)" % (nom, detail))
+        prets.append({"id": k, "titre": fiche["titre"], "annee": fiche.get("annee"), "sans_st": sans_st, "options": options_film(f)})
+    etat["films_vus"] = sorted(vus)
+    return prets, attente
+
+
 def passage(appliquer, maintenant=None):
     maintenant = maintenant or time.time()
     SIMULATION[0] = not appliquer
@@ -198,6 +273,25 @@ def passage(appliquer, maintenant=None):
             log("prêt : %s S%02dE%02d (%s)" % (s["title"], ep["seasonNumber"], ep["episodeNumber"], detail))
             prets.append({"id": k, "serie": s["title"], "s": ep["seasonNumber"], "e": ep["episodeNumber"], "sans_st": sans_st,
                           "options": options_serie(s)})
+    try:                                              # chaine-langues-20261228 : films en VO ; Radarr muet : les épisodes passent quand même
+        films = st.arr(st.RADARR, "RADARR_API_KEY", "/movie")
+    except Exception as e:
+        films = None
+        log("films : Radarr injoignable (%s), rien pour les films à ce passage" % type(e).__name__)
+    if films is not None:
+        if "films_vus" not in etat:
+            log("films : première passe, %d film(s) présents notés sans notification" % sum(1 for f in films if f.get("hasFile")))
+        fprets, fattente = films_prets(etat, bz, etat_st, films, maintenant)
+        attente += fattente
+        for x in fprets[:FILMS_MAX]:
+            titre, msg, opts = composer_film(x)
+            if appliquer:
+                envoye = lc.ntfy(titre, msg, 3, ["movie_camera"], categorie="ajout", **opts)
+                log("notification %s : %s" % ("envoyée" if envoye else "NON envoyée (réessai au prochain passage)", titre))
+                if envoye:
+                    etat["films"][x["id"]]["notifie"] = iso(maintenant)
+            else:
+                print("SIMULATION, rien n'est envoyé :\n  %s\n  %s" % (titre, msg))
     for a in attente:
         log("en attente : " + a)
     if prets:
@@ -215,6 +309,7 @@ def passage(appliquer, maintenant=None):
     if appliquer:
         etat["initialise"] = etat.get("initialise") or iso(maintenant)
         etat["episodes"] = {k: v for k, v in etat["episodes"].items() if maintenant - epoch(v["arrive"]) <= MENAGE_J * 86400}
+        etat["films"] = {k: v for k, v in (etat.get("films") or {}).items() if maintenant - epoch(v["arrive"]) <= MENAGE_J * 86400}
         sauver(etat)
     return 0
 

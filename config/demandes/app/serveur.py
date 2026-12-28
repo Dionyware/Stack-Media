@@ -72,9 +72,11 @@ import accueil   # pwa-suite-20261224 (lot Accueil) : rayons de l'accueil (/w/ac
 import sorties_cal   # pwa-suite-20261224 (lot 2) : Sorties (/w/sorties, /w/sorties/agenda.ics, lecture seule)
 import mediatheque   # pwa-suite-20261224 (lot 1) : vue « Médiathèque » (/w/mediatheque, lecture seule)
 import sante   # pwa-suite-20261224 (lot Épisode et santé) : « Santé de la médiathèque » (/w/sante, lecture seule)
+import chaine   # chaine-page-20261228 : « La chaîne, en ce moment » dans le Bilan (/w/chaine, lecture seule)
 import progression   # 26/12 (demande jmorin) : arrivée en cours sur la fiche, par film, saison et épisode (/w/progression, lecture seule de la file déjà gardée)
 import precedemment   # vague 4 (27/12) : « Précédemment dans… » sur la fiche d'une série en cours (/w/precedemment, lecture seule)
 import serie   # pwa-suite-20261224 (lot A) : fiche d'une série, qualité par saison (/w/serie/saisons, lecture seule)
+import fiches_cache   # perf-chaine (28/12) : fiche d'un titre sans attendre TMDb (copie sur le disque, relue en arrière-plan)
 import series_tele   # lot Télé (26/12) : séries de la télé sans identifiant TMDb (fiche, relevé local)
 import versions_ici   # lot Versions (26/12) : choisir entre les fichiers déjà présents (/w/versions-ici)
 import mes_disques   # lot « Mes disques » (26/12) : copies de ses propres disques déposées sur la station (/w/mes-disques)
@@ -216,6 +218,7 @@ STATIQUES["/horsligne.js"] = ("horsligne.js", "text/javascript")   # vague 3, lo
 STATIQUES["/salon.js"] = ("salon.js", "text/javascript")   # idees-vague2-b (26/12) : mode « Salon » (télécommande en grand, /#salon)
 STATIQUES["/progression.js"] = ("progression.js", "text/javascript")   # 26/12 : arrivée en cours sur la fiche (progression.py)
 STATIQUES["/sante.js"] = ("sante.js", "text/javascript")   # pwa-suite-20261224 (lot Épisode et santé)
+STATIQUES["/chaine.js"] = ("chaine.js", "text/javascript")   # chaine-page-20261228 : « La chaîne, en ce moment » (chaine.py)
 STATIQUES["/precedemment.js"] = ("precedemment.js", "text/javascript")   # vague 4 (27/12) : « Précédemment dans… »
 STATIQUES["/serie.js"] = ("serie.js", "text/javascript")   # pwa-suite-20261224 (lot A) : fiche d'une série   # pwa-suite-20261224 : « Versions et qualité »
 STATIQUES["/prochains.js"] = ("prochains.js", "text/javascript")   # vague 4 (27/12) : prochains épisodes sur la fiche d'une série (prochains.py)
@@ -450,15 +453,16 @@ def fichiers_titre(genre, t):
     return [f["path"] for f in arr("tv", "episodefile?seriesId=%d" % t["id"]) if f.get("path")]
 
 
-def protection(genre, t):
-    """-> (ok, raison). Refus par défaut : n'autorise que le pool AllDebrid."""
+def protection(genre, t, noms=None):
+    """-> (ok, raison). Refus par défaut : n'autorise que le pool AllDebrid.
+    noms : profils de qualité déjà lus (affichage seulement, voir supprimable) ; absent : relus à l'instant (toute suppression réelle)."""
     racine = BIB + ("/movies/" if genre == "movie" else "/tv/")
     chemin = os.path.normpath(t.get("path", "")) + "/"
     if ".." in t.get("path", "") or not chemin.startswith(racine):
         return False, "ce titre n'est pas un titre en streaming (il est sur un disque) : suppression refusée"
     if re.search(r"trident|/var/media", chemin, re.I):
         return False, "chemin Trident ou USB : suppression refusée"
-    nom = profils(genre).get(t.get("qualityProfileId"), "")
+    nom = (profils(genre) if noms is None else noms).get(t.get("qualityProfileId"), "")
     if nom.lower().startswith("local"):
         return False, "profil « %s » (disque Trident) : suppression refusée" % nom
     for p in fichiers_titre(genre, t):
@@ -588,11 +592,29 @@ def ntfy_regroupe(sorte, genre, id_, nom, ligne, genre_tags, poster="", actions=
     # lot A 26/12 (audit B § 2.6 : 75 « Version choisie » en 72 h) : « Version choisie » = UNE suite par jour, tous titres confondus ; chaque envoi
     # remplace le précédent (même sequence_id) et liste les titres du jour. Le bilan, qui garde la dernière version de chaque suite, n'en voit qu'un.
     jour = sorte == "Version choisie"
+    # notifications-20261228 (audit 419d2f12, accord de jmorin le 28/12) : une demande re-choisie toutes les 30 min renvoyait le même message
+    # « N versions choisies aujourd'hui » (45 envois en 3 jours) et chaque redémarrage ouvrait une nouvelle suite du jour. Désormais une ligne
+    # (titre + épisodes + qualité) déjà annoncée dans les 7 derniers jours n'envoie plus rien ; les annonces et la suite du jour sont gardées
+    # dans /data/notif-choix.json (NOTIF_CHOIX_ETAT ; survit à un redémarrage). Fichier illisible : mémoire du processus (comportement d'avant).
+    # La recherche, le choix et la prise de versions ne sont pas touchés : seul l'envoi de la notification l'est. Code autonome (aucune
+    # fonction ni constante de module en plus) : les essais qui extraient ntfy_regroupe seule restent valables.
+    import json as _json, os as _os
+    choix_f, choix_garde_s = _os.environ.get("NOTIF_CHOIX_ETAT", "/data/notif-choix.json"), 7 * 86400
+    etat_choix = {}
+    if jour:
+        try:
+            with open(choix_f, encoding="utf-8") as fh:
+                etat_choix = _json.load(fh)
+            etat_choix = etat_choix if isinstance(etat_choix, dict) else {}
+        except Exception:
+            etat_choix = {}
     with _RAFALE_VERROU:
         for k in [k for k, v in _RAFALES.items() if maintenant - v["t"] > (2 * 86400 if k[1] == "jour" else RAFALE_S)]:
             del _RAFALES[k]
         cle = (sorte, "jour", time.strftime("%Y%m%d", time.localtime(maintenant))) if jour else (sorte, genre, id_)
         g = _RAFALES.get(cle)
+        if g is None and jour and etat_choix.get("jour") == cle[2] and etat_choix.get("suite") and isinstance(etat_choix.get("lignes"), list):
+            g = _RAFALES[cle] = {"suite": str(etat_choix["suite"]), "lignes": [str(x) for x in etat_choix["lignes"]]}   # reprise après redémarrage
         if g is None:
             # bilan-profils-20261224 § 7.7 : le TMDb dans l'identifiant de suite (sequence_id, invisible à l'écran, lu par le bilan)
             g = _RAFALES[cle] = {"suite": ("dem-choix-%s-%s" % (cle[2], secrets.token_hex(4))) if jour else
@@ -600,9 +622,22 @@ def ntfy_regroupe(sorte, genre, id_, nom, ligne, genre_tags, poster="", actions=
         g["t"] = maintenant
         if jour:
             ligne = nom + (((" " if ligne.startswith("(") else " : ") + ligne) if ligne else "")
+        if jour:   # notifications-20261228 : une seule notification par demande et par événement
+            annonces = {k: v for k, v in (etat_choix.get("annonces") or {}).items() if isinstance(v, (int, float)) and maintenant - v < choix_garde_s}
+            if ligne in g["lignes"] or ligne in annonces:
+                return
+            annonces[ligne] = maintenant
         if ligne and ligne not in g["lignes"]:
             g["lignes"].append(ligne)
         lignes, suite = list(g["lignes"]), g["suite"]
+        if jour:
+            try:
+                tmp = "%s.%d.tmp" % (choix_f, _os.getpid())
+                with open(tmp, "w", encoding="utf-8") as fh:
+                    _json.dump({"jour": cle[2], "suite": suite, "lignes": lignes, "annonces": annonces}, fh, ensure_ascii=False)
+                _os.replace(tmp, choix_f)
+            except Exception:
+                pass   # état non écrit : la répétition reste arrêtée en mémoire jusqu'au prochain redémarrage
     if jour:
         message = lignes[0] if len(lignes) == 1 else "%d versions choisies aujourd'hui\n%s%s" % (
             len(lignes), "\n".join("• " + x for x in lignes[-12:]), "\n… et %d autre%s plus tôt" % (len(lignes) - 12, "s" if len(lignes) > 13 else "") if len(lignes) > 12 else "")
@@ -936,7 +971,11 @@ def etat_titre(genre, t, queue, commandes, maintenant):
             return "bloque", "Bloqué : la station a besoin d'un coup de main", 0
         if st == "downloadClientUnavailable":
             return "echec", "Client de téléchargement indisponible", 0
-        if ts in ("importPending", "importing") or st == "completed":
+        if ts in ("importPending", "importing", "importFailed") or st == "completed":
+            # chaine-page-20261228 : rangement arrêté (avertissement de la file depuis plus de 30 min, ou rangement qui dure) : dit « bloqué », avec la raison
+            bl = next((x for x in (progression.blocage(m_, maintenant) for m_ in mine) if x), None)
+            if bl:
+                return "bloque", progression.phrase_blocage(bl), 0
             return "import", "Import en cours", 99
         tot = sum(x.get("size", 0) for x in mine)
         reste = sum(x.get("sizeleft", 0) for x in mine)
@@ -1015,16 +1054,36 @@ def vitesse_reste(genre, mine, maintenant):
     return v, secondes
 
 
+# chaine-page-20261228 : le bouton « Supprimer » de Mes demandes n'est qu'un AFFICHAGE (toute suppression repasse par protection(), relue à
+# l'instant). Avant : toutes les 60 s, pour CHAQUE titre arrivé de la liste, un appel « profils de qualité » et, par série, la liste de ses fichiers
+# (mesuré le 28/12 : 32 titres arrivés -> 0,7 à 0,9 s d'attente sur /w/vue une fois par minute, tant que la page est ouverte). Désormais : profils lus
+# une fois par minute pour toute la liste, réponse gardée 10 min par titre (la clé change dès que le nombre de fichiers change), oubliée à toute écriture.
+TTL_PROT = 600
+_PROFILS_VUS = {}
+
+
+def profils_gardes(genre):
+    c = _PROFILS_VUS.get(genre)
+    if c and time.time() - c[0] < 60:
+        return c[1]
+    v = profils(genre)
+    _PROFILS_VUS[genre] = (time.time(), v)
+    return v
+
+
 def supprimable(genre, t):
     cle = (genre, t["id"], (t.get("statistics") or {}).get("episodeFileCount"), bool(t.get("hasFile")))
     c = _PROT.get(cle)
-    if c and time.time() - c[0] < 60:
+    if c and time.time() - c[0] < TTL_PROT:
         return c[1]
     try:
-        ok, _ = protection(genre, t)
+        ok, _ = protection(genre, t, profils_gardes(genre))
     except Exception:
         ok = False
     _PROT[cle] = (time.time(), ok)
+    if len(_PROT) > 400:
+        for k in [k for k, v in list(_PROT.items()) if time.time() - v[0] > TTL_PROT]:
+            _PROT.pop(k, None)
     return ok
 
 
@@ -1085,11 +1144,38 @@ _TITRES = {}
 _TITRES_L = {"movie": threading.Lock(), "tv": threading.Lock()}
 
 
+# chaine-page-20261228 : une liste périmée depuis peu est servie TOUT DE SUITE et relue en fond (un seul fil par genre). Avant : toutes les 60 s, la
+# requête qui tombait sur la liste périmée attendait la relecture complète (mesuré le 28/12 : 0,9 à 1,5 s sur /w/vue et /w/demandes, 40 ms sinon).
+# Une écriture (action de la page, webhook) vide toujours le cache (oublier_titres) : la lecture suivante est alors directe, comme avant, et une
+# relecture de fond commencée avant l'écriture n'est pas gardée. Station injoignable : la liste d'avant sert 3 min au plus, puis l'erreur revient.
+TTL_TITRES_VIEUX = 180
+_TITRES_FOND = {}      # genre -> instant du dernier lancement d'une relecture de fond (une à la fois, 15 s entre deux essais)
+
+
+def _titres_relire(genre, vu):
+    try:
+        v = liste_titres(genre)
+        with _TITRES_L[genre]:
+            if _TITRES.get(genre) is vu:      # ni vidé ni remplacé entre-temps
+                _TITRES[genre] = (time.time(), v)
+    except Exception as e:
+        log("titres(%s) : relecture de fond : %s" % (genre, e))
+    finally:
+        _TITRES_FOND[genre] = -abs(_TITRES_FOND.get(genre, 0))      # négatif : terminé (l'instant reste, pour l'écart de 15 s)
+
+
 def titres_demandes(genre):
     """Liste Radarr/Sonarr gardée 60 s, UN SEUL appel à la fois par genre (revue fluidité 24/12 : dispo.py passe aussi par ici ;
     avant, deux caches et des appels simultanés : ~1,5 Go/h lus sur Radarr)."""
     c = _TITRES.get(genre)
-    if c and time.time() - c[0] < TTL_TITRES:
+    maintenant = time.time()
+    if c and maintenant - c[0] < TTL_TITRES:
+        return c[1]
+    if c and maintenant - c[0] < TTL_TITRES_VIEUX and genre in _TITRES_L:
+        f = _TITRES_FOND.get(genre, 0)
+        if f <= 0 and maintenant - abs(f) >= 15:
+            _TITRES_FOND[genre] = maintenant
+            threading.Thread(target=_titres_relire, args=(genre, c), daemon=True, name="titres-" + genre).start()
         return c[1]
     with _TITRES_L.get(genre) or threading.Lock():
         c = _TITRES.get(genre)
@@ -1102,6 +1188,8 @@ def titres_demandes(genre):
 
 def oublier_titres():
     _TITRES.clear()
+    _PROT.clear()          # chaine-page-20261228 : une écriture (action, webhook d'import) : « Supprimer » est recalculé
+    _PROFILS_VUS.clear()
     _CACHE["t"] = 0
 
 
@@ -1156,6 +1244,8 @@ def demandes():
                            "resume": (_meta_fr(genre, t).get("resume") or t.get("overview") or "")[:400], "ajoute": ajoute,
                            "supprimable": code in ("disponible", "partiel") and supprimable(genre, t),
                            "garde": (genre, t["id"]) in gard, "amelioration": bool(amel_res),
+                           # chaine-page-20261228 : pourquoi c'est bloqué, en quelques mots (« le nom du fichier n'est pas reconnu, depuis 12 h »)
+                           "blocage": next((progression.phrase_blocage(x, True) for x in (progression.blocage(m_, maintenant) for m_ in mine) if x), "") if code == "bloque" else "",
                            # design-20261222 : « À venir » (pas encore sorti en vidéo / au cinéma) distinct de « Pas encore trouvé » ;
                            # « Version de repli » : fichier pris par scripts/qualite/repli-demandes.py, une meilleure est recherchée
                            "a_venir": code in ("introuvable", "pause") and not amel_res and bool(pas_sorti_v106(genre, t)),
@@ -1677,7 +1767,8 @@ class H(BaseHTTPRequestHandler):
         super().send_response(code, message)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "SAMEORIGIN")
-        self.send_header("Content-Security-Policy", "frame-ancestors 'self'; base-uri 'self'; object-src 'none'")
+        self.send_header("Content-Security-Policy", "frame-ancestors 'self'; base-uri 'self'; object-src 'none'; form-action 'self'")   # moonlight-suivis-20261228 : form-action et Referrer-Policy : repris de Moonlight 4.0.0 (Skolven), plugin.video.moonlight/resources/lib/lum/web.py, l. 155-219 ; 'self' ici, 'none' chez eux
+        self.send_header("Referrer-Policy", "same-origin")   # moonlight-suivis-20261228 (same-origin, contre-examen 947530fc) : aucune adresse de la page n'est transmise aux sites tiers (liens TMDb, YouTube « voir sur… »)
         self.send_header("Permissions-Policy", "geolocation=(), camera=(), payment=()")
 
     def parse_request(self):   # pwa-flux-20261223 : adresse réelle du client transmise (signée) par media-porte
@@ -1979,6 +2070,8 @@ class H(BaseHTTPRequestHandler):
             if precedemment.route(self, "GET", chemin):   # vague 4 (27/12) : « Précédemment dans… » (lecture seule)
                 return
             if serie.route(self, "GET", chemin) or sante.route(self, "GET", chemin):   # pwa-suite-20261224 (lot A) : qualité par saison ; (lot Épisode et santé) : /w/sante
+                return
+            if chaine.route(self, "GET", chemin):   # chaine-page-20261228 : /w/chaine
                 return
             if mes_disques.route(self, "GET", chemin) or versions_ici.route(self, "GET", chemin):   # lot Versions (26/12)
                 return
@@ -2374,9 +2467,11 @@ def main():
     sorties_cal.init({})   # pwa-suite-20261224 (lot 2)
     mediatheque.init({"titres": titres_demandes})   # pwa-suite-20261224 (lot 1)
     mes_disques.init({"log": log})   # lot « Mes disques » (26/12)
+    fiches_cache.init({"log": log, "dispo": dispo, "portail": portail})   # perf-chaine (28/12) : fiches gardées sur le disque, préparées en arrière-plan
     series_tele.init({"log": log, "dispo": dispo})   # lot Télé (26/12)
     versions_ici.init({"log": log, "dispo": dispo})   # lot Versions (26/12)
     progression.init({"log": log, "dispo": dispo})   # 26/12 : arrivée en cours sur la fiche
+    chaine.init({"demandes": demandes})   # chaine-page-20261228
     serie.init({"log": log, "dispo": dispo})   # pwa-suite-20261224 (lot A)   # reperes-20261219
     for m_ in (collec, retro):   # collections-20261219 (lecture seule)
         if m_:

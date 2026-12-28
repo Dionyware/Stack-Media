@@ -1,0 +1,24 @@
+# chaine-langues-20261228 (audit du 28/12) : OCR de JOUR des sous-titres français en image, en plus de la nuit (media-st-ocr.service,
+# 4 fichiers par nuit : 543 restants = environ 136 nuits). Même script, NON modifié, sans --nuit : pas de fenêtre 01:00-07:00 ni de
+# plafond de nuit ; --limite 10 fichiers par passage. Avant chaque fichier, le script s'arrête de lui-même si la box LIT (code 3) ; box en
+# pause d'absence, sans lecture, ou éteinte (--box-muette-ok : de jour, une box muette est une box éteinte) : il continue. Station chargée (moyenne 1 min > 8) depuis 15 min : arrêt (4).
+# Un seul passage à la fois : verrou du script (donnees/st-ocr/.verrou, code 2) et verrou commun /run/media-nuit-gpu.lock, attendu
+# 60 s seulement (une tâche lourde tourne : passage sauté, code 75). PROPOSÉ, NON INSTALLÉ : à copier dans /etc/systemd/system/ après
+# la fusion. Retour : systemctl disable --now media-st-ocr-jour.timer (les SRT déjà faits restent dans donnees/st-ocr).
+[Unit]
+Description=OCR local de jour des sous-titres francais en image (PGS, VobSub) -> SRT pour le telephone, 10 fichiers au plus, box absente ou sans lecture
+Documentation=file:///srv/media-stack/plan/pgs-ocr-20261227/INTEGRATION.md
+After=media-stack.service local-fs.target
+OnFailure=media-notifier-echec@%n.service
+ConditionPathExists=/srv/media-stack/scripts/st-ocr-pgs.py
+
+[Service]
+Type=oneshot
+ExecStartPre=+/usr/bin/touch /run/media-nuit-gpu.lock
+ExecStart=/usr/bin/flock -o --verbose -w 60 -E 75 /run/media-nuit-gpu.lock /usr/bin/python3 -I /srv/media-stack/scripts/st-ocr-pgs.py --appliquer --tout --modes complet,forcee --limite 10 --charge-max 8 --box-muette-ok
+SuccessExitStatus=75
+SuccessExitStatus=2 3 4
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=100%
+TimeoutStartSec=3h

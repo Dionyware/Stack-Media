@@ -179,11 +179,23 @@ remettre()
 M.passage(True, 30)
 verifier("--simuler : aucune recherche Bazarr, aucun état écrit, aucune notification",
          ETAT_SRV["patch"] == [] and not os.path.exists(M.ETAT) and NOTIFS == [], (ETAT_SRV["patch"], os.path.exists(M.ETAT)))
+# st-suite-20261228 : la simulation parle sur la sortie standard, jamais dans le journal de production (prio.log)
+verifier("--simuler : prio.log non écrit (ni créé, ni dossier d'état)", not os.path.exists(M.JOURNAL) and not os.path.exists(M.DOSSIER),
+         os.path.exists(M.DOSSIER) and os.listdir(M.DOSSIER))
+os.makedirs(M.DOSSIER, mode=0o700); open(M.JOURNAL, "w").write("TEMOIN\n")
+import io, contextlib
+sortie_sim = io.StringIO()
+with contextlib.redirect_stdout(sortie_sim):
+    M.passage(True, 30)
+verifier("--simuler : « [simulation] » et « chercherait » sur la sortie standard, prio.log existant intact",
+         "[simulation]" in sortie_sim.getvalue() and "chercherait " in sortie_sim.getvalue() and open(M.JOURNAL).read() == "TEMOIN\n", sortie_sim.getvalue()[:400])
 
 # ------------------------------------------------------------------ 3. plafond, ordre, état, notification
 remettre()
 ETAT_SRV["trouvables"] = {104}
 M.passage(False, 2)
+verifier("après une simulation, le vrai passage écrit de nouveau prio.log, sans « [simulation] »",
+         os.path.exists(M.JOURNAL) and "a chercher" in open(M.JOURNAL, encoding="utf-8").read() and "[simulation]" not in open(M.JOURNAL, encoding="utf-8").read())
 e = json.load(open(M.ETAT))
 verifier("plafond --n 2 : deux recherches seulement, les deux premiers suivants dans l'ordre", ETAT_SRV["patch"] == [104, 105], ETAT_SRV["patch"])
 verifier("recherche en français, non forcée, non malentendant", ETAT_SRV.get("params", {}).get("language") == "fr"

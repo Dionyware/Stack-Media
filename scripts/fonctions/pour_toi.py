@@ -10,6 +10,9 @@ Rayons, remplis dans cet ordre, sans doublon d'un rayon à l'autre (un rayon de 
   « Moins de 1 h 45 »            films de 1 h à 1 h 45, jamais vus ;
   compléments, seulement s'il y a moins de 4 rayons : « Arrivés ce mois-ci » (arrivées réelles de nouveau.json, 30 jours) et
   « Les mieux notés, jamais vus » (note publique d'au moins 7,5 sur 10, 500 votes au moins).
+Choix (pertinence-20261228) : jamais la suite d'une saga dont le volet précédent n'est pas vu (le premier volet pas vu à sa place), un seul volet
+par saga et par rayon, au plus 7 titres du même genre sur 12 dans les rayons ouverts, ce qui est déjà dans « Nouveau chez toi » passe derrière,
+et un petit écart quotidien renouvelle les rayons.
 Toujours : titres chez toi seulement, jamais un titre vu par le profil, ni refusé (« Pas pour moi », note de 1 ou 2 étoiles) ;
 profil Enfants : seulement des titres dont la classification est connue et adaptée (règle de la page). Chaque titre a sa raison.
 À part (vague 3, lot 16) : « depart », les 20 titres les plus connus de la médiathèque (nombre de votes publics), variés par genre, communs à
@@ -18,10 +21,13 @@ ce que le profil a déjà noté ou écarté."""
 import datetime
 
 import fonctions_commun as F
+import pertinence as Q
 
 PAR_RAYON = 12
 MIN_RAYON = 4
 MAX_RAYONS = 6
+MAX_GENRE = 7               # par rayon « ouvert » (jamais lancés, courts, mieux notés)
+ECART_JOUR = 8              # points de classement qui changent chaque jour
 GENRES_NOM = {"Science-Fiction": "science-fiction", "Familial": "film familial", "Animation": "animation"}
 DEPART = 20               # vague 3, lot 16 : titres proposés à noter au démarrage d'un profil
 DEPART_PAR_GENRE = 3      # au plus 3 titres du même genre principal : une grille variée
@@ -107,6 +113,8 @@ def calculer(D, sagas_res=None, nouveau_res=None):
     except Exception:
         ann_sagas, ann_saisons = {}, []
     lies = {}
+    volets, jour = Q.Volets(sagas_res), D.auj.isoformat()
+    recents = {x["cle"] for j in ((nouveau_res or {}).get("sept_jours") or {}).get("jours") or [] for x in j["titres"] if x.get("quoi") != "montee"}
     for p in D.profils:
         pid, enfant = p["id"], bool(p.get("enfant"))
         ft, fv, st, sv = _etat_profil(D, pid)
@@ -121,6 +129,18 @@ def calculer(D, sagas_res=None, nouveau_res=None):
             return c["tmdb"] not in (fv if g == "movie" else sv)
         dispo = [c for c in cat if ok(c)]
         pris, rayons = set(), []
+
+        def choisir(l, raison, varie=False):
+            """Titres classés -> cartes : sagas dans l'ordre, un volet par saga, genres variés, arrivées de la semaine derrière."""
+            l = [c for c in l if c["cle"] not in pris]
+            ordre = volets.sans_tardifs([c["tmdb"] if c["genre"] == "movie" else -c["tmdb"] for c in l], lambda i: i in fv,
+                                        {c["tmdb"] for c in l if c["genre"] == "movie"})      # le remplaçant répond au même rayon
+            l = [par_cle["film-%d" % t if t > 0 else "serie-%d" % -t] for t in ordre]
+            l = [c for c in l if c["cle"] not in recents] + [c for c in l if c["cle"] in recents]
+            if varie:
+                l = Q.varier(l, lambda c: [g for g in c["genres"] if not (enfant and g in ("Animation", "Familial"))], MAX_GENRE, PAR_RAYON)
+            return [_carte(c, m) for c in l for m in [raison(c)] if m]
+        rang = lambda c: -(_score(D, pid, c) + Q.sel(jour, c["cle"], ECART_JOUR))
 
         def poser(rid, titre, raison, cartes):
             cartes = [x for x in cartes if x["cle"] not in pris][:PAR_RAYON]
@@ -157,8 +177,9 @@ def calculer(D, sagas_res=None, nouveau_res=None):
                     continue
                 cands.append((sc + _score(D, pid, c) / 10.0, c, rai))
             cands.sort(key=lambda x: -x[0])
+            motifs = {c["cle"]: r for _, c, r in cands}
             if poser("aime-%s-%d" % ("film" if g == "movie" else "serie", t), "Parce que tu as aimé « %s »" % a["titre"],
-                     "Tu lui as donné %d étoiles." % e, [_carte(c, r) for _, c, r in cands]):
+                     "Tu lui as donné %d étoiles." % e, choisir([c for _, c, _ in cands], lambda c: motifs[c["cle"]])):
                 n_aime += 1
 
         # 2. Sagas à finir
@@ -189,22 +210,27 @@ def calculer(D, sagas_res=None, nouveau_res=None):
                        key=lambda c: -_score(D, pid, c))
             if len(l) >= MIN_RAYON and poser("realisateur-%s" % F.norm(nom).replace(" ", "-"), "Du même réalisateur : %s" % nom,
                                               "Tu as %s « %s »." % (nature, preuve),
-                                              [_carte(c, "Réalisé par %s%s, jamais vu." % (nom, " en %s" % c["annee"] if c.get("annee") else "")) for c in l]):
+                                              choisir(l, lambda c: "Réalisé par %s%s, jamais vu." % (nom, " en %s" % c["annee"] if c.get("annee") else ""))):
                 break
 
+        def motif(c):
+            """Raison tirée des goûts (jamais « Moins pour toi ») ; None sinon."""
+            r = (D.scores.get(pid, {}).get(c["cle"]) or {}).get("raison")
+            return r if r and not r.startswith("Moins pour toi") else None
+
         # 4. Jamais lancés, en 4K Dolby Vision
-        l = sorted((c for c in dispo if c["genre"] == "movie" and c["image"] == 6 and c["tmdb"] not in ft), key=lambda c: -_score(D, pid, c))
+        l = sorted((c for c in dispo if c["genre"] == "movie" and c["image"] == 6 and c["tmdb"] not in ft), key=rang)
         poser("jamais-lances-4k-dv", "Jamais lancés, en 4K Dolby Vision", "Les plus belles images de ta médiathèque, jamais commencées.",
-              [_carte(c, "Jamais lancé : %s." % (c["q"] or {}).get("libelle", F.LIB_IMAGE[6]).replace(" · ", ", ")) for c in l])
+              choisir(l, lambda c: motif(c) or "Jamais lancé : %s." % (c["q"] or {}).get("libelle", F.LIB_IMAGE[6]).replace(" · ", ", "), True))
 
         # 5. Moins de 1 h 45
-        l = sorted((c for c in dispo if c["genre"] == "movie" and 60 <= (c.get("duree_min") or 0) <= 105), key=lambda c: -_score(D, pid, c))
-        cartes = []
-        for c in l:
-            r = (D.scores.get(pid, {}).get(c["cle"]) or {}).get("raison")
+        l = sorted((c for c in dispo if c["genre"] == "movie" and 60 <= (c.get("duree_min") or 0) <= 105), key=rang)
+
+        def court(c):
+            r = motif(c)
             r = (r[0].lower() + r[1:]).rstrip(".") if r else ("noté %s sur 10" % str(round(c["note"], 1)).replace(".", ",") if c.get("note") else "jamais vu")
-            cartes.append(_carte(c, "%s : %s." % (F.duree_txt(c["duree_min"]), r)))
-        poser("moins-1h45", "Moins de 1 h 45", "Pour une soirée courte : de 1 h à 1 h 45, jamais vus.", cartes)
+            return "%s : %s." % (F.duree_txt(c["duree_min"]), r)
+        poser("moins-1h45", "Moins de 1 h 45", "Pour une soirée courte : de 1 h à 1 h 45, jamais vus.", choisir(l, court, True))
 
         # compléments (moins de 4 rayons)
         if len(rayons) < 4:
@@ -215,13 +241,13 @@ def calculer(D, sagas_res=None, nouveau_res=None):
                     if c and c in dispo and x["quoi"] != "montee" and not any(y["cle"] == c["cle"] for y in cartes):
                         cartes.append(_carte(c, "Arrivé chez toi %s." % ("aujourd'hui" if j["libelle"] == "Aujourd'hui" else "hier" if j["libelle"] == "Hier"
                                                                         else "le " + F.date_fr(datetime.date.fromtimestamp(j["date"])))))
+            cartes = [x for x in cartes if x["cle"] not in recents] or cartes      # la semaine est déjà dans « Nouveau chez toi »
             poser("arrives-ce-mois", "Arrivés ce mois-ci", "Vraiment arrivés ces 30 derniers jours, jamais vus.", cartes)
         if len(rayons) < 4:
             l = sorted((c for c in dispo if c["genre"] == "movie" and (c.get("note") or 0) >= 7.5 and (c.get("votes") or 0) >= 500),
-                       key=lambda c: -(c.get("note") or 0))
+                       key=lambda c: -((c.get("note") or 0) + Q.sel(jour, c["cle"], 0.4)))
             poser("mieux-notes", "Les mieux notés, jamais vus", "Les films les mieux notés de ta médiathèque que tu n'as pas encore vus.",
-                  [_carte(c, "Noté %s sur 10%s." % (str(round(c["note"], 1)).replace(".", ","), " (%s)" % c["annee"] if c.get("annee") else ""))
-                   for c in l])
+                  choisir(l, lambda c: "Noté %s sur 10%s." % (str(round(c["note"], 1)).replace(".", ","), " (%s)" % c["annee"] if c.get("annee") else ""), True))
         # « Annoncés pour toi » (point 3 du 25/12, nuit) : suites de sagas et nouvelles saisons annoncées, PAS chez toi, liées à ce que
         # le profil a vu ou noté (au moins 3 étoiles) ; le rayon n'existe qu'avec au moins 4 titres liés ; toujours le dernier rayon
         cartes = {}

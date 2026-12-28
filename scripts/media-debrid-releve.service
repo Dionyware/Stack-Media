@@ -1,0 +1,26 @@
+# releve-debrid-20261228 : relevé léger des lectures AllDebrid (API rc de rclone par docker exec + /proc de l'hôte), JSONL quotidien
+# dans /var/lib/media-debrid-releve (7 jours, jours passés compressés). Ne lit RIEN sur le montage.
+# Retour : systemctl disable --now media-debrid-releve.timer ; rm /etc/systemd/system/media-debrid-releve.{service,timer} ;
+# systemctl daemon-reload ; scripts/debrid-releve.py --retour
+[Unit]
+Description=Relevé des lectures AllDebrid (octets téléchargés par rclone, et par qui) (releve-debrid-20261228)
+After=docker.service
+# Pas d'OnFailure : un relevé toutes les 30 s ; la ligne « Lectures AllDebrid » du bilan de santé signale un relevé arrêté.
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /srv/media-stack/scripts/debrid-releve.py --appliquer
+TimeoutStartSec=25
+Nice=10
+IOSchedulingClass=idle
+StateDirectory=media-debrid-releve
+StateDirectoryMode=0755
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+RestrictAddressFamilies=AF_UNIX
+StandardOutput=null
+StandardError=journal

@@ -1,0 +1,11 @@
+# kodi-resumes-fr-20261228 : PRÉPARÉE, PAS INSTALLÉE (voir media-kodi-resumes-fr.service)
+[Unit]
+Description=Résumés d'épisode en français : chaque jour à 14:20, en journée, quand la télé ne sert pas (kodi-resumes-fr-20261228)
+
+[Timer]
+OnCalendar=*-*-* 14:20:00
+RandomizedDelaySec=300
+Persistent=false
+
+[Install]
+WantedBy=timers.target

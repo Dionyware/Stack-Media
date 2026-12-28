@@ -97,6 +97,7 @@ document.head.insertAdjacentHTML("beforeend",`<style id="rg-style">
 #rg-feuille .rg-detail summary::-webkit-details-marker{display:none}#rg-feuille .rg-detail summary{list-style:none}
 #rg-feuille .rg-vt{display:flex;align-items:flex-start;gap:8px}#rg-feuille .rg-vt .ic{flex:none;width:22px;height:22px;margin-top:2px}
 @media(prefers-reduced-motion:reduce){#rg-feuille .rg-detail summary .ic{transition:none}}
+.rg-mont{margin:2px 0 0}body.enfants .rg-mont{display:none}   /* moonlight-page (W4) : libellés d'édition lus dans le nom du fichier */
 </style>`);
 
 function go(x){return x?String(Math.round(x*10)/10).replace(".",",")+" Go":""}
@@ -257,5 +258,26 @@ async function alerteSaison(el,o,saison){
     bg.disabled=false;
   };
 }
+
+/* ---------- moonlight-page-20261228 (W4, idée du skin Moonlight réécrite) : « D'après le nom du fichier : IMAX · Non censuré » ----------
+   Film possédé, profil adulte : les libellés d'édition que la phrase « édition · langue » ne dit pas encore (regarder.montages_nom, /w/fiche
+   reperes.montages). Une ligne sous cette phrase (le bloc « Ton fichier » de fiche_claire.js vient se placer juste après elle). Affichage seul. */
+function montagesTxt(o){
+  const R=o&&o.type==="movie"&&o.code==="bib"&&o.reperes||{};
+  const L=(Array.isArray(R.montages)?R.montages:[]).filter(x=>typeof x==="string"&&x&&x.length<40).slice(0,4);
+  return L.length?"D'après le nom du fichier : "+L.join(" · "):"";
+}
+window.montagesTxt=montagesTxt;   /* essais (node) */
+function poserMontages(o){
+  const ex=document.getElementById("f-montages");
+  const t=enf()?"":montagesTxt(o),ti=$("#fiche[open] #f-titre"),col=ti&&ti.parentNode;
+  if(!t||!col){if(ex)ex.remove();return}
+  if(ex&&ex.parentNode===col&&ex.dataset.k===o.type+":"+o.tmdb){if(ex.textContent!==t)ex.textContent=t;return}
+  if(ex)ex.remove();
+  const p=document.createElement("p");p.className="meta rg-mont";p.id="f-montages";p.dataset.k=o.type+":"+o.tmdb;p.textContent=t;
+  const ap=col.querySelector(":scope>#f-edlang")||[...col.querySelectorAll(":scope>.meta")].pop();
+  if(ap)ap.after(p);else col.appendChild(p);
+}
+{const prev=window.apresFiche;window.apresFiche=o=>{if(prev)prev(o);try{poserMontages(o)}catch(e){}}}
 
 })();

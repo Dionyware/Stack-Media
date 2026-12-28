@@ -19,6 +19,7 @@ sous-titres-ia ou à la main (--etat l'affiche) ; jamais d'orientation vers un r
 audits-20261227 (reprise après contre-vérification) : aucun autre script ne lit introuvables.json (ni sous-titres-ia, outil manuel, ni le
 Bilan du matin) : la liste est montrée par --etat et sert à lancer sous-titres-ia à la main.
 usage : python3 -I bazarr-series-vo.py --etat | --simuler [--n N] [--json FICHIER] | --appliquer [--n N] | --retour
+        (--simuler : sortie standard seulement, rien dans series-vo.log ni dans l'état ; --json écrit le fichier demandé)
         --retour : arrête la minuterie (les .srt déjà posés restent : fichiers à côté, sans effet sur la vidéo)."""
 import importlib.util, json, os, re, subprocess, sys, time, urllib.error, urllib.parse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -37,6 +38,7 @@ HOTE_VERS_CONTENEUR = (("/srv/media/trident/Films", "/data/trident/films"), ("/s
 BAZARR, SONARR = "http://127.0.0.1:6767", "http://127.0.0.1:8989/api/v3"
 PAR_PASSAGE, PAUSE, PASSAGES_JOUR, ATTENTE = 15, 60, 2, 90   # 15 x 2 = 30 recherches par jour (accord du 25/12)
 RELANCE_J, ESSAIS_MAX = 14, 3
+STERILE_MIN, STERILE_J, STERILE_PART = 15, 30, 3   # chaine-langues-20261228 : série sans aucun résultat en 15 recherches : 3 par passage
 
 
 def code_origine(serie):
@@ -111,17 +113,43 @@ def charger_prio():
         return {}
 
 
-def candidats(series, episodes_par_serie, bazarr_par_episode, etat, rangs, entendues=None, maintenant=None, recale=(), prio=None):
+def profils_sans_fr(profils):
+    """chaine-langues-20261228 : identifiants des profils de langue Bazarr qui ne veulent AUCUN sous-titre français complet (non forcé) :
+    « Rien à chercher : ST FR incrustés ou animé en VF », « Série en VF », « VF seule : forcés ». Pure."""
+    out = set()
+    for p in profils or []:
+        if not any((i.get("language") or "") == "fr" and str(i.get("forced")) != "True" for i in p.get("items") or []):
+            out.add(p.get("profileId"))
+    return out
+
+
+def series_sans_fr(kb):
+    """chaine-langues-20261228 : {id Sonarr} des séries dont le profil Bazarr ne veut pas de français complet (bazarr-profil-audio.py :
+    sous-titres FR INCRUSTÉS dans l'image, animé en VF). Le 28/12, 108 des 175 épisodes de la file étaient de ces séries (Dragon Ball
+    Super, The Seven Deadly Sins, Super Dragon Ball Heroes, Prison School) : un .fr.srt trouvé se serait affiché PAR-DESSUS le français
+    gravé. Lecture seule (2 GET) ; Bazarr muet : ensemble vide, comme avant."""
+    try:
+        sans = profils_sans_fr(BFV.http(BAZARR, kb, "/api/system/languages/profiles", "X-API-KEY") or [])
+        d = BFV.http(BAZARR, kb, "/api/series?start=0&length=-1", "X-API-KEY") or {}
+        return {x.get("sonarrSeriesId") for x in d.get("data") or [] if x.get("profileId") in sans and x.get("profileId") is not None}
+    except Exception:
+        return set()
+
+
+def candidats(series, episodes_par_serie, bazarr_par_episode, etat, rangs, entendues=None, maintenant=None, recale=(), prio=None, sans_fr=()):
     """-> (liste ordonnée, compteurs). Pure (testée hors ligne).
     series : Sonarr /series ; episodes_par_serie : {sid: [(épisode Sonarr, fichier Sonarr)]} ; bazarr_par_episode : {sonarrEpisodeId: épisode Bazarr} ;
     recale : chemins Sonarr des vidéos à sous-titre recalé (écartées) ; prio : {eid: t} des recherches de bazarr-prioritaires.py."""
     maintenant = maintenant or time.time()
     entendues, prio = entendues or {}, prio or {}
     out, cpt = [], {"episodes_vo": 0, "avec_fr": 0, "sans_fr": 0, "vf_seule": 0, "attente": 0, "abandon": 0, "absent_bazarr": 0,
-                    "recale": 0, "prio": 0}
+                    "recale": 0, "prio": 0, "profil": 0}
     for s in series:
         o = code_origine(s)
         if o in ("fre", ""):
+            continue
+        if s["id"] in sans_fr:                    # profil Bazarr sans français voulu (ST incrustés, animé en VF) : jamais cherché ici
+            cpt["profil"] += sum(1 for _e, f in episodes_par_serie.get(s["id"]) or [] if f)
             continue
         palier, rang = rangs.get(int(s.get("tmdbId") or 0), (2, 0))
         for e, f in episodes_par_serie.get(s["id"]) or []:
@@ -151,8 +179,43 @@ def candidats(series, episodes_par_serie, bazarr_par_episode, etat, rangs, enten
     return out, cpt
 
 
+def steriles(etat, seuil=None, maintenant=None):
+    """chaine-langues-20261228 : séries dont les STERILE_MIN dernières recherches (STERILE_J jours) n'ont RIEN trouvé et aucune n'a trouvé.
+    Le 28/12 : 105 recherches en 7 passages, toutes sur Naruto Shippuden (première de la file), 0 trouvé ; les 7 autres séries en attente
+    (Dragon Ball Super, The Seven Deadly Sins…) n'avaient jamais été essayées. -> {titre de série}. Pure."""
+    seuil = STERILE_MIN if seuil is None else seuil
+    maintenant = maintenant or time.time()
+    par = {}
+    for v in (etat.get("episodes") or {}).values():
+        if isinstance(v, dict) and v.get("serie") and maintenant - (v.get("t") or 0) <= STERILE_J * 86400:
+            d = par.setdefault(v["serie"], [0, 0])
+            d[0 if v.get("res") == "trouve" else 1] += 1
+    return {s for s, (trouves, riens) in par.items() if not trouves and riens >= seuil}
+
+
+def repartir(liste, n, sterile=(), part=None):
+    """chaine-langues-20261228 : les n épisodes du passage. Une série stérile (steriles()) n'en reçoit plus que `part` (STERILE_PART) :
+    le reste du passage va aux séries suivantes de la file, dans l'ordre ; s'il reste de la place, elle est complétée par les stériles.
+    Aucune recherche de plus ni de moins, rien n'est abandonné (les relances et ESSAIS_MAX ne changent pas). Pure."""
+    part = STERILE_PART if part is None else part
+    lot, pris, reserve = [], {}, []
+    for x in liste:
+        if len(lot) >= n:
+            break
+        if x["serie"] in sterile and pris.get(x["serie"], 0) >= part:
+            reserve.append(x); continue
+        pris[x["serie"]] = pris.get(x["serie"], 0) + 1
+        lot.append(x)
+    return lot + reserve[:max(0, n - len(lot))]
+
+
+# st-suite-20261228 : --simuler n'écrit JAMAIS dans le journal de production (series-vo.log) : ses lignes vont sur la sortie standard seulement
+# (les blocs « [simulation] » du 28/12 à 13:19 s'y mêlaient aux vrais passages). Le journal ne contient plus que ce qui a été fait.
+SIMULATION = [False]
+
+
 def log(m):
-    BFV.lc.journal(m, JOURNAL)
+    BFV.lc.journal(m, None if SIMULATION[0] else JOURNAL)
 
 
 def charger():
@@ -218,6 +281,7 @@ def main(a):
     if not {"--simuler", "--appliquer"} & set(a):
         print("modes : --etat | --simuler [--n N] [--json FICHIER] | --appliquer [--n N] | --retour"); return 2
     simuler = "--simuler" in a
+    SIMULATION[0] = simuler
     n = int(a[a.index("--n") + 1]) if "--n" in a else PAR_PASSAGE
     series, eps, bz, ent, kb = collecter()
     def lire(p):
@@ -227,29 +291,35 @@ def main(a):
             return {}
     rangs = rangs_series(lire(BFV.PRIORITE), lire(BFV.MA_LISTE))
     etat = charger()
-    liste, cpt = candidats(series, eps, bz, etat, rangs, ent, recale=charger_recales(), prio=charger_prio())
+    liste, cpt = candidats(series, eps, bz, etat, rangs, ent, recale=charger_recales(), prio=charger_prio(), sans_fr=series_sans_fr(kb))
     par_jour = PAR_PASSAGE * PASSAGES_JOUR
     par_serie = {}
     for x in liste:
         par_serie[x["serie"]] = par_serie.get(x["serie"], 0) + 1
     log("épisodes en VO : %d ; avec sous-titre français : %d ; sans : %d (dont en attente %d, abandonnés %d, cherchés par la file prioritaire %d) ; "
-        "sous-titre recalé (écartés) : %d ; VF seule (hors file) : %d ; absents de Bazarr : %d%s"
+        "sous-titre recalé (écartés) : %d ; VF seule (hors file) : %d ; absents de Bazarr : %d ; profil Bazarr sans français voulu "
+        "(ST incrustés, animé en VF : hors file) : %d%s"
         % (cpt["episodes_vo"], cpt["avec_fr"], cpt["sans_fr"], cpt["attente"], cpt["abandon"], cpt["prio"], cpt["recale"], cpt["vf_seule"],
-           cpt["absent_bazarr"], "  [simulation]" if simuler else ""))
+           cpt["absent_bazarr"], cpt["profil"], "  [simulation]" if simuler else ""))
     log("file : %d épisodes ; budget %d recherches par jour (%d passages de %d, %d s d'écart) : %d jours pour un premier tour"
         % (len(liste), par_jour, PASSAGES_JOUR, PAR_PASSAGE, PAUSE, -(-len(liste) // par_jour) if liste else 0))
     if "--json" in a:
         json.dump({"compteurs": cpt, "file": len(liste), "par_jour": par_jour, "par_serie": par_serie, "premiers": liste[:50]},
                   open(a[a.index("--json") + 1], "w"), ensure_ascii=False, indent=1)
+    st_ = steriles(etat)
+    lot = repartir(liste, n, st_)
+    if st_ & set(par_serie):
+        log("séries sans aucun résultat en %d recherches ou plus (au plus %d par passage, le reste aux séries suivantes) : %s"
+            % (STERILE_MIN, STERILE_PART, ", ".join(sorted(st_ & set(par_serie)))))
     if simuler:
         for t_, k in sorted(par_serie.items(), key=lambda kv: -kv[1])[:20]:
             log("  %4d  %s" % (k, t_))
-        for x in liste[:n]:
+        for x in lot:
             log("  chercherait %s S%02dE%02d" % (x["serie"], x["s"], x["e"]))
         log("simulation seulement : aucune recherche lancée")
         return 0
     trouves = []
-    for i, x in enumerate(liste[:n]):
+    for i, x in enumerate(lot):
         debut = time.time()
         q = urllib.parse.urlencode({"seriesid": x["sid"], "episodeid": x["eid"], "language": "fr", "forced": "False", "hi": "False"})
         res = "ok"
@@ -278,7 +348,7 @@ def main(a):
             JE.decision("sous-titres-series", "sous_titres_trouves", "langue", "il manquait des sous-titres français", "serie-s%s" % x["sid"],
                         titre=x["serie"], saison=x["s"], episode=x["e"], langue="fre", detail="S%02dE%02d" % (x["s"], x["e"]))
         log("  %s S%02dE%02d : %s%s" % (x["serie"], x["s"], x["e"], "TROUVÉ" if ok else "rien pour l'instant", "" if res == "ok" or ok else " [" + res + "]"))
-        if i < min(n, len(liste)) - 1:
+        if i < len(lot) - 1:
             time.sleep(max(0, PAUSE - (time.time() - debut)))
     # audits-20261227 : épisodes sans résultat après ESSAIS_MAX recherches -> liste « introuvables » (sous-titres-ia ou à la main)
     chemins = {str(e_["id"]): (f or {}).get("path") for lst in eps.values() for e_, f in lst}
@@ -286,7 +356,7 @@ def main(a):
     for x in perdus:
         x["chemin"] = x.get("chemin") or chemins.get(x["cle"])
     BFV.ecrire_introuvables(INTROUVABLES, "episodes", perdus, ESSAIS_MAX)
-    cherches = min(n, len(liste))
+    cherches = len(lot)
     etat["passages"] = etat["passages"][-60:] + [{"date": time.strftime("%F %T"), "cherches": cherches, "trouves": len(trouves),
                                                   "restants": max(0, len(liste) - n), "rendement": round(len(trouves) / cherches, 2) if cherches else None,
                                                   "introuvables": len(perdus)}]

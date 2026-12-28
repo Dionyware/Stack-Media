@@ -9,3 +9,12 @@ Type=oneshot
 Nice=10
 ExecStart=/srv/media-stack/scripts/controle-nuit.sh --appliquer
 TimeoutStartSec=15min
+# fiabilite-suite-20261228 : une sonde bornée (lister_borne / lire_borne de controle-nuit.py : « ls » ou « head » sur le montage AllDebrid)
+# peut rester bloquée dans le noyau (lecteur FUSE figé : état D, insensible à SIGKILL). Le contrôle finit quand même et envoie son
+# rapport, mais systemd attendait ce reste du groupe : 90 s, SIGKILL sans effet, 90 s encore, puis unité en échec « timeout » (et
+# notification d'échec) pour un rapport pourtant parti : même cas que media-bilan-sante.service le 28/12 à 11:01.
+# KillMode=process : à la fin du programme principal, systemd n'attend plus un sous-processus resté bloqué. Le programme principal est
+# bien python3 et non l'enveloppe : controle-nuit.sh fait « exec python3 … » pour --appliquer (essai : controle-nuit-test.py, point 10).
+# Les autres sous-processus (docker, git, tailscale, curl, journalctl) ont tous un délai dans le script, qui les tue lui-même.
+# Retour : retirer la ligne, recopier l'unité dans /etc/systemd/system, systemctl daemon-reload.
+KillMode=process

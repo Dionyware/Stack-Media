@@ -52,7 +52,7 @@ try:
     with open(F + "/fiches/index.json", "w", encoding="utf-8") as h:
         json.dump({"titres": [{"cle": "film-550", "titre": "Le Film", "enfants": False}, {"cle": "serie-4000", "titre": "Le Pack", "enfants": True}]}, h)
     import filtre_enfants as FE, progression as P
-    sys.modules["portail"] = types.SimpleNamespace(exclu=lambda g, t, *n: False, ok_enfants=lambda g, t: False)
+    sys.modules["portail"] = types.SimpleNamespace(exclu=lambda g, t, *n: False, ok_enfants=lambda g, t: t == 4000)
 
     # ---------------------------------------------------------------- calcul pur
     r = P.calcul("movie", T_FILM, [FILM, dict(FILM, movieId=11, id=2)])

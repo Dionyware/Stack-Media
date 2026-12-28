@@ -55,6 +55,7 @@ DEBIT = float(E("ARRIVEE_DEBIT_MO", "80")) * 1e6
 COUPURE = E("ARRIVEE_COUPURE", "")                      # banc : SIGKILL au point nommé
 UID, GID = int(E("ARRIVEE_UID", "985")), int(E("ARRIVEE_GID", "966"))      # compte media (PUID / PGID de la pile)
 REGISTRE, JOURNAL, HISTO = DONNEES + "/registre.json", DONNEES + "/journal.log", DONNEES + "/operations.jsonl"
+IDENTIFICATION = DONNEES + "/identification.json"        # disques-numerises-20261228 : écrit par arrivee_identifier.py, lu ici
 PAGE, FILE_KODI = DATA + "/fonctions/arrivee.json", DATA + "/biblio-file.jsonl"
 DECISIONS = DATA + "/arrivee/decisions.json"             # écrit par la page (mes_disques.py), jamais ici
 FILMS_POOL = POOL + "/movies"
@@ -241,6 +242,22 @@ def une_fois(cle, fn):
 # ------------------------------------------------------------------------------------------------------------------- dossier d'arrivée
 def signature(st):
     return [st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns]
+
+
+def cle_fichier(st):
+    """Clé d'un fichier qui survit à un changement de nom (contrairement à ctime)."""
+    return "%d:%d:%d" % (st.st_ino, st.st_size, st.st_mtime_ns)
+
+
+def lire_identification():
+    """disques-numerises-20261228 : avis et contrôles d'arrivee_identifier.py ; None s'il ne tourne pas (absent, abîmé ou vieux de 2 h) :
+    la chaîne marche alors exactement comme sans lui."""
+    try:
+        with open(IDENTIFICATION, encoding="utf-8") as f:
+            d = json.load(f)
+        return d["fichiers"] if 0 <= time.time() - d["passage"] < 7200 and isinstance(d["fichiers"], dict) else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 def identifiant(rel):
@@ -1215,7 +1232,8 @@ def publier(reg, etat, incident=""):
     ops = sorted(reg["ops"].values(), key=lambda o: o["quand"], reverse=True)
     ranges = [{"id": o["id"], "genre": o["genre"], "tmdb": o["tmdb"], "fichier": o["fichiers"][0]["rel"], "titre": o["titre"], "taille": o["fichiers"][0]["taille"], "quand": o["quand"],
                "version": o["version"], "mesure": resume(o["mesure"]), "chemin": o["video_arr"],
-               "phrase": o.get("reste") or ("Rangé à côté de ta copie actuelle." if o["version"] == "disque" else "Rangé à côté de ta version actuelle (version %s)." % o["version"] if o["version"] else "Rangé dans la médiathèque.")}
+               "phrase": o.get("reste") or ("Rangé à côté de ta copie actuelle." if o["version"] == "disque" else "Rangé à côté de ta version actuelle (version %s)." % o["version"] if o["version"] else "Rangé dans la médiathèque.") + (
+                   " À savoir : %s." % " ; ".join(o["mesure"]["a_savoir"]) if o["mesure"].get("a_savoir") else "")}
               for o in ops if o["etat"] == "fini"][:50]
     bloques = [fiche_page(o["fichiers"][0]["rel"], o["fichiers"][0]["taille"], "Rangement à vérifier : %s. Rien n'a été supprimé." % o["raison"], o["mesure"], o["titre"])
                for o in ops if o["etat"] == "a-verifier"]
@@ -1285,7 +1303,7 @@ def format_origine(c):
     try:
         sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "qualite"))
         import image_origine
-        f = image_origine.origine(c["fiche"]["id"], c["eps"][0].get("absoluteEpisodeNumber"))["format"]
+        f = image_origine.origine_sure(c["fiche"]["id"], c["eps"][0].get("absoluteEpisodeNumber"))["format"]      # sans numéro absolu, ne rien affirmer
         return f if f in ("4:3", "16:9") else None
     except Exception:
         return None
@@ -1356,8 +1374,9 @@ def passage(reg, garder=None, version=None, reprendre=None):
                 qui.setdefault(c, []).append(rel)
         except (Doute, Attente) as ex:
             cibles[rel] = ex
-    a_faire = []
+    a_faire, avis = [], lire_identification()
     for rel, st in videos:
+        vu = (avis or {}).get(cle_fichier(st)) or {}
         c = cibles[rel]
         titre, m = (c["titre"] if isinstance(c, dict) else None), None
         plus = titre_page(c) if isinstance(c, dict) else {}
@@ -1366,6 +1385,10 @@ def passage(reg, garder=None, version=None, reprendre=None):
             if not stable(st):
                 raise Attente("Copie en cours : j'attends qu'elle soit finie.")
             m = mesure_gardee(reg, rel, st)
+            if avis is not None and not vu.get("controle_fait") and rel not in reg["revenus"]:
+                raise Attente("Contrôle du fichier en cours : rangement au prochain passage.")
+            if isinstance(c, Doute) and vu.get("phrase") and vu.get("rel") == rel and rel not in reg["revenus"]:
+                raise Doute(vu["phrase"])
             if isinstance(c, Exception):
                 raise c
             if rel in reg["revenus"]:
@@ -1376,6 +1399,8 @@ def passage(reg, garder=None, version=None, reprendre=None):
             if ident != garder and decision(rel, st) == "laisser":
                 raise Choix("Tu l'as laissé de côté : ce fichier reste dans le dossier d'arrivée, rien n'a changé.", ["garder-les-deux", "retirer"])
             preparer(rel, st, c, m, voulue(rel, st, garder, version))
+            if vu.get("controle"):
+                m = dict(m, a_savoir=vu["controle"])
             a_faire.append((rel, st, c, m))
             etat["recus"].append(fiche_page(rel, st.st_size, "Contrôlé, prêt à être rangé.", m, titre, **plus))
         except Attente as ex:

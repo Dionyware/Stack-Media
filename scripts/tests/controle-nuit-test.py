@@ -9,9 +9,16 @@ aucun vrai service joint (faux cgroups, faux journaux, faux Radarr/Sonarr, faux 
   4. code de sortie : anomalies et notification non partie -> 1 (après la tuile Homepage) ; partie, ou rien à signaler -> 0 ;
   5. bilan du matin : lancements par jour des minuteries à intervalle court (fausse sortie de systemctl show), dits seulement si neufs,
      changés ou une fois par semaine ; « à voir » des contrôles du 27/12 repris pour l'administrateur ;
-  6. erreur interne d'un contrôle « à voir » : jamais urgente (lib_commun.CONTROLES_NON_URGENTS).
-usage : python3 -I controle-nuit-test.py"""
-import importlib.util, json, os, shutil, sys, tempfile, time
+  6. erreur interne d'un contrôle « à voir » : jamais urgente (lib_commun.CONTROLES_NON_URGENTS) ;
+  7. (chaine-nuit-perf-20261228) imports en attente avec avertissement depuis plus de 6 h (cas réel « Boruto Naruto - Film.mkv ») ;
+  9. (chaine-nuit-perf-20261228) racine du montage AllDebrid lue dans un sous-processus borné : un montage figé ne fige plus le contrôle ;
+  8. (chaine-nuit-perf-20261228) fournisseurs Bazarr en pause (faux Bazarr) : « à voir », nom et statut seulement, jamais d'identifiant ;
+ 10. (fiabilite-suite-20261228) sonde restée bloquée après le rapport : l'unité a KillMode=process et l'enveloppe fait « exec » (le
+     programme principal vu par systemd est python3) ; avec --systemd (root, à la main) : preuve par exécution dans deux unités
+     transitoires (systemd-run, rien d'installé) d'une copie de l'enveloppe et d'un faux contrôle qui laisse un sous-processus sourd à
+     SIGTERM : KillMode=control-group attend TimeoutStopSec, KillMode=process finit tout de suite.
+usage : python3 -I controle-nuit-test.py [--systemd]"""
+import importlib.util, json, os, re, shutil, signal, subprocess, sys, tempfile, time
 
 SCRIPTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TMP = tempfile.mkdtemp(prefix="controle-nuit-test-")
@@ -36,6 +43,7 @@ def charger(nom, chemin):
 
 cn = charger("controle_nuit_audits", os.path.join(SCRIPTS, "controle-nuit.py"))
 cn.ETAT = TMP + "/etat"
+VRAI_FOURNISSEURS = cn.fournisseurs_bazarr   # la partie 4 remplace les contrôles de main() par des faux
 MAINTENANT = time.time()
 
 
@@ -163,7 +171,7 @@ vrai_ntfy = lc.ntfy
 def lancer(anomalie, envoi):
     cn.R.clear()
     for f in ("pages", "chaine", "environnement", "adresses_tailscale", "coherence", "lecture_telephone", "calendrier",
-              "automatismes_sautes", "essais_muets", "secrets_journaux", "corbeille_arr"):
+              "automatismes_sautes", "essais_muets", "secrets_journaux", "corbeille_arr", "fournisseurs_bazarr"):
         setattr(cn, f, (lambda: cn.note("Pages", "Ombi 3579", False, "HTTP injoignable")) if anomalie and f == "pages" else (lambda: None))
     cn.sh = lambda *a, **k: appels.__setitem__("homepage", appels["homepage"] + ("homepage-etat" in " ".join(a))) or ""
 
@@ -265,6 +273,145 @@ verifier("bilan : autre constat le surlendemain -> redit en « À voir »", "À 
 msg = "\n".join("• %s : erreur interne du contrôle (ValueError)" % f for f in ("automatismes_sautes", "essais_muets", "secrets_journaux", "corbeille_arr"))
 verifier("politique : erreur interne de secrets_journaux, corbeille_arr, automatismes_sautes, essais_muets -> pas urgente", lc.controles_urgents(msg) == [], lc.controles_urgents(msg))
 verifier("politique : une vraie panne reste urgente", lc.controles_urgents("• Ombi 3579 : HTTP injoignable\n• secrets_journaux : x") == ["Ombi 3579"])
+
+# ---------------------------------------------------------------- 7. imports en attente avec avertissement (chaine-nuit-perf-20261228)
+T7 = 1798466400                                    # 28/12/2026 14:00 UTC
+iso = lambda h: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(T7 - h * 3600))
+BORUTO = {"title": "Boruto Naruto - Film.mkv", "trackedDownloadState": "importPending", "trackedDownloadStatus": "warning", "added": iso(11.75),
+          "statusMessages": [{"title": "Boruto Naruto - Film.mkv", "messages": ["Unable to parse file"]}]}
+b = cn.imports_bloques([BORUTO], T7)
+verifier("imports : importPending + warning depuis plus de 6 h -> bloqué (cas réel Boruto)", len(b) == 1 and b[0].startswith("Boruto Naruto - Film.mkv"), b)
+verifier("imports : la raison de Radarr est dite", "Unable to parse file" in b[0], b)
+verifier("imports : importPending + warning depuis 2 h -> pas encore", cn.imports_bloques([dict(BORUTO, added=iso(2))], T7) == [])
+verifier("imports : importPending sans avertissement (ok), même vieux -> pas bloqué",
+         cn.imports_bloques([dict(BORUTO, trackedDownloadStatus="ok")], T7) == [])
+verifier("imports : téléchargement en cours avec avertissement (downloading) -> pas bloqué",
+         cn.imports_bloques([dict(BORUTO, trackedDownloadState="downloading")], T7) == [])
+verifier("imports : importBlocked, importFailed, failedPending et statut error toujours vus (comme avant)",
+         len(cn.imports_bloques([dict(BORUTO, trackedDownloadState=e, trackedDownloadStatus="ok", title=e) for e in cn.ETATS_BLOQUES]
+                                + [dict(BORUTO, trackedDownloadState="downloading", trackedDownloadStatus="error", title="err")], T7)) == 4)
+verifier("imports : file vide, sans date ou mal formée -> rien, sans erreur",
+         cn.imports_bloques([], T7) == [] and cn.imports_bloques(None, T7) == [] and cn.imports_bloques([dict(BORUTO, added=None), "x", {}], T7) == [])
+# chaine() n'est pas lancée ici (elle lit le vrai montage et de vrais fichiers) : on vérifie qu'elle passe bien par imports_bloques
+src = open(os.path.join(SCRIPTS, "controle-nuit.py"), encoding="utf-8").read().split("def chaine()")[1].split("\ndef ")[0]
+verifier("chaîne : la note « Imports » de Radarr et de Sonarr vient de imports_bloques", "bloques = imports_bloques(" in src and '"Imports %s"' in src, src[:200])
+
+# ---------------------------------------------------------------- 8. fournisseurs Bazarr (chaine-nuit-perf-20261228)
+NOM_F = "Fournisseurs Bazarr"
+SECRET = "MotDePasse-Tres-Secret"
+vus = []
+
+
+def faux_bazarr(url, entetes=None, delai=15):
+    vus.append((url, dict(entetes or {})))
+    return 200, {"data": [{"name": "gestdown", "status": "Good", "retry": "-"},
+                          {"name": "opensubtitlescom", "status": "AuthenticationError", "retry": "in 5 hours", "password": SECRET},
+                          {"name": "subf2m", "status": "Good", "retry": "-"}]}
+
+
+cn.fournisseurs_bazarr = VRAI_FOURNISSEURS
+cn.R.clear()
+p = cn.fournisseurs_bazarr(faux_bazarr)
+r = derniere(NOM_F)
+verifier("fournisseurs : opensubtitlescom en AuthenticationError -> « à voir », nommé", not r["ok"] and not r["grave"]
+         and "opensubtitlescom (AuthenticationError, nouvel essai dans 5 h)" in r["detail"], r)
+verifier("fournisseurs : dit où corriger, sans aucun identifiant", "Réglages, Fournisseurs" in r["detail"] and SECRET not in json.dumps(cn.R) and SECRET not in str(p), r)
+verifier("fournisseurs : un seul GET, sur /api/providers", len(vus) == 1 and vus[0][0].endswith("/api/providers"), vus)
+cn.R.clear()
+cn.fournisseurs_bazarr(lambda *a, **k: (200, {"data": [{"name": "gestdown", "status": "Good", "retry": "-"}]}))
+verifier("fournisseurs : tous bons -> rien à voir", derniere(NOM_F)["ok"] and "1 fournisseur(s)" in derniere(NOM_F)["detail"], derniere(NOM_F))
+cn.R.clear()
+cn.fournisseurs_bazarr(lambda *a, **k: (200, {"data": [{"name": "x<script>$(id)", "status": "Throttled; rm -rf", "retry": "$(reboot)"}]}))
+r = derniere(NOM_F)
+verifier("fournisseurs : nom et statut filtrés (données, jamais du texte libre)", "<" not in r["detail"] and "$" not in r["detail"] and ";" not in r["detail"].split("en pause : ")[1], r)
+for faux, quoi in ((lambda *a, **k: (0, None), "Bazarr injoignable"), (lambda *a, **k: (401, None), "clé refusée"), (lambda *a, **k: (200, ["x"]), "réponse inattendue")):
+    cn.R.clear()
+    verifier("fournisseurs : %s -> « à voir », jamais une anomalie" % quoi, cn.fournisseurs_bazarr(faux) is None and not derniere(NOM_F)["ok"] and not derniere(NOM_F)["grave"])
+
+
+def casse(*a, **k):
+    raise ValueError("cassé")
+
+
+cn.R.clear()
+verifier("fournisseurs : ne lève jamais", cn.fournisseurs_bazarr(casse) is None and "ValueError" in derniere(NOM_F)["detail"] and not derniere(NOM_F)["grave"])
+verifier("fournisseurs : appelé par main()", "fournisseurs_bazarr" in open(os.path.join(SCRIPTS, "controle-nuit.py"), encoding="utf-8").read().split("def main()")[1])
+
+# ---------------------------------------------------------------- 9. montage figé : le contrôle ne se fige plus (chaine-nuit-perf-20261228)
+os.makedirs(TMP + "/montage/a")
+open(TMP + "/montage/b", "w").close()
+verifier("montage : entrées de la racine comptées (sans . ni ..)", cn.lister_borne(TMP + "/montage") == 2, cn.lister_borne(TMP + "/montage"))
+verifier("montage : dossier absent -> raison courte, pas d'exception", cn.lister_borne(TMP + "/absent") == "dossier introuvable", cn.lister_borne(TMP + "/absent"))
+open(TMP + "/mountinfo", "w").write("36 25 0:31 / /srv/media/debrid rw,nosuid - fuse.rclone decypharr rw\n40 25 8:1 / /srv/mon\\040disque rw - ext4 /dev/sda1 rw\n")
+verifier("montage : point de montage reconnu dans mountinfo (espace compris), sans rien lire dessus",
+         cn.est_monte("/srv/media/debrid", TMP + "/mountinfo") and cn.est_monte("/srv/mon disque", TMP + "/mountinfo")
+         and not cn.est_monte("/srv/media", TMP + "/mountinfo") and not cn.est_monte("/x", TMP + "/absent"))
+t0 = time.time()
+r = cn.lister_borne("/", delai=1, commande=["sleep", "30"])
+verifier("montage : lecture figée -> None en environ 1 s, sans attendre le processus", r is None and time.time() - t0 < 5, (r, time.time() - t0))
+open(TMP + "/gros", "wb").write(b"x" * 100000)
+verifier("lecture : 64 Kio lus, pas plus ; fichier absent -> raison ; lecture figée -> None", cn.lire_borne(TMP + "/gros") == 65536
+         and cn.lire_borne(TMP + "/absent") == "dossier introuvable" and cn.lire_borne(TMP + "/gros", delai=1, commande=["sleep", "30"]) is None)
+src = open(os.path.join(SCRIPTS, "controle-nuit.py"), encoding="utf-8").read().split("def chaine()")[1].split("\ndef environnement")[0]
+verifier("montage : chaine() ne lit plus rien elle-même sur le montage (ni os.listdir, ni os.path.ismount, ni open) et saute le lien si le montage est figé",
+         "os.listdir(mnt)" not in src and "os.path.ismount(mnt)" not in src and "lister_borne(mnt)" in src and "open(f, \"rb\")" not in src
+         and "non tentée : montage AllDebrid figé" in src)
+verifier("montage : c'est le point de montage réel qui est contrôlé (…/debrid/alldebrid), plus son dossier parent",
+         cn.MONTAGE_RACINE == "/srv/media/debrid/alldebrid" and "mnt = MONTAGE_RACINE" in src and "est_monte(mnt)" in src)
+
+# ------------------------------------------------------------------ 10. sonde restée bloquée : l'unité n'attend plus (KillMode=process)
+unite = open(os.path.join(SCRIPTS, "media-controle-nuit.service"), encoding="utf-8").read()
+actif = [l.strip() for l in unite.splitlines() if l.strip() and not l.lstrip().startswith("#")]
+enveloppe = open(os.path.join(SCRIPTS, "controle-nuit.sh"), encoding="utf-8").read()
+verifier("unité : Type=oneshot, KillMode=process, délai de 15 min gardé, lancée par l'enveloppe en --appliquer",
+         "Type=oneshot" in actif and "KillMode=process" in actif and "TimeoutStartSec=15min" in actif
+         and "ExecStart=/srv/media-stack/scripts/controle-nuit.sh --appliquer" in actif, actif)
+ligne = next((l for l in enveloppe.splitlines() if l.strip().startswith("--simuler|--appliquer)")), "")
+verifier("enveloppe : --appliquer remplace le shell par python3 (exec) : KillMode=process vise le contrôle, pas le shell",
+         re.search(r"\)\s*exec /usr/bin/python3 -I \"\$S/controle-nuit\.py\" \"\$1\" ;;", ligne) is not None, ligne)
+src_cn = open(os.path.join(SCRIPTS, "controle-nuit.py"), encoding="utf-8").read()
+sans_delai = [m.group(0)[:80] for m in re.finditer(r"subprocess\.run\([^\n]*", src_cn) if "timeout=" not in m.group(0)]
+verifier("contrôle : chaque subprocess.run a un délai (aucun sous-processus n'est laissé à systemd)", not sans_delai, sans_delai)
+
+if "--systemd" in sys.argv[1:]:
+    if os.geteuid() != 0 or not shutil.which("systemd-run"):
+        verifier("--systemd : root et systemd-run nécessaires", False)
+    else:
+        D = tempfile.mkdtemp(prefix="controle-nuit-fige-", dir="/var/tmp")
+        open(D + "/controle-nuit.py", "w").write(
+            "import subprocess, sys\n"
+            "p = subprocess.Popen(['bash', '-c', \"trap '' TERM; sleep 40\"], start_new_session=True)   # sonde sourde à SIGTERM\n"
+            "open(sys.argv[2], 'w').write(str(p.pid))\n"
+            "print('rapport parti')\n")
+        # même forme que controle-nuit.sh : shebang bash, set -euo pipefail, case, exec python3 -I
+        open(D + "/controle-nuit.sh", "w").write(
+            "#!/usr/bin/env bash\nset -euo pipefail\nS=%s\ncase \"${1:-}\" in\n"
+            "  --simuler|--appliquer) exec /usr/bin/python3 -I \"$S/controle-nuit.py\" \"$1\" \"$2\" ;;\n  *) exit 2 ;;\nesac\n" % D)
+        os.chmod(D + "/controle-nuit.sh", 0o755)
+        mesures = {}
+        for mode_kill in ("control-group", "process"):
+            pidf = "%s/pid-%s" % (D, mode_kill)
+            nom = "essai-controle-nuit-fige-%d-%s" % (os.getpid(), mode_kill)
+            t0 = time.time()
+            r = subprocess.run(["systemd-run", "--quiet", "--wait", "--collect", "--unit=" + nom, "-p", "Type=oneshot", "-p", "KillMode=" + mode_kill,
+                                "-p", "TimeoutStopSec=8", "-p", "Nice=19", "-p", "IOSchedulingClass=idle", "-p", "StandardOutput=null",
+                                D + "/controle-nuit.sh", "--appliquer", pidf], capture_output=True, text=True, timeout=120)
+            duree = time.time() - t0
+            pid = int(open(pidf).read()) if os.path.exists(pidf) else 0
+            vivant = bool(pid) and os.path.exists("/proc/%d" % pid)
+            mesures[mode_kill] = (r.returncode, round(duree, 1), vivant)
+            if vivant:                                   # le reste est à nous : on le retire (groupe de la sonde seulement)
+                try:
+                    os.killpg(pid, signal.SIGKILL)
+                except OSError:
+                    pass
+        print("      mesures (code, durée en s, sonde encore vivante à la fin de l'unité) : %r" % (mesures,))
+        cg, pr = mesures["control-group"], mesures["process"]
+        verifier("systemd, KillMode=control-group (avant) : l'unité attend la sonde sourde jusqu'à TimeoutStopSec (8 s), puis la tue",
+                 cg[1] >= 7 and not cg[2], cg)
+        verifier("systemd, KillMode=process (après) : l'unité finit tout de suite, en succès, sans attendre la sonde (laissée en vie)",
+                 pr[0] == 0 and pr[1] < 4 and pr[2], pr)
+        shutil.rmtree(D, ignore_errors=True)
 
 shutil.rmtree(TMP, ignore_errors=True)
 print("%d vérifications, %d échec(s)" % (OK + KO, KO))

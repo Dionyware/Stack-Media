@@ -57,12 +57,94 @@ def _n(x):
     return 0.0
 
 
-def etape(q):
+# chaine-page-20261228 : un rangement qui n'aboutit pas n'est plus annoncé « en cours, l'affaire de quelques instants ». Constat du 28/12 : un film
+# arrivé à 03:14, que la station ne pouvait pas ranger (nom de fichier non reconnu), est resté affiché « Arrivé, rangement en cours » plus de 12 h :
+# la file le donnait « completed / importPending » avec un avertissement (trackedDownloadStatus) que personne ne lisait.
+BLOCAGE_MIN = 30 * 60          # délai au-delà duquel un rangement avec avertissement (ou qui dure) est dit bloqué
+_IMPORT_VU = {}                # downloadId -> premier instant où ce serveur l'a vu en rangement (mémoire du module)
+RAISONS = (                    # message de la file (anglais, jamais renvoyé) -> raison en français
+    (r"unable to parse|couldn'?t parse|unknown (movie|series)|unable to identify", "le nom du fichier n'est pas reconnu"),
+    (r"no (video )?files? (were )?found|no files eligible|no audio tracks", "aucun fichier vidéo lisible n'a été trouvé"),
+    (r"not an? (quality |custom format |revision )?upgrade|existing file|not a preferred", "la copie reçue n'est pas meilleure que celle déjà rangée"),
+    (r"\bsample\b", "le fichier reçu n'est qu'un extrait"),
+    (r"free space|not enough (disk )?space", "la place manque sur le disque"),
+    (r"permission|access to the path|denied|read-only", "le dossier de rangement refuse l'écriture"),
+    (r"wrong season|multi-season|unexpected(ly)? |was not found in the grabbed|episode .* not .*(found|requested)", "les épisodes reçus ne sont pas ceux attendus"),
+    (r"matched to (movie|series) by id|title mismatch|found matching (movie|series) via", "le titre reçu ne correspond pas à coup sûr à la demande"),
+    (r"path does not exist|not accessible|no longer exists", "le fichier reçu n'est plus à sa place"))
+
+
+def raison(q):
+    """[pur] Raison en français d'un rangement arrêté, d'après les messages de la file ; « » si aucun message connu (jamais le message d'origine)."""
+    textes = [str(q.get("errorMessage") or "")]
+    for m in q.get("statusMessages") if isinstance(q.get("statusMessages"), list) else []:
+        if isinstance(m, dict):
+            textes.extend(str(x) for x in (m.get("messages") if isinstance(m.get("messages"), list) else []))
+    t = " ".join(textes).lower()
+    for motif, phrase in RAISONS:
+        if re.search(motif, t):
+            return phrase
+    return ""
+
+
+def blocage(q, maintenant=None):
+    """Ligne de la file -> None, ou {raison, depuis_s} si le rangement est arrêté :
+      - état « importBlocked » / « importFailed » : tout de suite ;
+      - en attente de rangement avec une ERREUR de la file (trackedDownloadStatus) : tout de suite ;
+      - en attente de rangement avec un AVERTISSEMENT de la file, pris depuis plus de 30 min (heure de prise inconnue : tout de suite) ;
+      - en rangement sans avertissement, mais vu ainsi par ce serveur depuis plus de 30 min.
+    depuis_s : secondes depuis la prise (ou depuis la première observation), None si inconnu."""
+    if not isinstance(q, dict):
+        return None
+    st, ts = str(q.get("status") or "").lower(), str(q.get("trackedDownloadState") or "")
+    if not (ts in ("importPending", "importing", "importBlocked", "importFailed") or st == "completed"):
+        return None
+    now = time.time() if maintenant is None else maintenant
+    f = _fin(q.get("added"), now)
+    age = -f if f is not None and f <= 0 else None
+    if ts in ("importBlocked", "importFailed"):
+        return {"raison": raison(q), "depuis_s": age}
+    tds = str(q.get("trackedDownloadStatus") or "").lower()
+    if tds == "error":
+        return {"raison": raison(q), "depuis_s": age}
+    if tds == "warning":
+        return {"raison": raison(q), "depuis_s": age} if age is None or age >= BLOCAGE_MIN else None
+    k = q.get("downloadId")
+    if not isinstance(k, str) or not k:
+        return None
+    if len(_IMPORT_VU) > 500:
+        for x in [x for x, v in list(_IMPORT_VU.items()) if now - v > 7 * 86400]:
+            _IMPORT_VU.pop(x, None)
+    vu = _IMPORT_VU.setdefault(k, now)
+    return {"raison": "", "depuis_s": int(now - vu)} if now - vu >= BLOCAGE_MIN else None
+
+
+def depuis_txt(sec):
+    if not isinstance(sec, (int, float)) or isinstance(sec, bool) or sec < 60:
+        return ""
+    if sec < 5400:
+        return "depuis %d min" % round(sec / 60)
+    if sec < 48 * 3600:
+        return "depuis %d h" % round(sec / 3600)
+    return "depuis %d jours" % round(sec / 86400)
+
+
+def phrase_blocage(b, court=False):
+    """{raison, depuis_s} -> « Rangement bloqué depuis 12 h : le nom du fichier n'est pas reconnu » (court : la raison et la durée seulement)."""
+    d, r = depuis_txt(b.get("depuis_s")), b.get("raison") or ""
+    if court:
+        return ", ".join(x for x in (r or "le rangement n'aboutit pas", d) if x)
+    return "Rangement bloqué" + (" " + d if d else "") + (" : " + r if r else "")
+
+
+def etape(q, maintenant=None):
     """Étape en mots d'une ligne de la file (mêmes règles que etat_titre de serveur.py)."""
     st, ts = str(q.get("status") or "").lower(), str(q.get("trackedDownloadState") or "")
     if st == "delay":
         return "attente"
-    if st in ("failed", "warning", "downloadclientunavailable") or ts in ("failed", "failedPending", "importBlocked", "ignored"):
+    if st in ("failed", "warning", "downloadclientunavailable") or ts in ("failed", "failedPending", "importBlocked", "importFailed", "ignored"):
+        return "bloque"
+    if blocage(q, maintenant):
         return "bloque"
     if ts in ("importPending", "importing", "imported") or st == "completed":
         return "import"
@@ -156,9 +238,12 @@ def groupe(lignes, mesure=None, maintenant=None):
         return None
     vus, fait, total, reste = {}, 0.0, 0.0, None
     compte = {"route": 0, "import": 0, "attente": 0, "bloque": 0}
+    bloc = None
     for q in lignes:
-        e = etape(q)
+        e = etape(q, maintenant)
         compte[e] += 1
+        if e == "bloque" and bloc is None:
+            bloc = blocage(q, maintenant)
         k = q.get("downloadId") or ("ligne", q.get("id"))
         if k in vus:
             continue
@@ -181,7 +266,7 @@ def groupe(lignes, mesure=None, maintenant=None):
     pct = int(100 * fait / total) if total else (100 if principale == "import" else 0)
     if principale == "route":
         pct = min(pct, 99)
-    return {"etape": principale, "pct": max(0, min(100, pct)), "reste_s": reste, "compte": compte}
+    return {"etape": principale, "pct": max(0, min(100, pct)), "reste_s": reste, "compte": compte, "blocage": bloc if principale == "bloque" else None}
 
 
 def film(lignes, present=False, mesure=None):
@@ -190,9 +275,14 @@ def film(lignes, present=False, mesure=None):
         return None
     e = g["etape"]
     sous = reste_txt(g["reste_s"]) if e == "route" else SOUS.get(e, "")
+    texte = MOTS[e]
+    if g.get("blocage"):      # chaine-page-20261228 : la raison et la durée, au lieu de « l'affaire de quelques instants »
+        texte = phrase_blocage(g["blocage"]).split(" : ")[0]
+        r = g["blocage"].get("raison")
+        sous = "Il est arrivé mais n'a pas pu être rangé%s. La station a besoin d'un coup de main ; il est signalé dans Plus › Demandes." % (" : " + r if r else "")
     if present:
-        sous = (sous + " · " if sous else "") + "Ta copie actuelle reste jusqu'à son arrivée."
-    return {"etape": e, "pct": g["pct"], "texte": MOTS[e], "sous": sous}
+        sous = (sous + " · " if sous else "") + ("Ta copie actuelle reste en place." if e == "bloque" else "Ta copie actuelle reste jusqu'à son arrivée.")
+    return {"etape": e, "pct": g["pct"], "texte": texte, "sous": sous}
 
 
 def _ep(n):
@@ -313,7 +403,7 @@ def resume(genre, t, file_, mesure=None):
     if not g:
         return None
     e = g["etape"]
-    r = {"etape": e, "pct": g["pct"], "texte": MOTS[e], "reste": _court(g["reste_s"]) if e == "route" else ""}
+    r = {"etape": e, "pct": g["pct"], "texte": phrase_blocage(g["blocage"]) if g.get("blocage") else MOTS[e], "reste": _court(g["reste_s"]) if e == "route" else ""}
     if genre == "tv":
         par = {}
         for q in L:

@@ -122,6 +122,8 @@ try:
     MEMO.clear()
     g = memesaga.grouper([{"type": "tv", "tmdb": 12}, {"type": "movie", "tmdb": 12, "annee": 2027}, {"type": "movie", "tmdb": 5}, {"type": "movie", "tmdb": 11, "annee": 2026}])
     verifier("résultats : une saga côte à côte, dans l'ordre de sortie", [(x["type"], x["tmdb"]) for x in g] == [("tv", 12), ("movie", 11), ("movie", 12), ("movie", 5)], g)
+    # ---- parcours-20261227 : apostrophe courbe (celle que tape le clavier de l'iPhone)
+    verifier("apostrophe courbe lue comme l'apostrophe droite", titres.norm("L\u2019Institut") == titres.norm("L'Institut") == "l institut" and titres.norm("l\u2018été") == "l ete", titres.norm("L\u2019Institut"))
     # ---- branchement
     R = lambda n: open(os.path.join(APP, n), encoding="utf-8").read()
     s, js = R("serveur.py"), R("memesaga.js")

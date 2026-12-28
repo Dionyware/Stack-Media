@@ -8,7 +8,8 @@ Routes :
   GET /w/sorties            -> {ok, titres{cle: …}, evenements{id: …}, vues{pour_toi, tout}, legende, genere} pour le profil de la page
                                (Enfants : vues tout_enfants et pour_toi_enfants, titres `enfants: true` seulement ; « raisons » du seul profil) ;
   GET /w/sorties/agenda.ics -> agenda du profil (text/calendar), à ajouter au calendrier du téléphone ;
-  ?qui=<profil> (D1, 28/12) quand la requête n'a pas d'en-tête X-Profil (abonnement webcal, lien « Télécharger »)."""
+  GET /w/sorties/suivis.ics -> flux « Mes suivis » (moonlight-suivis-20261228) ;
+  les deux .ics : ?qui=<profil> (D1, 28/12) quand la requête n'a pas d'en-tête X-Profil (abonnement webcal, lien « Télécharger »)."""
 import json, os, re, sys, threading, time, urllib.parse
 
 DOSSIER = os.environ.get("FONCTIONS_DOSSIER", "/data/fonctions")
@@ -198,16 +199,19 @@ def nouveau(d, enfant, limite=40):
     return {"arrives": arr[:limite], "nb_arrives": len(arr), "montees": mon[:limite * 3], "nb_montees": len(mon)}
 
 
-def ics(profil, enfant):
-    """Agenda du profil : le fichier de la station (aucune raison ni prénom dedans) ; Enfants : rien."""
+def ics(profil, enfant, suivis=False):
+    """Agenda du profil : le fichier de la station (aucune raison ni prénom dedans) ; Enfants : rien.
+    suivis : le flux « Mes suivis » (calendrier-suivis*.ics), seulement les titres que le profil suit, avec alarme la veille à 10 h
+    (moonlight-suivis-20261228 ; repris de Moonlight 4.0.0 (Skolven), plugin.video.moonlight/resources/lib/lum/web.py, calendar(), l. 107-121)."""
     if enfant:
         return None
-    for nom in ("calendrier-pour-toi-%s.ics" % profil, "calendrier-pour-toi.ics") if profil != "parent" else ("calendrier-pour-toi.ics",):
-        if not re.fullmatch(r"calendrier-pour-toi(-[a-z0-9_-]{1,32})?\.ics", nom):
+    base = "calendrier-suivis" if suivis else "calendrier-pour-toi"
+    for nom in ("%s-%s.ics" % (base, profil), base + ".ics") if profil != "parent" else (base + ".ics",):
+        if not re.fullmatch(r"calendrier-(pour-toi|suivis)(-[a-z0-9_-]{1,32})?\.ics", nom):
             continue
         p = os.path.join(DOSSIER, nom)
         if os.path.isfile(p):
-            if nom == "calendrier-pour-toi.ics" and profil != "parent":
+            if nom == base + ".ics" and profil != "parent":
                 return None   # l'agenda du titulaire n'est jamais donné à un autre profil
             with open(p, "rb") as f:
                 return f.read()
@@ -215,7 +219,7 @@ def ics(profil, enfant):
 
 
 def route(h, meth, chemin):
-    if chemin not in ("/w/sorties", "/w/sorties/agenda.ics") or meth != "GET":
+    if chemin not in ("/w/sorties", "/w/sorties/agenda.ics", "/w/sorties/suivis.ics") or meth != "GET":
         return False
     if not h.exiger_web():
         return True
@@ -233,7 +237,7 @@ def route(h, meth, chemin):
     except Exception:
         enfant = True   # dans le doute : la vue la plus restreinte
     if chemin.endswith(".ics"):
-        b = ics(profil, enfant)
+        b = ics(profil, enfant, chemin.endswith("/suivis.ics"))
         if b is None:
             h.envoyer(404, {"ok": False, "message": "Pas d'agenda pour ce profil."})
         else:

@@ -40,7 +40,7 @@ try:
                                                  {"cle": "serie-3", "titre": "Série adulte", "enfants": False}, {"cle": "film-4", "titre": "Exclu à la main", "enfants": True}]})
     import accueil, filtre_enfants as FE
     APPELS = []
-    sys.modules["portail"] = types.SimpleNamespace(exclu=lambda g, t, *n: t == 4 or "Interdit" in " ".join(x or "" for x in n), ok_enfants=lambda g, t: APPELS.append(t) or t == 50)
+    sys.modules["portail"] = types.SimpleNamespace(exclu=lambda g, t, *n: t == 4 or "Interdit" in " ".join(x or "" for x in n), ok_enfants=lambda g, t: APPELS.append(t) or t in (1, 50))
 
     class H:
         def __init__(s, chemin, enfant=True):

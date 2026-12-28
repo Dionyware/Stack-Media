@@ -127,6 +127,9 @@ verif("élément tenté il y a moins de 7 jours : écarté comme avant", "Attack
       [c["titre"] for c in st.candidats(FauxBazarr(), deja, T0)[0]])
 
 # ---------------------------------------------------------------- fenêtre : 06:00 pour les films, 06:30 pour tout
+# st-suite-20261228 : ces bornes sont celles de la FIN de nuit ; l'heure limite de prise (02:30 par défaut, st-traduire-budget-test.py)
+# est repoussée ici à 06:30 (« --jusqua 06:30 » : comportement d'avant) pour les essayer seules
+st.LIMITE[0] = st.lire_limite("06:30")
 J = datetime.datetime(2026, 12, 29)
 H = lambda h, m: (J + datetime.timedelta(hours=h, minutes=m)).timestamp()
 FILM, EP = {"type": "movie"}, {"type": "episode"}
@@ -148,6 +151,8 @@ def nuit(heure, resultats=None, n=20):
     st.traduire = lambda bz, c, etat: pris.append(c["titre"]) or (resultats or {}).get(c["titre"], "ok")
     av = st._avant_fin
     st.avant_fin = lambda m=None, marge=None: av(heure, marge)
+    lp = st._limite_passee
+    st.limite_passee = lambda m=None, marge=0: lp(heure, marge)
     st.de_nuit = lambda m=None: True
     st.BILAN_TIMER = TMP + "/bilan.timer"
     open(st.BILAN_TIMER, "w").close()
@@ -156,6 +161,7 @@ def nuit(heure, resultats=None, n=20):
 
 
 st._avant_fin = st.avant_fin
+st._limite_passee = st.limite_passee
 p = nuit(H(1, 30))
 verif("nuit à 01:30 : AoT d'abord, 2 films, puis le reste ; aucun troisième film",
       p == ["Attack on Titan 4x29", "Attack on Titan 4x30", "Le Hobbit (film)", "Film Ma liste (film)", "Naruto Shippuden 3x2",
@@ -169,6 +175,7 @@ verif("nuit à 06:05 : les épisodes oui, aucun film", p and not any("(film)" in
 verif("nuit à 06:30 : rien de nouveau", nuit(H(6, 30)) == [])
 verif("plafond de nuit 6 gardé", len(nuit(H(1, 30), n=6)) == 6)
 st.avant_fin = st._avant_fin
+st.limite_passee = st._limite_passee
 
 # ---------------------------------------------------------------- couverture des films : classement
 E = lambda lg, tid=None, path=None, forced=False: {"code2": lg, "forced": forced, "path": path, "embedded_track_id": tid}

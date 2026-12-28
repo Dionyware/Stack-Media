@@ -31,9 +31,9 @@ def lire(n):
 
 import notifs
 ph = lambda p: notifs.phrase({"phrase": p, "titre": ""})
-verifier("adresse nue retirée", ph("Release prête https://github.com/x/y/releases/tag/v1 à installer.") == "Release prête à installer.")
+verifier("adresse nue retirée", ph("Release prête https://github.com/x/y/releases/tag/v1 à installer.") in ("Release prête à installer.", "Version prête à installer."))   # lexique : « release » dit « version »
 verifier("adresse entre parenthèses retirée, ponctuation gardée", ph("Voir (https://a.b/c) maintenant.") == "Voir maintenant.")
-verifier("adresse coupée en fin de phrase retirée", ph("Release T5a (ht") == "Release T5a" and ph("ok (https://x") == "Ok")
+verifier("adresse coupée en fin de phrase retirée", ph("Release T5a (ht") in ("Release T5a", "Version T5a") and ph("ok (https://x") == "Ok")
 verifier("épisode dit « S1 · É2 »", ph("Nouvel épisode S01E02 prêt") == "Nouvel épisode S1 · É2 prêt")
 
 # ---------------------------------------------------------------- constat 16 : analyses

@@ -16,7 +16,8 @@ de diffusion concorde à 2 jours près, sinon l'épisode est cherché par sa dat
 Un titre « Épisode 12 » ou vide n'est pas retenu (le titre anglais reste en repli côté page).
 
 Budget et cache (fichier /var/lib/media-fonctions/episodes-fr.json) :
-  - une série est relue au plus tous les 7 jours si elle est en cours, tous les 30 jours sinon ; une série en échec est réessayée le lendemain ;
+  - une série est relue au plus tous les 7 jours si elle est en cours ou s'il manque un titre français à un épisode présent, tous les 30 jours
+    sinon, et la nuit suivante si ses fichiers ont changé ; une série en échec est réessayée le lendemain ;
   - au plus EPISODES_FR_SERIES séries (40) et EPISODES_FR_APPELS appels TMDb (120) par passage, EPISODES_FR_IMAGES images (600) par passage,
     pause de 0,25 s entre deux appels distants, 8 minutes au plus par passage ;
   - images : épisodes PRÉSENTS seulement, 300 px de large en WebP (q 70), sous data/fonctions/images/serie-<tmdb>-ep-<s>-<e>.webp,
@@ -180,6 +181,22 @@ class Sources:
             return f.read(5_000_000)
 
 
+def meme_numerotation(sonarr_eps, distants):
+    """fiches-completes-20261228 (même règle que kodi-biblio-file.py) : vrai si les deux bases ont EXACTEMENT les mêmes (saison, épisode) hors
+    saison 0, si au moins la moitié des dates concordent à un jour près et si aucune des autres n'est celle d'un autre épisode. Le numéro suffit alors : Les Mystérieuses Cités d'Or, 117 numéros
+    communs, 39 dates de la première diffusion au Japon (1982) contre la France (1983)."""
+    a = {k: v.get("date") for k, v in distants.items() if k[0] > 0}
+    b = {(e["seasonNumber"], e["episodeNumber"]): (e.get("airDate") or "")[:10] for e in sonarr_eps
+         if (e.get("seasonNumber") or 0) > 0 and e.get("episodeNumber") is not None}
+    if not a or set(a) != set(b):
+        return False
+    pareil = {k for k, d in a.items() if F.jour(d) and F.jour(b[k]) and abs((F.jour(d) - F.jour(b[k])).days) <= 1}
+    dates = set(b.values()) - {""}
+    if any(d in dates for k, d in a.items() if k not in pareil):       # la date est celle d'un AUTRE épisode : ordre différent, le numéro ne suffit pas
+        return False
+    return 2 * len(pareil) >= len(a)
+
+
 def apparier(sonarr_eps, distants):
     """{(s, e) Sonarr: entrée distante} : même numéro si la date concorde (2 jours), sinon par la date (unique ou même rang du jour)."""
     par_date = {}
@@ -190,14 +207,14 @@ def apparier(sonarr_eps, distants):
     for e in sorted(sonarr_eps, key=lambda x: (x.get("seasonNumber") or 0, x.get("episodeNumber") or 0)):
         if e.get("airDate"):
             son_date.setdefault(e["airDate"][:10], []).append((e["seasonNumber"], e["episodeNumber"]))
-    out = {}
+    out, memes = {}, meme_numerotation(sonarr_eps, distants)
     for e in sonarr_eps:
         k = (e.get("seasonNumber"), e.get("episodeNumber"))
         if k[0] is None or k[1] is None:
             continue
         d = (e.get("airDate") or "")[:10]
         v = distants.get(k)
-        if v and (not d or not v.get("date") or abs((F.jour(d) - F.jour(v["date"])).days) <= 2):
+        if v and (memes and k[0] > 0 or not d or not v.get("date") or abs((F.jour(d) - F.jour(v["date"])).days) <= 2):
             out[k] = v
             continue
         if d and k[0] > 0:
@@ -218,7 +235,8 @@ def series_possedees(src, filtre=None):
             continue
         if filtre and int(s["tmdbId"]) not in filtre:
             continue
-        out.append({"id": s["id"], "tmdb": int(s["tmdbId"]), "titre": s.get("title"), "fini": (s.get("status") or "") == "ended"})
+        out.append({"id": s["id"], "tmdb": int(s["tmdbId"]), "titre": s.get("title"), "fini": (s.get("status") or "") == "ended",
+                    "fichiers": int(st.get("episodeFileCount") or 0)})
     return out
 
 
@@ -227,7 +245,10 @@ def a_relire(c, s, maint):
         return True
     if c.get("echec"):
         return maint - (c.get("essai") or 0) > TTL_ECHEC
-    return maint - (c.get("maj") or 0) > (TTL_FINIE if s["fini"] else TTL_EN_COURS)
+    if "fichiers" in c and c["fichiers"] != s.get("fichiers"):       # fiches-completes-20261228 : épisodes arrivés depuis : image et état sans attendre
+        return True
+    trou = any(x.get("present") and not x.get("titre_fr") for x in (c.get("eps") or {}).values())      # titre français absent : redemandé chaque semaine
+    return maint - (c.get("maj") or 0) > (TTL_FINIE if s["fini"] and not trou else TTL_EN_COURS)
 
 
 def relire_serie(src, s):
@@ -256,7 +277,7 @@ def relire_serie(src, s):
         x = {"titre_fr": titre_ok(v.get("titre")), "resume_fr": resume_court(v.get("resume")) if source == "tmdb" else None,
              "duree_min": int(duree) if duree else None, "image_url": v.get("still") or shot, "present": bool(e.get("hasFile"))}
         out["%d-%d" % k] = {a: b for a, b in x.items() if b not in (None, "")}
-    return {"maj": int(F.maintenant()), "source": source, "titre": s["titre"], "eps": out}
+    return {"maj": int(F.maintenant()), "source": source, "titre": s["titre"], "fichiers": s.get("fichiers"), "eps": out}
 
 
 def faire_image(src, tmdb, k, x, ecrire):

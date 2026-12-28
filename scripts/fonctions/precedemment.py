@@ -276,16 +276,28 @@ def id_sonarr(tmdb):
     return None
 
 
+# audit-6-7-20261228 (point 7) : séries dont Sonarr n'a pas donné les épisodes pendant ce passage (muet, erreur HTTP, réponse qui n'est
+# pas une liste). Non vide = panne : main() ne génère rien et garde precedemment.json tel quel (avant : réécrit sans ces séries).
+PANNES_SONARR = []
+
+
 def episodes_sonarr(sid):
-    """{(s, e): {titre, resume, date}} d'après Sonarr (GET /episode?seriesId=, lecture seule). {} si Sonarr ne répond pas."""
+    """{(s, e): {titre, resume, date}} d'après Sonarr (GET /episode?seriesId=, lecture seule). {} si Sonarr ne répond pas (noté dans
+    PANNES_SONARR ; après une première panne, les séries suivantes ne sont plus demandées : pas 30 s d'attente par série)."""
     import lib_commun as lc
+    if PANNES_SONARR:
+        PANNES_SONARR.append((sid, "non demandée après une panne"))
+        return {}
     try:
         r = urllib.request.Request(SONARR + "episode?seriesId=%d" % sid, headers={"X-Api-Key": lc.env("SONARR_API_KEY", fichiers=("apps.env",)),
                                                                                     "Accept": "application/json"})
         with urllib.request.urlopen(r, timeout=30) as f:
             L = json.load(f)
+        if not isinstance(L, list):
+            raise ValueError("réponse inattendue (%s)" % type(L).__name__)
     except Exception as e:
         log("Sonarr : série %s illisible (%s)" % (sid, type(e).__name__))
+        PANNES_SONARR.append((sid, type(e).__name__))
         return {}
     return {(int(x["seasonNumber"]), int(x["episodeNumber"])): {"titre": x.get("title"), "resume": x.get("overview"), "date": x.get("airDate")}
             for x in L if isinstance(x, dict) and x.get("seasonNumber") is not None and x.get("episodeNumber") is not None}
@@ -353,6 +365,7 @@ def plan(profils_adultes=None, series=None):
     except Exception:
         pass
     taches, cles, cache_eps = [], {}, {}
+    del PANNES_SONARR[:]
     for pid, tmdb, titre, dernier, vus in series_en_cours(profils_adultes):
         if series and tmdb not in series:
             continue
@@ -466,6 +479,14 @@ def main(argv):
     cache = lire_cache()
     reste = a_faire(taches, cache)
     print("%d texte(s) suivis, %d à (re)générer : %s" % (len(taches), len(reste), ", ".join("%s %s" % (t["type"], t["cle"]) for t in reste) or "rien"))
+    if PANNES_SONARR:                       # audit-6-7-20261228 (point 7) : Sonarr muet ou en erreur
+        panne = ("Sonarr muet ou en erreur (%d série(s) illisible(s), première : %s %s) : rien n'est généré, %s gardé tel quel, cache intact"
+                 % (len(PANNES_SONARR), PANNES_SONARR[0][0], PANNES_SONARR[0][1], SORTIE))
+        if not appliquer:
+            print("simulation : " + panne)
+            return 0
+        log(panne)
+        raise SystemExit(panne)             # code 1, comme le refus de --purger : l'unité passe en échec (OnFailure= le signale)
     if not appliquer:
         return 0
     faits, refus, arret = generer(taches, cache, val("--plafond", PLAFOND_S), val("--appels", APPELS_MAX))

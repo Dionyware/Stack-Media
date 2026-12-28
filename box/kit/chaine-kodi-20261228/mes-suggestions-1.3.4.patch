@@ -1,0 +1,38 @@
+--- a/plugin.video.mes.suggestions/addon.xml
++++ b/plugin.video.mes.suggestions/addon.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+-<addon id="plugin.video.mes.suggestions" name="Suggestions et disponibilité" version="1.3.3" provider-name="jmorin">
++<addon id="plugin.video.mes.suggestions" name="Suggestions et disponibilité" version="1.3.4" provider-name="jmorin">
+   <requires>
+     <import addon="xbmc.python" version="3.0.0"/>
+   </requires>
+--- a/plugin.video.mes.suggestions/lib.py
++++ b/plugin.video.mes.suggestions/lib.py
+@@ -97,8 +97,25 @@
+     return d
+ 
+ 
++def spectateur():
++    """1.3.4 : identifiant « Qui regarde ? » posé sur l'accueil par service.qui.regarde (QuiRegarde.Id), ou "" s'il n'est pas posé.
++    La station choisit déjà le profil d'après la télé pour une requête de la box ; l'identifiant ne sert ici qu'à ranger le cache."""
++    try:
++        import re
++        import xbmcgui
++        pid = xbmcgui.Window(FENETRE).getProperty("QuiRegarde.Id") or ""
++        return pid if re.fullmatch(r"[a-z][a-z0-9-]{1,23}", pid) else ""
++    except Exception:
++        return ""
++
++
+ def _fichier_cache(chemin):
+-    return os.path.join(_dossier_cache(), hashlib.sha1(chemin.encode("utf-8")).hexdigest()[:20] + ".json")
++    """1.3.4 : un cache par spectateur. Avant, la même adresse (profil=parent) servait à tous les adultes : après un changement de
++    « Qui regarde ? », la rangée « Pour toi » montrait pendant 15 min (cache frais) les suggestions de la personne précédente.
++    Sans spectateur connu, le nom du fichier est celui d'avant (le cache déjà sur la box reste valable)."""
++    qui = spectateur()
++    cle = chemin if not qui else "%s|qui=%s" % (chemin, qui)
++    return os.path.join(_dossier_cache(), hashlib.sha1(cle.encode("utf-8")).hexdigest()[:20] + ".json")
+ 
+ 
+ def cache_lire(chemin):

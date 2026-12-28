@@ -481,6 +481,15 @@ def passe():
             ka = "%s:%s" % (profil, cle)
             deja = et["auto"].get(ka)    # REVUE-CODE M-3 : un échec est retenté après 24 h
             if x.get("auto") and (not deja or (not deja.get("ok") and time.time() - deja.get("quand", 0) > 86400)) and (sorti_num or (st or {}).get("code") == "dispo") and faits < AUTO_MAX:
+                try:      # chaine-page-20261228 : déjà chez la station (demande en pause, sans fichier : dispo.local ne le dit pas) : ni essai ni notification
+                    la = P.deja_la(genre, tmdb)
+                except Exception:
+                    la = None
+                if la:
+                    et["auto"][ka] = {"quand": int(time.time()), "ok": True, "message": "déjà demandé, rien à faire"}
+                    etat_ecrire(et)
+                    log("demande automatique %s : déjà demandé, rien à faire" % ka)
+                    continue
                 try:
                     ok, msg = P.ajouter(genre, tmdb, "demander", profil)
                 except Exception as e:

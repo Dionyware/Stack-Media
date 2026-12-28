@@ -201,10 +201,10 @@ function rendre(){
       <p id="so-compte" role="status" aria-live="polite">${sem!=null&&(AG||GEN.size===2)?sem+" cette semaine · ":""}${n} à venir</p></div>
     ${peu}${nouveauH()}${corps}
     <a class="so-seance" href="/w/seance">${IC("clapperboard")}<span class="l">Séance de la semaine<small>Les bandes-annonces des sorties</small></span>${IC("chevron-right",18)}</a>
-    ${enf()||D.enfant?"":`<p class="so-abo"><a href="${esc(lienPage(false,icsU("/w/sorties/agenda.ics")).replace(/^http:/,"webcal:"))}">${IC("calendar-days",18)}M'abonner à mes sorties dans l'agenda du téléphone</a><a href="${esc(icsU("/w/sorties/agenda.ics"))}" download="sorties.ics">${IC("download",18)}Télécharger le fichier d'agenda</a></p>`}`;
+    ${enf()||D.enfant?"":`<p class="so-abo"><a href="${esc(lienPage(false,icsU("/w/sorties/agenda.ics")).replace(/^http:/,"webcal:"))}">${IC("calendar-days",18)}M'abonner à mes sorties dans l'agenda du téléphone</a><a href="${esc(icsU("/w/sorties/agenda.ics"))}" download="sorties.ics">${IC("download",18)}Télécharger le fichier d'agenda</a><a href="${esc(lienPage(false,icsU("/w/sorties/suivis.ics")).replace(/^http:/,"webcal:"))}">${IC("bell",18)}M'abonner seulement à mes suivis (rappel la veille à 10 h)</a></p>`}`;   /* moonlight-suivis-20261228 : flux « Mes suivis » ; repris de Moonlight 4.0.0 (Skolven), plugin.video.moonlight/resources/lib/lum/web.py */
 }
 /* contre-examen-20261228 (D1) : l'agenda abonné (webcal) et le fichier téléchargé partent sans l'en-tête X-Profil : le profil va dans l'adresse
-   (sauf Parent, titulaire : adresse inchangée). Sans cela, un autre adulte du foyer recevait l'agenda de Parent. */
+   (sauf Parent, titulaire : adresse inchangée). Sans cela, un autre adulte du foyer recevait l'agenda (et les suivis) de Parent. */
 function icsU(c){const q=window.QUI;return q&&q!=="parent"&&/^[a-z][a-z0-9-]{1,23}$/.test(q)?c+"?qui="+q:c}
 window.soIcsU=icsU;   /* essais (node) */
 /* ---------- feuille d'une sortie ---------- */

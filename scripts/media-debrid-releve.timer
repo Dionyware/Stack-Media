@@ -1,0 +1,11 @@
+# releve-debrid-20261228
+[Unit]
+Description=Relevé des lectures AllDebrid : toutes les 30 secondes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=30s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

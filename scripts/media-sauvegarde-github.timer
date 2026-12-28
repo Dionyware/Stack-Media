@@ -1,9 +1,11 @@
 # Correctifs B 26/12/2026
+# planning-nuit-20261228 : 04:55 -> 05:10 : après la sauvegarde hebdomadaire de la box (dimanche 05:00) ; le .service attend en plus la fin de la sauvegarde des configurations.
+# Retour : git revert du commit planning-nuit-20261228, recopie dans /etc/systemd/system, systemctl daemon-reload.
 [Unit]
-Description=Copie hors station chiffrée des sauvegardes : 04:55 (après la sauvegarde de 04:30 et l'essai de relecture de 04:50)
+Description=Copie hors station chiffrée des sauvegardes : 05:10 (après la sauvegarde de 04:30, l'essai de relecture de 04:50 et la box du dimanche 05:00)
 
 [Timer]
-OnCalendar=*-*-* 04:55:00
+OnCalendar=*-*-* 05:10:00
 RandomizedDelaySec=2min
 Persistent=true
 

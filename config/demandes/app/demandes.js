@@ -98,7 +98,7 @@ function phrase(d,g){
   if(c==="recherche")return {t:mieux?"Recherche d'une meilleure version":"Recherche en cours",s:mieux?"déjà regardable en attendant":""};
   if(c==="pause")return {t:"En pause",s:"rien n'est cherché pour l'instant"};
   if(c==="echec")return mieux?{t:"Meilleure version pas récupérée",s:"la tienne reste en place"}:{t:"La récupération a échoué",s:""};
-  if(c==="bloque")return {t:"Arrêté pendant le rangement",s:"la station a besoin d'un coup de main"};
+  if(c==="bloque")return {t:mieux?"Meilleure version arrivée, pas rangée":"Arrêté pendant le rangement",s:T(d.blocage)||"la station a besoin d'un coup de main"};   /* chaine-page-20261228 : la raison, quand la file la donne */
   if(c==="partiel"){
     const m=/(\d+)\s*\/\s*(\d+)/.exec(T(d.etat));
     return {t:m?`${m[1]} épisode${s_(+m[1])} sur ${m[2]}`:"Incomplète",s:"déjà regardable, la suite est surveillée"}}

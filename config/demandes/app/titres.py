@@ -16,7 +16,8 @@ ARTICLE = re.compile(r"^(?:le|la|les|l|un|une|the|a) (?=\S)")
 
 
 def norm(s):
-    s = unicodedata.normalize("NFKD", str(s or "")).encode("ascii", "ignore").decode().lower()
+    s = re.sub("[\u2018\u2019\u02bc`\u00b4]", "'", str(s or ""))   # apostrophe du clavier de l'iPhone : « l’institut » = « l'institut »
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower()
     return " ".join(re.sub(r"[^a-z0-9]+", " ", s).split())
 
 

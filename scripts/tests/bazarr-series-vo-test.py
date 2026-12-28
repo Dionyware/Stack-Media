@@ -86,7 +86,20 @@ B.BFV.lc.ntfy = lambda *a, **k: True
 B.sauver({"episodes": {"10": {"t": 1, "essais": 2, "res": "rien", "serie": "S1", "code": "S01E01"},
                        "11": {"t": 1, "essais": 3, "res": "rien", "serie": "S1", "code": "S01E02"},
                        "13": {"t": 1, "essais": 3, "res": "rien", "serie": "S1", "code": "S01E04"}}, "passages": []})
+# st-suite-20261228 : --simuler dit tout sur la sortie standard et n'écrit NI le journal de production (series-vo.log) NI l'état
+open(B.JOURNAL, "w").write("TEMOIN\n")
+etat_av = open(B.ETAT, encoding="utf-8").read()
+sortie = io.StringIO()
+with contextlib.redirect_stdout(sortie):
+    code_s = B.main(["--simuler"])
+verifier("--simuler : lignes « [simulation] », « chercherait » et « simulation seulement » sur la sortie standard",
+         "[simulation]" in sortie.getvalue() and "chercherait S" in sortie.getvalue() and "simulation seulement" in sortie.getvalue(), sortie.getvalue())
+verifier("--simuler : series-vo.log intact, état intact, aucune requête d'écriture",
+         open(B.JOURNAL, encoding="utf-8").read() == "TEMOIN\n" and open(B.ETAT, encoding="utf-8").read() == etat_av and [m for m, _ in appels if m != "GET"] == [],
+         (open(B.JOURNAL, encoding="utf-8").read()[:300], appels))
 code = B.main(["--appliquer"])
+jr = open(B.JOURNAL, encoding="utf-8").read()
+verifier("après une simulation, le vrai passage écrit de nouveau series-vo.log, sans « [simulation] »", "épisodes en VO : " in jr and "[simulation]" not in jr, jr[:300])
 li = json.load(open(B.INTROUVABLES, encoding="utf-8"))
 verifier("passage : 3e échec -> introuvable avec son chemin ; ancien gardé (chemin repris de Sonarr) ; résolu depuis (S01E04) retiré",
          code == 0 and sorted((x["cle"], x["chemin"]) for x in li["elements"]) == [("10", "/data/trident/series/A/a1.mkv"), ("11", "/data/trident/series/A/a2.mkv")], li)

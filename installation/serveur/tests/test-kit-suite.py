@@ -288,6 +288,48 @@ class Unites(unittest.TestCase):
         posees = {f for f in os.listdir("/etc/systemd/system") if re.match(r"^media[-.].*\.(service|timer|path|slice)$", f)}
         self.assertEqual(sorted(posees - self.connues()), [])
 
+    # alertes-echec-20261228 : unités du dépôt VOLONTAIREMENT sans OnFailure=media-notifier-echec@%n.service, chacune avec sa raison.
+    # Toute autre unité scripts/**/media-*.service doit porter l'alerte, dans son fichier ou dans un dossier scripts/<unité>.d/.
+    SANS_ALERTE = {
+        "media-notifier-echec@.service": "la notification elle-même : aucune boucle possible",
+        "media-garde-canal.service": "garde du canal d'alerte : code 1 tant que ntfy ou un conteneur clé est en panne, avec sa propre alerte "
+                                     "(une par panne) ; repasser par ntfy ferait un doublon par le canal surveillé. Vu par le bilan de santé "
+                                     "(passage de plus de 30 min) et le bilan du matin (media-erreurs-unites)",
+        "media-debrid-releve.service": "relevé de mesure toutes les 30 s : un passage raté n'est pas une panne ; relevé arrêté = ligne "
+                                       "« Lectures AllDebrid » du bilan de santé (10 min) et bilan du matin (media-erreurs-unites)",
+        "media-durees-taches.service": "relevé de mesure toutes les 15 min : relevé arrêté = ligne « Tâches de nuit » du bilan de santé "
+                                       "(1 h) et bilan du matin (media-erreurs-unites)",
+        "media-chaine-nuit.service": "relevé de mesure toutes les 15 min (choix du lot chaine-nuit-perf-20261228, vérifié par "
+                                     "scripts/tests/chaine-nuit-test.py) : échec repris au bilan du matin (media-erreurs-unites)",
+        "media-bilan-sante-page.service": "service permanent avec Restart=on-failure (10 s) : il n'entre jamais dans l'état « failed », "
+                                          "OnFailure ne partirait pas ; une boucle de redémarrage est vue par media-chaine-nuit (NRestarts)",
+        "media-journal-archive-arret.service": "ExecStart=/bin/true, le travail se fait à l'arrêt de la machine (ExecStop) : une alerte "
+                                               "ne peut plus partir à ce moment-là (ntfy arrêté, arrêt en cours)",
+    }
+
+    def test_alerte_d_echec_ou_exemption(self):
+        suivies = subprocess.run(["git", "-C", DEPOT, "ls-files", "scripts"], capture_output=True, text=True).stdout.split()
+        if not suivies:
+            self.skipTest("pas un dépôt git")
+        motif = re.compile(r"^OnFailure=.*\bmedia-notifier-echec@%n\.service\b", re.M)
+        lire = lambda f: open(os.path.join(DEPOT, f), encoding="utf-8").read()
+        services = sorted(f for f in suivies if re.match(r"^scripts/(.+/)?media[-.][^/]*\.service$", f) and not f.startswith("scripts/archives/"))
+        self.assertTrue(services)
+        sans, noms = [], set()
+        for f in services:
+            u = os.path.basename(f); noms.add(u)
+            ajouts = [g for g in suivies if g.endswith(".conf") and os.path.basename(os.path.dirname(g)) == u + ".d"]
+            alerte = any(motif.search(lire(g)) for g in [f] + ajouts)
+            if u in self.SANS_ALERTE:
+                self.assertFalse(alerte, "%s est dans SANS_ALERTE mais porte une alerte d'échec : retirer l'exemption" % u)
+            elif not alerte:
+                sans.append(u)
+        self.assertEqual(sans, [], "unités sans OnFailure=media-notifier-echec@%n.service ni exemption écrite (SANS_ALERTE)")
+        self.assertEqual(sorted(set(self.SANS_ALERTE) - noms), [], "SANS_ALERTE cite une unité absente du dépôt")
+        # jamais de boucle : ni la notification, ni le garde du canal ne repassent par la notification
+        for u in ("media-notifier-echec@.service", "media-garde-canal.service"):
+            self.assertNotIn("\nOnFailure=", lire("scripts/" + u))
+
     def test_home_cinema_avec_box(self):
         regler(minuteries="complet", profil="complet", disque_local="non", tv_lg="non")
         kit.services_actifs = lambda: set()

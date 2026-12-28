@@ -1,0 +1,10 @@
+# chaine-langues-20261228 : à copier dans /etc/systemd/system/ après la fusion. Retour : systemctl disable --now media-bazarr-arrivees.timer
+[Unit]
+Description=Sous-titres a l'arrivee : recherche Bazarr ciblee, toutes les 10 minutes
+
+[Timer]
+OnBootSec=7min
+OnUnitActiveSec=10min
+
+[Install]
+WantedBy=timers.target

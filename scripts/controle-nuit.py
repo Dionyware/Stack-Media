@@ -150,6 +150,126 @@ def rattrapage_kodi(dossier=None, maintenant=None):
         note("Chaîne", "Rattrapage Kodi (06:10)", not (m and int(m.group(1)) > 0), (lignes[-1][:150] if lignes else "pas de passage relevé sur 36 h"), grave=False)
 
 
+MONTAGE_DEBRID = "/srv/media/debrid"
+MONTAGE_RACINE = MONTAGE_DEBRID + "/alldebrid"     # point de montage réel du lecteur FUSE (rclone de Decypharr), comme bilan-sante.py
+SONDE_DELAI_S = 15
+LECTURE_DELAI_S = 30
+MONTAGE = {"fige": False}
+
+
+def lire_borne(fichier, delai=None, commande=None):
+    """64 Kio d'un fichier lus dans un sous-processus borné (« head -c 65536 »). -> octets lus ; None si la lecture est figée ; texte si
+    elle échoue. Même raison que lister_borne."""
+    r = lister_borne(fichier, LECTURE_DELAI_S if delai is None else delai, commande or ["head", "-c", "65536", "--", fichier], brut=True)
+    return len(r) if isinstance(r, bytes) else r
+
+
+def est_monte(chemin, mountinfo="/proc/self/mountinfo"):
+    """True si `chemin` est un point de montage d'après /proc/self/mountinfo (rien n'est lu sur le montage)."""
+    try:
+        with open(mountinfo, encoding="utf-8", errors="replace") as f:
+            return any(len(l.split()) > 4 and l.split()[4].replace("\\040", " ") == chemin for l in f)
+    except OSError:
+        return False
+
+
+def lister_borne(chemin, delai=None, commande=None, brut=False):
+    """chaine-nuit-perf-20261228 : nombre d'entrées à la racine d'un montage, lu dans un sous-processus à part (« ls -1 -f » : un readdir,
+    ni tri ni stat, aucune récursion), tué au bout de `delai` s et jamais attendu ensuite. -> entier ; None si le montage est figé ;
+    texte court si la lecture échoue. Avant : os.path.ismount et os.listdir dans le contrôle lui-même : sur un lecteur FUSE bloqué (cas du
+    bilan de santé le 28/12 à 11:01) le contrôle entier restait figé, insensible aux signaux, sans rapport ni notification."""
+    try:
+        p = subprocess.Popen(commande or ["ls", "-1", "-f", "--", chemin], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             start_new_session=True, env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"})
+    except OSError as e:
+        return type(e).__name__
+    try:
+        out, err = p.communicate(timeout=SONDE_DELAI_S if delai is None else delai)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(p.pid, 9)
+        except OSError:
+            pass
+        for f in (p.stdout, p.stderr):
+            try:
+                f.close()
+            except OSError:
+                pass
+        try:
+            p.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            pass
+        return None
+    if p.returncode != 0:
+        e = err.decode("utf-8", "replace").lower()
+        return next((t for m, t in (("not connected", "transport coupé"), ("input/output", "erreur d'entrée-sortie"), ("no such file", "dossier introuvable"),
+                                    ("permission denied", "accès refusé")) if m in e), "code de sortie %d" % p.returncode)
+    if brut:
+        return out
+    return sum(1 for x in out.split(b"\n") if x and x not in (b".", b".."))
+
+
+IMPORT_BLOQUE_H = 6
+ETATS_BLOQUES = ("importBlocked", "importFailed", "failedPending")
+
+
+def imports_bloques(records, maintenant=None):
+    """Éléments de la file de Radarr ou Sonarr bloqués depuis plus de IMPORT_BLOQUE_H heures -> titres (50 caractères, raison courte).
+    Bloqué = état importBlocked / importFailed / failedPending, statut « error », ou (chaine-nuit-perf-20261228) importPending avec le
+    statut « warning » : l'import attend une action qui ne viendra pas seule. Cas réel du 28/12 : « Boruto Naruto - Film.mkv », en
+    importPending / warning (« Unable to parse file ») depuis 03:14, que le contrôle disait « rien de bloqué »."""
+    limite = (datetime.datetime.utcfromtimestamp(maintenant or time.time()) - datetime.timedelta(hours=IMPORT_BLOQUE_H)).strftime("%Y-%m-%dT%H:%M")
+    bloques = []
+    for r in records or []:
+        if not isinstance(r, dict):
+            continue
+        etat, statut = r.get("trackedDownloadState"), r.get("trackedDownloadStatus")
+        if not (etat in ETATS_BLOQUES or statut == "error" or (etat == "importPending" and statut == "warning")):
+            continue
+        ajout = r.get("added") or ""
+        if not ajout or ajout >= limite:
+            continue
+        raison = ""
+        for m in r.get("statusMessages") or []:
+            msgs = [x for x in (m.get("messages") or []) if isinstance(x, str) and x.strip()] if isinstance(m, dict) else []
+            if msgs:
+                raison = " (%s)" % msgs[0].strip()[:40]
+                break
+        bloques.append((r.get("title") or "?")[:50] + raison)
+    return bloques
+
+
+def _retry_fr(v):
+    """« in 5 hours » de Bazarr -> « dans 5 h » ; tout autre texte (dont « - ») -> ''."""
+    m = re.match(r"^in (?:(\d+)|an?) (hour|minute|day|second)s?$", str(v or "").strip())
+    return "dans %s %s" % (m.group(1) or "1", {"hour": "h", "minute": "min", "day": "j", "second": "s"}[m.group(2)]) if m else ""
+
+
+def fournisseurs_bazarr(get=None):
+    """chaine-nuit-perf-20261228 : fournisseurs de sous-titres de Bazarr en panne (GET /api/providers, lecture seule). Bazarr met un
+    fournisseur en pause après une erreur (identifiants refusés, quota, panne) sans rien dire : le 28/12, opensubtitlescom était en
+    « AuthenticationError », invisible. « À voir » (les autres fournisseurs continuent). Seuls le NOM du fournisseur et son STATUT sont
+    repris, filtrés caractère par caractère ; aucun identifiant n'est lu, affiché ni modifié. Ne lève jamais."""
+    nom = "Fournisseurs Bazarr"
+    try:
+        c, d = (get or jget)("http://127.0.0.1:6767/api/providers", {"X-API-KEY": A.get("BAZARR_API_KEY", "")})
+        liste = d.get("data") if isinstance(d, dict) else None
+        if c != 200 or not isinstance(liste, list):
+            note("Chaîne", nom, False, "API injoignable (HTTP %s)" % (c or "injoignable"), grave=False)
+            return None
+        propre = lambda v, n: re.sub(r"[^A-Za-z0-9_.-]", "", str(v or ""))[:n] or "?"
+        pannes = [(propre(f.get("name"), 30), propre(f.get("status"), 40), _retry_fr(f.get("retry")))
+                  for f in liste if isinstance(f, dict) and str(f.get("status") or "") != "Good"]
+        note("Chaîne", nom, not pannes,
+             ("en pause : " + ", ".join("%s (%s%s)" % (n, st, ", nouvel essai %s" % r if r else "") for n, st, r in pannes[:4])
+              + (" ; identifiants ou quota à revoir dans Bazarr (Réglages, Fournisseurs)" if any("Auth" in st for _, st, _ in pannes) else ""))
+             if pannes else "%d fournisseur(s), aucun en pause" % len(liste), grave=False)
+        return pannes
+    except Exception as e:
+        note("Chaîne", nom, False, "vérification impossible (%s)" % type(e).__name__, grave=False)
+        return None
+
+
 def chaine():
     # recherche : indexeurs Prowlarr actifs, pas désactivés pour échecs
     c, idx = arr("prowlarr", "/indexer")
@@ -171,21 +291,24 @@ def chaine():
         note("Chaîne", "Santé %s" % app.capitalize(), not err, "; ".join(err) or ("avertissements : " + ", ".join(warn) if warn else "aucune alerte"), grave=True)
         # import : éléments bloqués dans la file depuis plus de 6 h
         c, q = arr(app, "/queue?pageSize=200")
-        bloques = []
-        for r in (q or {}).get("records", []) if c == 200 else []:
-            if r.get("trackedDownloadState") in ("importBlocked", "importFailed", "failedPending") or r.get("trackedDownloadStatus") == "error":
-                ajout = r.get("added") or ""
-                if ajout and ajout < (datetime.datetime.utcnow() - datetime.timedelta(hours=6)).strftime("%Y-%m-%dT%H:%M"):
-                    bloques.append((r.get("title") or "?")[:50])
+        bloques = imports_bloques((q or {}).get("records", []) if c == 200 else [])
         note("Chaîne", "Imports %s" % app.capitalize(), not bloques, ("bloqués > 6 h : " + ", ".join(bloques[:4])) if bloques else "rien de bloqué")
     # cache AllDebrid : montage, Decypharr, media-stream
-    mnt = "/srv/media/debrid"
-    try:
-        ok = os.path.ismount(mnt) or bool(os.listdir(mnt))
-        n = len(os.listdir(mnt))
-    except OSError as e:
-        ok, n = False, type(e).__name__
-    note("Chaîne", "Montage AllDebrid", ok, "%s entrées à la racine" % n if ok else "absent ou illisible (%s)" % n)
+    # chaine-nuit-perf-20261228 : le lecteur FUSE est monté sur MONTAGE_DEBRID/alldebrid. Avant, le contrôle listait le dossier PARENT
+    # (un dossier ordinaire, qui contient toujours « alldebrid ») : il disait « 1 entrées à la racine » même montage tombé.
+    mnt = MONTAGE_RACINE
+    if not est_monte(mnt):
+        MONTAGE["fige"] = False
+        note("Chaîne", "Montage AllDebrid", False, "absent : %s n'est pas monté" % mnt)
+    else:
+        n = lister_borne(mnt)
+        MONTAGE["fige"] = n is None
+        if n is None:
+            note("Chaîne", "Montage AllDebrid", False, "figé : la racine ne répond pas en %d s (lecteur FUSE bloqué ; Decypharr : stop, fusermount, start)" % SONDE_DELAI_S)
+        elif isinstance(n, int) and n > 0:
+            note("Chaîne", "Montage AllDebrid", True, "monté, %d entrées à la racine" % n)
+        else:
+            note("Chaîne", "Montage AllDebrid", False, "monté mais illisible ou vide (%s)" % (n if n else "aucune entrée"))
     tok = DM.get("STREAM_API_TOKEN", "")
     c, d = jget("http://127.0.0.1:8481/health")
     note("Chaîne", "media-stream (lecture de secours)", c == 200, "HTTP %s" % (c or "injoignable"))
@@ -214,13 +337,17 @@ def chaine():
             c = os.readlink(f)
             f = "/srv/media/debrid" + c[len("/mnt/debrid"):] if c.startswith("/mnt/debrid") else f
             nom += " (lien AllDebrid)"
+            if MONTAGE["fige"] and f.startswith(MONTAGE_DEBRID + "/"):
+                note("Lecture", nom, False, "non tentée : montage AllDebrid figé")     # une lecture sur un montage figé bloquerait tout le contrôle
+                return
         t0 = time.time()
-        try:
-            with open(f, "rb") as x:
-                n = len(x.read(65536))
+        n = lire_borne(f)                        # sous-processus borné : un disque ou un montage figé ne fige plus le contrôle
+        if n is None:
+            note("Lecture", nom, False, "lecture figée (plus de %d s) sur %s" % (LECTURE_DELAI_S, os.path.basename(os.path.dirname(f))[:60]))
+        elif isinstance(n, int):
             note("Lecture", nom, n > 0, "64 Kio lus en %.1f s" % (time.time() - t0))
-        except OSError as e:
-            note("Lecture", nom, False, "%s sur %s" % (type(e).__name__, os.path.basename(os.path.dirname(f))[:60]))
+        else:
+            note("Lecture", nom, False, "%s sur %s" % (n, os.path.basename(os.path.dirname(f))[:60]))
     lire_un("/srv/media/library/movies/*/*", "Fichier du pool ou lien AllDebrid (films)")
     lire_un("/srv/media/library/tv/*/*/*", "Épisode de la médiathèque")
     lire_un("/srv/media/trident/Films/*/*", "Fichier du Trident")
@@ -836,7 +963,7 @@ def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "--simuler"
     t0 = time.time()
     for f in (pages, chaine, environnement, adresses_tailscale, coherence, lecture_telephone, calendrier, automatismes_sautes, essais_muets,
-              secrets_journaux, corbeille_arr):   # lecture_telephone : pwa-vlc-20261222 ; calendrier : bilan-matin-20261223 ; sautes, essais : vague3-20261226 ; les deux derniers : audits-20261227
+              secrets_journaux, corbeille_arr, fournisseurs_bazarr):   # lecture_telephone : pwa-vlc-20261222 ; calendrier : bilan-matin-20261223 ; sautes, essais : vague3-20261226 ; les deux derniers : audits-20261227
         try:
             f()
         except Exception as e:

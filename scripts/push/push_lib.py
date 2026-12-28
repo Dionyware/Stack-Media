@@ -48,6 +48,7 @@ NOMS = {"sortie": ("sortie", "sorties"), "episode": ("nouvel épisode", "nouveau
         "date": ("date repoussée", "dates repoussées"), "annonce": ("annonce", "annonces"), "ensemble": ("choix à deux", "choix à deux"),
         "pas_pret": ("titre pas prêt pour ce soir", "titres pas prêts pour ce soir")}
 AU_RESUME = ("montee", "date", "annonce", "nuit")     # jamais poussés seuls, quel que soit le réglage ou le conseil du centre
+FIN_SOIR_PAS_PRET = 22 * 60    # 28/12 (jmorin) : « Pas prêt pour ce soir » sonne le soir même, jamais à partir de 22:00
 
 
 # ---------------------------------------------------------------- petits outils
@@ -241,6 +242,17 @@ def heures_calmes(prefs, t):
     return (m >= d or m < f) if d > f else (d <= m < f)
 
 
+def soir_en_cours(e, t):
+    """Vrai si un « Pas prêt pour ce soir » peut encore être poussé à t : même jour que son heure et avant 22:00 (FIN_SOIR_PAS_PRET).
+    Les autres types ne sont pas concernés (toujours vrai)."""
+    if not isinstance(e, dict) or e.get("type") != "pas_pret":
+        return True
+    q = e.get("quand")
+    if not isinstance(q, (int, float)) or isinstance(q, bool):
+        return False
+    return minuit(q) == minuit(t) and minute_du_jour(t) < FIN_SOIR_PAS_PRET and q <= t + 60
+
+
 def decider(element, prefs, t):
     """Que faire d'un élément du journal pour l'envoi : « pousser » (tout de suite), « resume » (attend le résumé du jour) ou « rien ».
     Le conseil du centre (champ « envoi » : immediat, resume, aucun) est lu d'abord ; s'il manque, la règle d'ici s'applique : arrivée
@@ -262,7 +274,7 @@ def decider(element, prefs, t):
         return "resume"
     if typ != "probleme" and heures_calmes(prefs, t):
         return "resume"
-    return "pousser"
+    return "pousser" if soir_en_cours(element, t) else "rien"        # 28/12 : un « pas prêt » trop tard pour ce soir ne sonne plus
 
 
 # ---------------------------------------------------------------- magasin des abonnements
@@ -529,12 +541,27 @@ def _dedoublonner(elements):
     return list(par.values())
 
 
+FIN_SOIREE_H = 4         # vague 3 reste, lot 15 (28/12) : « Pas prêt pour ce soir » ne vaut plus rien après 04:00 le lendemain
+
+
+def soir_fini(e, maintenant):
+    """Vrai pour un « Pas prêt pour ce soir » dont la soirée est passée (04:00 qui suit son heure) : il ne doit pas arriver dans le résumé
+    du lendemain matin (07:30 par défaut), où « ce soir » serait faux. Les autres types ne sont pas concernés."""
+    if not isinstance(e, dict) or e.get("type") != "pas_pret":
+        return False
+    q = e.get("quand") if isinstance(e.get("quand"), (int, float)) and not isinstance(e.get("quand"), bool) else 0
+    fin = minuit(q) + FIN_SOIREE_H * 3600
+    if q >= fin:
+        fin += 86400
+    return maintenant >= fin
+
+
 def composer(profil, prefs, ep, maintenant):
     """Décide des messages à pousser MAINTENANT pour ce profil d'après sa file ; met la file à jour. -> [message…]."""
     messages = []
     attente = _dedoublonner(ep.get("attente") or [])
     problemes = [e for e in attente if e.get("type") == "probleme"]
-    autres = [e for e in attente if e.get("type") != "probleme"]
+    autres = [e for e in attente if e.get("type") != "probleme" and soir_en_cours(e, maintenant)]   # 28/12 : « pas prêt » resté en file après 22:00 : retiré
     if problemes:
         messages += [message("seul", [e]) for e in problemes] if len(problemes) <= RAFALE else [message("groupe", problemes)]
     if autres and heures_calmes(prefs, maintenant):                      # mis en file avant le début des heures calmes : au résumé
@@ -546,7 +573,7 @@ def composer(profil, prefs, ep, maintenant):
         ep["dernier_envoi"] = int(maintenant)
         autres = []
     ep["attente"] = autres
-    ep["resume"] = [e for e in _dedoublonner(ep.get("resume") or []) if (e.get("quand") or 0) >= maintenant - RESUME_GARDE_S]
+    ep["resume"] = [e for e in _dedoublonner(ep.get("resume") or []) if (e.get("quand") or 0) >= maintenant - RESUME_GARDE_S and not soir_fini(e, maintenant)]
     heure = minuit(maintenant) + 60 * _minutes(prefs["resume"]["heure"], 7 * 60 + 30)
     if prefs["resume"]["actif"] and maintenant >= heure > ep.get("dernier_resume", 0) and not heures_calmes(prefs, maintenant):
         if ep["resume"]:

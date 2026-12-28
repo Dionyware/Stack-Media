@@ -70,7 +70,7 @@ def ce_soir(pid, enfants):
             for y in map(d_, l_(d_(p.get("creneaux")).get(c["id"]))):
                 x, ra = accueil.carte(y), _raison(y.get("raison"))
                 k = (x["type"], x["tmdb"]) if x else None
-                if not x or not ra or k in vus or k in non or not ici(*k) or ((petits or enfants) and filtre_enfants.refuse(*k, x["titre"])):
+                if not x or not ra or k in vus or k in non or not ici(*k) or ((petits or enfants) and filtre_enfants.refuse(*k, x["titre"], attendre=enfants)):
                     continue
                 vus.add(k)
                 s, e = accueil.se(y.get("episode"))

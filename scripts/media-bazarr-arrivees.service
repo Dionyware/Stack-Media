@@ -1,0 +1,17 @@
+# chaine-langues-20261228 (audit du 28/12) : origine = scripts/media-bazarr-arrivees.service du dépôt, à copier dans /etc/systemd/system/
+# APRÈS la fusion. PROPOSÉ, NON INSTALLÉ. Retour : python3 -I /srv/media-stack/scripts/bazarr-arrivees.py --retour
+[Unit]
+Description=Sous-titres a l'arrivee : recherche Bazarr ciblee pour les films et episodes arrives depuis moins de 6 h (3 par passage, 40 par jour)
+Documentation=file:///srv/media-stack/scripts/bazarr-arrivees.py
+After=media-stack.service network-online.target
+OnFailure=media-notifier-echec@%n.service
+ConditionPathExists=/srv/media-stack/scripts/bazarr-arrivees.py
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /srv/media-stack/scripts/bazarr-arrivees.py --appliquer
+StateDirectory=media-bazarr-arrivees
+StateDirectoryMode=0700
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=15min

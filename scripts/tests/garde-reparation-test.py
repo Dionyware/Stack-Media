@@ -55,7 +55,9 @@ if a[0] == "inspect":
         if n not in d:
             sys.stderr.write("Error: No such object: %s\n" % n); rc = 1; continue
         c = d[n]
-        if "{{.Name}}" in fmt:
+        if ".State.Running" in fmt:                     # autonomie-locale-20261228 : heure de lancement (code périmé)
+            print("%s %s" % ("true" if c["statut"] == "running" else "false", c.get("depuis", "2026-12-26T10:00:00.123456789Z")))
+        elif "{{.Name}}" in fmt:
             print("/%s|%s|%s" % (n, c["statut"], c["sante"]))
         elif "StartedAt" in fmt:
             print("%s/%s|%s" % (c["statut"], c["sante"], c.get("depuis", "2026-12-26T10:00:00.123456789Z")))
@@ -79,7 +81,14 @@ for x in "$@"; do [[ $x == http*://*/pret ]] && { printf 000; exit 7; }; done
 for x in "$@"; do [[ $x == */v1/health ]] && { [[ -n ${FAUX_NTFY_MORT:-} ]] && exit 7; echo '{"healthy":true}'; exit 0; }; done
 cfg=$(cat); echo "PING ${cfg} DATA ${@: -1}" >> "$FAUX_PINGS"
 ''')
-ecrire(os.path.join(BIN, "systemctl"), '#!/bin/bash\n[[ -n ${FAUX_STACK_KO:-} ]] && exit 0\nexit 1\n')
+ecrire(os.path.join(BIN, "systemctl"), '''#!/bin/bash
+if [[ -n ${FAUX_SYSTEMD:-} ]]; then                     # autonomie-locale-20261228 : « show » lit FAUX_SYSTEMD/<unité>, le reste est noté
+  [[ $1 == show ]] && { cat "$FAUX_SYSTEMD/$3" 2>/dev/null; exit 0; }
+  echo "$*" >> "$FAUX_SYSTEMD/appels"; exit 0
+fi
+[[ -n ${FAUX_STACK_KO:-} ]] && exit 0
+exit 1
+''')
 ecrire(os.path.join(PILE, "scripts", "lib_commun.py"), r'''import json, os, sys
 n = int(os.environ.get("FAUX_NTFY_KO", "0"))          # reprise-20261227 : les n premiers envois échouent (ntfy qui redémarre)
 c = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ntfy-essais")
@@ -341,8 +350,11 @@ base = {"media-radarr": ("running", "healthy"), "media-decypharr": ("running", "
 
 # 2a. réglages du dépôt : liste blanche du lot, mode simulation ; réglages absents -> défauts identiques, simulation
 cd = json.load(open(CONF_DEPOT))
-verifier("réglages du dépôt : mode simulation, liste blanche trailers/porte/mobile-flux/homepage/ntfy",
-         cd["mode"] == "simulation" and sorted(cd["conteneurs_autorises"]) == ["media-homepage", "media-mobile-flux", "media-ntfy", "media-porte",
+# autonomie-locale-20261228 : le mode est un choix de jmorin (« actif » depuis le 27/12) : l'essai ne le fige plus, il contrôle la liste
+CONF_SIM = os.path.join(TMP, "depot-simulation.json")
+json.dump(dict(cd, mode="simulation"), open(CONF_SIM, "w"))
+verifier("réglages du dépôt : mode connu, liste blanche trailers/porte/mobile-flux/homepage/ntfy",
+         cd["mode"] in ("simulation", "actif") and sorted(cd["conteneurs_autorises"]) == ["media-homepage", "media-mobile-flux", "media-ntfy", "media-porte",
                                                                               "media-trailers"], cd)
 raz_repa()
 scenario(**base, **{"media-trailers": ("running", "unhealthy")})
@@ -356,8 +368,8 @@ verifier("auto-réparation : la relance simulée est journalisée (actions.jsonl
 raz_repa()
 scenario(**base, **{"media-trailers": ("running", "unhealthy")})
 for k in range(5):
-    rc, out = repa(T + k * 180, config=CONF_DEPOT)
-verifier("auto-réparation : réglages du dépôt -> simulation, aucune relance, aucune notification", not restarts() and not notifs()
+    rc, out = repa(T + k * 180, config=CONF_SIM)
+verifier("auto-réparation : réglages du dépôt en simulation -> simulation, aucune relance, aucune notification", not restarts() and not notifs()
          and "[simulation] relancerait media-trailers" in out, out)
 ecrire(CONF_R, "[1, 2]", 0o644)
 rc, out = repa(T, config=CONF_R)
@@ -578,6 +590,176 @@ e30 = dict(e23, quand=datetime.datetime.fromisoformat("2026-12-30T05:53:00").tim
 verifier("causes : un échec postérieur à la correction n'est PAS couvert", J.cause_de(e30, causes) is None or J.cause_de(e30, causes) is not c, J.cause_de(e30, causes))
 dropin = open(os.path.join(SCRIPTS, "media-restauration-essai.service.d", "70-cause-echec-20261226.conf")).read()
 verifier("unité : ExecStopPost du relevé de cause posé (préfixe « - »)", "ExecStopPost=-/srv/media-stack/scripts/garde/restauration-cause.sh" in dropin, dropin)
+
+# ================================================================================================================ 4. autonomie-locale-20261228
+SD = os.path.join(TMP, "systemd")
+TR = os.path.join(TMP, "transitoires")
+PRE = os.path.join(PILE, "scripts", "media-attendre-prerequis.sh")
+OPT = {"FAUX_SYSTEMD": SD}
+SAINS = {"media-samba": ("running", "healthy"), "media-mobile-flux": ("running", "healthy", iso(T - 86400)), "media-porte": ("running", "healthy", iso(T - 86400))}
+
+
+def raz4():
+    raz_repa()
+    for d in (SD, TR):
+        shutil.rmtree(d, ignore_errors=True)
+        os.makedirs(d)
+    if os.path.exists(os.path.join(PILE, "DEMANDES-VERROU")):
+        os.remove(os.path.join(PILE, "DEMANDES-VERROU"))
+    unite("media-stack.service", ActiveState="active", ActiveEnterTimestamp="@%d" % (T - 9000))
+    prerequis("OK", "OK", "OK")
+    conf(reprise_pile="actif", code_perime="actif")
+    scenario(**SAINS)
+
+
+def unite(u, **p):
+    ecrire(os.path.join(SD, u), "".join("%s=%s\n" % x for x in p.items()), 0o644)
+
+
+def prerequis(*e):
+    ecrire(PRE, "#!/bin/bash\n[[ $1 == --simuler ]] || exit 9\n" + "".join("echo 'prérequis %s : %s'\n" % x for x in zip(("docker", "ip", "pool"), e)))
+
+
+def passe(t, mode="--appliquer", boot=None, bid="b1"):
+    a = [sys.executable, "-I", REPA, mode, "--pile", PILE, "--config", CONF_R, "--etat", ETAT_R, "--hls", HLS, "--vision", VISION, "--transitoires", TR,
+         "--verrou-restauration", VERROU_R, "--maintenant", str(t), "--boot", str(boot or T - 7200), "--boot-id", bid, "--pause-ntfy", "0.05"]
+    r = subprocess.run(a, capture_output=True, text=True, env=dict(ENV, **OPT), timeout=120)
+    try:
+        s = json.load(open(os.path.join(ETAT_R, "suites.json")))
+    except OSError:
+        s = {}
+    return s, r.stdout + r.stderr
+
+
+def appels():
+    try:
+        return open(os.path.join(SD, "appels")).read().splitlines()
+    except OSError:
+        return []
+
+
+DEMARRER = ["reset-failed media-stack.service", "start --no-block media-stack.service"]
+KO_PILE = dict(ActiveState="failed", Result="exit-code", UnitFileState="enabled", InactiveEnterTimestamp="@%d" % (T - 6000), ExecMainStartTimestamp="@%d" % (T - 6200))
+
+# 4a. pile restée à terre
+raz4()
+s, o = passe(T)
+verifier("pile : démarrée -> rien", s["pile"]["etat"] == "active" and not appels(), (s, o))
+unite("media-stack.service", **KO_PILE)
+prerequis("OK", "ABSENT", "OK")
+s, o = passe(T + 180); s, o = passe(T + 360)
+verifier("pile : en échec, adresse absente -> on attend, rien n'est lancé", s["pile"]["etat"] == "echec" and "ip" in s["pile"]["attente"] and not appels(), (s, o))
+prerequis("OK", "OK", "OK")
+s, o = passe(T + 540)
+verifier("pile : prérequis revenus -> un passage de confirmation", not appels() and "prochain passage" in s["pile"]["attente"], (s, o))
+s, o = passe(T + 600, mode="--simuler")
+verifier("pile : --simuler n'agit pas", not appels() and "[simulation] relancerait la pile" in o, o)
+s, o = passe(T + 720)
+verifier("pile : relancée une fois (reset-failed puis start)", appels() == DEMARRER and s["pile"]["etat"] == "relancee", (appels(), o))
+s, o = passe(T + 900)
+verifier("pile : encore en échec dans l'heure -> plafond, une notification", appels() == DEMARRER and "limite atteinte" in s["pile"]["attente"]
+         and sum("ne démarre pas" in " ".join(n["args"]) for n in notifs()) == 1, (appels(), notifs()))
+unite("media-stack.service", ActiveState="active", ActiveEnterTimestamp="@%d" % (T + 1000))
+s, o = passe(T + 1080)
+verifier("pile : revenue -> notification « Revenu »", s["pile"]["etat"] == "active" and any("Revenu" in " ".join(n["args"]) for n in notifs()), notifs())
+raz4()
+unite("media-stack.service", ActiveState="inactive", Result="success", UnitFileState="enabled", InactiveEnterTimestamp="@%d" % (T - 600), ActiveEnterTimestamp="@%d" % (T - 7000))
+passe(T); s, o = passe(T + 180)
+verifier("pile : arrêtée exprès -> jamais relancée", s["pile"]["etat"] == "inactive" and not appels(), (s, appels()))
+unite("media-stack.service", ActiveState="inactive", Result="success", UnitFileState="enabled", InactiveEnterTimestamp="", ActiveEnterTimestamp="")
+passe(T + 360, boot=T); s, o = passe(T + 540, boot=T)
+verifier("pile : jamais lancée depuis 9 min -> on laisse démarrer", not appels(), appels())
+passe(T + 960, boot=T); s, o = passe(T + 1140, boot=T)
+verifier("pile : jamais lancée depuis plus de 15 min -> relancée", appels() == DEMARRER, (appels(), o))
+raz4()
+unite("media-stack.service", **KO_PILE)
+json.dump({"lecture": {"en_cours": True, "maj": T}}, open(VISION, "w"))
+passe(T); s, o = passe(T + 180)
+verifier("pile : lecture en cours et samba en marche -> différée", not appels() and "lecture" in s["pile"]["attente"], (s, o))
+scenario(**dict(SAINS, **{"media-samba": ("exited", "aucun")}))
+s, o = passe(T + 360)
+verifier("pile : état de lecture d'avant la coupure (samba arrêté) -> relancée", appels() == DEMARRER, (appels(), o))
+raz4()
+conf()
+unite("media-stack.service", **KO_PILE)
+passe(T); s, o = passe(T + 180)
+verifier("pile : sans « reprise_pile »: « actif » -> simulation même en mode actif", not appels() and "non activée" in s["pile"]["attente"], (s, o))
+
+# 4b. code plus ancien que le dépôt
+raz4()
+subprocess.run(["git", "init", "-q", PILE], check=True)
+F = os.path.join(PILE, "scripts", "mobile", "mobile_flux.py")
+G = os.path.join(PILE, "config", "porte", "app", "porte.py")
+
+
+def poser(f, texte, quand, commit=True):
+    ecrire(f, texte, 0o644)
+    os.utime(f, (quand, quand))
+    if commit:
+        subprocess.run(["git", "-C", PILE, "add", f], check=True)
+        subprocess.run(["git", "-C", PILE, "-c", "user.name=e", "-c", "user.email=e@e", "commit", "-qm", "e"], check=True)
+
+
+poser(F, "a = 1\n", T - 2 * 86400); poser(G, "b = 1\n", T - 2 * 86400)
+s, o = passe(T)
+verifier("code : à jour -> rien", s["code"] == [] and not restarts(), (s, o))
+poser(F, "a = 2\n", T + 10); poser(G, "b = 2\n", T + 10)
+s, o = passe(T + 180)
+verifier("code : pose récente -> signalée, on laisse 6 h à la session", {c["nom"] for c in s["code"]} == {"media-mobile-flux", "media-porte"} and not restarts(), (s, o))
+json.dump({"lecture": {"en_cours": True, "maj": T + 25000}}, open(VISION, "w"))
+s, o = passe(T + 25000)
+verifier("code : lecture en cours -> différé", not restarts() and any("différé" in c["suite"] for c in s["code"]), s)
+os.remove(VISION)
+poser(F, "a = 2\n# suite\n", T + 25010, commit=False)
+s, o = passe(T + 25180); s, o = passe(T + 50000)
+verifier("code : fichiers non commités -> pas de redémarrage", not restarts() and any("non commités" in c["suite"] for c in s["code"]), s)
+poser(F, "a = (\n", T + 50010)
+s, o = passe(T + 50180); s, o = passe(T + 75000)
+verifier("code : erreur de syntaxe -> pas de redémarrage", not restarts() and any("syntaxe" in c["suite"] for c in s["code"]), s)
+poser(F, "a = 3\n", T + 75010)
+s, o = passe(T + 75180); s, o = passe(T + 99000, mode="--simuler")
+verifier("code : --simuler n'agit pas", not restarts() and "[simulation] redémarrerait media-mobile-flux" in o, o)
+s, o = passe(T + 99000)
+verifier("code : mobile-flux redémarré une fois ; la porte (session de la page) jamais", restarts() == ["media-mobile-flux"]
+         and any(c["nom"] == "media-porte" and "session" in c["suite"] for c in s["code"]), (restarts(), s, o))
+s, o = passe(T + 99180)
+verifier("code : au plus une fois par jour", restarts() == ["media-mobile-flux"], restarts())
+scenario(**dict(SAINS, **{"media-mobile-flux": ("running", "healthy", iso(T + 99001)), "media-porte": ("running", "healthy", iso(T + 99001))}))
+s, o = passe(T + 99360)
+verifier("code : services relancés -> relevé vide", s["code"] == [], s)
+raz4()
+conf()
+poser(F, "a = 4\n", T - 80000)
+s, o = passe(T)
+verifier("code : écriture plus récente que le lancement au tout premier passage -> vue ; sans « code_perime »: « actif » -> simulation",
+         not restarts() and any("non activé" in c["suite"] for c in s["code"]), (s, o))
+
+# 4c. surveillances éphémères
+raz4()
+for u in ("st-essai-garde.timer", "st-essai-garde.service", "media-tv-lg-programme.timer", "banc-x.timer"):
+    ecrire(os.path.join(TR, u), "[Unit]\nDescription=x\n", 0o644)
+s, o = passe(T)
+verifier("éphémère : signalée et copiée ; bancs et extinction de la télé ignorés", [e["nom"] for e in s["ephemeres"]] == ["st-essai-garde.timer"]
+         and sorted(os.listdir(os.path.join(ETAT_R, "ephemeres"))) == ["st-essai-garde.service", "st-essai-garde.timer"], s)
+os.remove(os.path.join(TR, "st-essai-garde.timer"))
+s, o = passe(T + 180, bid="b2")
+verifier("éphémère : disparue après un redémarrage -> perdue", s["ephemeres"] and s["ephemeres"][0]["perdue"] == int(T + 180), s)
+s, o = passe(T + 180 + 15 * 86400, bid="b2")
+verifier("éphémère : oubliée après 14 jours", s["ephemeres"] == [], s)
+ecrire(os.path.join(TR, "st-essai-garde.timer"), "x", 0o644)
+passe(T + 360, bid="b2")
+os.remove(os.path.join(TR, "st-essai-garde.timer"))
+s, o = passe(T + 540, bid="b2")
+verifier("éphémère : finie sans redémarrage -> plus rien", s["ephemeres"] == [], s)
+
+# 4d. verrou contre le double lancement, retour
+import fcntl
+with open(os.path.join(ETAT_R, ".verrou"), "w") as v:
+    fcntl.flock(v, fcntl.LOCK_EX)
+    s, o = passe(T + 9999)
+verifier("verrou : second passage -> rien fait", "autre passage" in o and s["maj"] == int(T + 540), (s, o))
+passe(T, mode="--retour")
+verifier("--retour : suites.json mis de côté", not os.path.exists(os.path.join(ETAT_R, "suites.json")), os.listdir(ETAT_R))
 
 shutil.rmtree(TMP, ignore_errors=True)
 print("%d vérifications, %d en échec" % (OK + KO, KO))

@@ -292,6 +292,9 @@ POLITIQUE = (
     ("echec-unite", r"^échec : ", None, "B", "bilan", "bilan"),                              # unités relancées toutes seules ; une unité encore en échec est dite au bilan
     ("qualite", r"^(meilleure qualité|meilleure version|remux|remplacements? |remplacement à vérifier|remplacement expiré|nom de release trompeur"
                 r"|import en vf seule|langues\b|s[ée]ries : saisons)", None, "B", "bilan", "bilan"),
+    # fiabilite-suite-20261228 : import-noms-debrid.py (fichier arrivé que Radarr / Sonarr ne sait pas ranger par son nom, puis rangé) : alerte
+    # de rangement comme « Nom de release trompeur » ou « Import en VF seule » : une ligne au bilan, de jour comme pendant les heures calmes
+    ("import-noms", r"^import (bloqué|débloqué) : ", None, "B", "bilan", "bilan"),
     ("repli", r"version de repli", None, "B", "bilan", "bilan"),
     ("pas-trouve", r"^épisode pas encore trouvé", None, "B", "bilan", "bilan"),
     # notifs-20261227 (point 3) : bilan de 07:05 des traductions de la nuit (st-traduire-nuit.py --bilan) : UN message visible sur le téléphone,
@@ -604,6 +607,12 @@ def ligne_bilan(titre, message=""):
         if g:
             return "%s avec une langue manquante" % g.group(1) + (" titres" if int(g.group(1)) > 1 else " titre")
         return None                                         # meilleures versions et remplacements : déjà dits (historique, fichiers de nuit)
+    if nom == "import-noms":                                # fiabilite-suite-20261228 : « Import bloqué : X » / « Import débloqué : X »
+        g = re.match(r"^import (bloqué|débloqué) : (.+)$", t, re.I)
+        if not g:
+            return simplifier(t)
+        return ("%s : arrivé, mais pas encore rangé dans la médiathèque (à voir)" if g.group(1).lower() == "bloqué"
+                else "%s : rangé dans la médiathèque (import débloqué)") % g.group(2)
     if nom == "fichiers":
         g, tr = re.search(r"(\d+) nouveau", t + " " + m), re.search(r"tronqué\s*:\s*(\d+)", m, re.I)
         return "%s fichiers à vérifier%s" % (g.group(1) if g else "des", " (dont %s incomplets)" % tr.group(1) if tr else "")

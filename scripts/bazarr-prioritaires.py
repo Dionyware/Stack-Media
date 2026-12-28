@@ -41,7 +41,10 @@ def norm(s):
     s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower()
     return re.sub(r"[^a-z0-9]+", " ", s).strip()
 
-def log(m): lc.journal(m, JOURNAL)
+# st-suite-20261228 : --simuler n'écrit JAMAIS dans le journal de production (prio.log) : ses lignes vont sur la sortie standard seulement
+# (les blocs « [simulation] » du 28/12 à 13:19 s'y mêlaient aux vrais passages). Le journal ne contient plus que ce qui a été fait.
+SIMULATION = [False]
+def log(m): lc.journal(m, None if SIMULATION[0] else JOURNAL)
 
 def charger():
     try: return json.load(open(ETAT))
@@ -216,6 +219,7 @@ def noter(etat, x, ok):
 
 # ---------------------------------------------------------------- execution
 def passage(simuler, n):
+    SIMULATION[0] = bool(simuler)
     kb, ks = cle("BAZARR_API_KEY"), cle("SONARR_API_KEY")
     etat = charger()
     source, series, liste = plan(etat, kb, ks)

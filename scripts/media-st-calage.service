@@ -1,0 +1,21 @@
+# st-calage-20261228 (accord jmorin du 28/12 « fais le tourner chaque nuit ») : origine = scripts/media-st-calage.service du dépôt, copié dans
+# /etc/systemd/system/. Retour : systemctl disable --now media-st-calage.timer ; python3 -I /srv/media-stack/scripts/st-calage.py --retour
+[Unit]
+Description=Calage sur la parole des sous-titres posés récemment par Bazarr (originaux gardés)
+Documentation=file:///srv/media-stack/scripts/st-calage.py
+After=media-stack.service network-online.target
+OnFailure=media-notifier-echec@%n.service
+ConditionPathExists=/srv/media-stack/scripts/st-calage.py
+ConditionPathIsMountPoint=/srv/media/trident
+ConditionPathIsMountPoint=/srv/media/library
+
+[Service]
+Type=oneshot
+# verrou commun de nuit (planning-nuit-20261228) : une tâche lourde à la fois ; attente de 40 min au plus, puis code 75 = passage sauté sans échec
+ExecStartPre=+/usr/bin/touch /run/media-nuit-gpu.lock
+ExecStart=/usr/bin/flock -o --verbose -w 2400 -E 75 /run/media-nuit-gpu.lock /usr/bin/python3 -I /srv/media-stack/scripts/st-calage.py --appliquer --jours 3 --n 20
+SuccessExitStatus=75
+StateDirectory=media-st-calage
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=90min

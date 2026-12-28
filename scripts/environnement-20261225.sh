@@ -134,7 +134,9 @@ esac
 case $MODE in
   --simuler) echo "  $( [[ -f $U/media-sonarr-memoire.timer ]] && echo 'déjà posée ' || echo 'à poser    ') media-sonarr-memoire.{service,timer} (enable, 26/12 02:00)" ;;
   --appliquer)
+    # fiabilite-suite-20261228 : passage unique fait le 26/12, unités archivées (scripts/archives/2026-12-22-audit/unites-echues) : plus rien à poser
     for f in media-sonarr-memoire.service media-sonarr-memoire.timer; do
+      [[ -f $S/$f ]] || { echo "  archivée   $f (passage unique du 26/12 fait) : non posée"; continue; }
       [[ -f $U/$f ]] && { mkdir -p "$SAUV/etc"; cp -p "$U/$f" "$SAUV/etc/"; }
       install -m 644 "$S/$f" "$U/$f"
     done ;;
@@ -158,7 +160,7 @@ esac
 systemctl daemon-reload
 if [[ $MODE == --appliquer ]]; then
   systemctl enable --now media-erreurs-unites.timer 2>&1 | sed 's/^/  /'
-  systemctl enable --now media-sonarr-memoire.timer 2>&1 | sed 's/^/  /'
+  [[ -f $S/media-sonarr-memoire.timer ]] && systemctl enable --now media-sonarr-memoire.timer 2>&1 | sed 's/^/  /'   # fiabilite-suite-20261228 : archivée
   systemctl enable --now media-trailers-preparer.timer 2>&1 | sed 's/^/  /'
   echo "copie de l'existant : $SAUV"
   ko=0
@@ -172,10 +174,13 @@ if [[ $MODE == --appliquer ]]; then
   chk media-reperes.timer TimersCalendar "01:00:00"
   chk media-ecran-noir.timer RandomizedDelayUSec 15s
   chk media-vus.timer AccuracyUSec 1s
-  chk media-sonarr-memoire.timer TimersCalendar "2026-12-26 02:00:00"
-  chk media-sonarr-memoire.service Environment DOCKER_CONFIG
+  if [[ -f $S/media-sonarr-memoire.timer ]]; then   # fiabilite-suite-20261228 : archivée après son passage unique du 26/12
+    chk media-sonarr-memoire.timer TimersCalendar "2026-12-26 02:00:00"
+    chk media-sonarr-memoire.service Environment DOCKER_CONFIG
+  fi
   chk media-trailers-preparer.timer TimersCalendar "06:45:00"
   for t in media-reperes media-sonarr-memoire; do
+    [[ -f $S/$t.timer ]] || continue   # fiabilite-suite-20261228 : media-sonarr-memoire archivée
     n=$(systemctl show $t.timer -p NextElapseUSecRealtime --value)
     [[ -n $n ]] && (( $(date -d "$n" +%s) > $(date +%s) + 3600 )) || { echo "  CONTRÔLE KO : $t.timer prochaine échéance « $n » (attendue cette nuit)"; ko=1; }
   done

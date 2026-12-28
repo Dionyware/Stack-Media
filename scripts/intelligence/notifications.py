@@ -18,7 +18,9 @@ Sources (lecture seule) :
                                   vérification dit « pas prêt » donnent UN élément (« Pour ce soir : X S1 · É4 n'a pas encore ses sous-titres
                                   français. »), ou rien ; un seul par soir et par profil (état : ETAT_PAS_PRET). Informe seulement : aucune
                                   action, aucune recherche ; le lien ouvre la fiche. Les 7 premiers jours (à partir du premier élément) :
-                                  au résumé seulement (envoi « resume », jamais une sonnerie) ; ensuite réglable comme les autres types.
+                                  sonne le soir même, une fois (décision de jmorin du 28/12, qui remplace « au résumé seulement » du 26/12 :
+                                  le résumé de 07:30 tombait le lendemain, où « ce soir » est faux) ; à partir de 22:00, pendant les heures
+                                  calmes ou un autre jour : cloche seulement (envoi « aucun »). Ensuite réglable comme les autres types.
 État « lu » : décisions écrites par la page, un fichier par geste, dans notifications/decisions/ (la plus récente gagne).
 Préférences par profil (types affichés, types qui sonneraient, heures calmes) : notifications/preferences/<profil>.json, écrites par la page.
 Simulation de l'envoi : a-envoyer-<profil>.json = éléments non lus qui sonneraient et qui sont nouveaux depuis le passage précédent.
@@ -50,7 +52,8 @@ ENSEMBLE = os.path.join(ic.DATA, "fonctions/ensemble.json")
 SILENCIEUX = ("ensemble",)        # types qui ne sonnent jamais, même au résumé (envoi « aucun ») : seulement dans le centre
 ETAT_PAS_PRET = os.path.join(ic.ETAT, "notifications-pas-pret.json")
 PAS_PRET_HEURE = (18, 30)          # premier calcul à partir de 18:30 (minuterie : :07, :22, :37, :52 -> 18:37)
-PAS_PRET_ESSAI_J = 7               # décision de jmorin (26/12) : 7 jours au résumé seulement, puis réglable comme les autres types
+PAS_PRET_ESSAI_J = 7               # décision de jmorin (26/12) : 7 jours d'essai, puis réglable comme les autres types
+PAS_PRET_FIN_SOIR = (22, 0)        # 28/12 (jmorin) : pendant l'essai, sonne le soir même ; jamais à partir de 22:00
 PAS_PRET_PAR_SOURCE = 3
 CAL_SORTIES = {"numerique_fr", "numerique_monde", "physique_fr", "physique_monde", "salle_fr", "salle_monde", "nouvelle_saison", "fin_saison"}
 
@@ -289,6 +292,16 @@ def soirs_pas_pret(etat, profils, reprises, ce_soir, pret, maintenant):
     return {"debut": debut, "profils": par}, out
 
 
+def pas_pret_a_temps(quand, maintenant):
+    """Vrai si un « Pas prêt pour ce soir » calculé à « quand » peut encore sonner à « maintenant » : même soirée (même jour, à partir de
+    PAS_PRET_HEURE) et avant PAS_PRET_FIN_SOIR."""
+    if not isinstance(quand, (int, float)) or isinstance(quand, bool):
+        return False
+    q, m = time.localtime(quand), time.localtime(maintenant)
+    return (q.tm_year, q.tm_yday) == (m.tm_year, m.tm_yday) and (q.tm_hour, q.tm_min) >= PAS_PRET_HEURE \
+        and (m.tm_hour, m.tm_min) < PAS_PRET_FIN_SOIR and quand <= maintenant + 60
+
+
 def elements_profil(pid, enfant, nouveau, cal, fiches, pannes, maintenant, dates=None, demandes=None, nuits=None, ensemble=None, pas_pret=None):
     """Fonction pure : éléments (avant « lu ») d'un profil, regroupés, plus récent d'abord.
     dates : sorties/dates.json (changements de date, annonces) ; demandes : {profil: {cle: "demander"|"prevenir"}} (profils/demandes-par.jsonl) ;
@@ -425,8 +438,9 @@ def calculer(profils, nouveau, cal, fiches, pannes, decisions, prefs, maintenant
             x["envoi"] = "aucun" if not montre else "immediat" if x["sonnerait"] else "resume"
             if x["type"] in SILENCIEUX:          # dans le centre seulement : ni sonnerie ni résumé, quelles que soient les préférences
                 x["sonnerait"], x["envoi"] = False, "aucun"
-            if x["type"] == "pas_pret" and x.get("essai"):      # vague 3, lot 15 : 7 premiers jours au résumé seulement (jamais une sonnerie)
-                x["sonnerait"], x["envoi"] = False, "resume" if montre else "aucun"
+            if x["type"] == "pas_pret" and x.get("essai"):      # vague 3, lot 15, revu le 28/12 (jmorin) : 7 premiers jours, sonne le soir même
+                x["sonnerait"] = bool(montre and not x["lu"] and pas_pret_a_temps(x["quand"], maintenant) and not calme(pref, maintenant))
+                x["envoi"] = "immediat" if x["sonnerait"] else "aucun"      # trop tard pour ce soir : cloche seulement, jamais au résumé
         visibles = [x for x in els if pref["types"].get(x["type"], x["type"] not in TYPES) or x.get("grave")]
         journaux[pid] = {"profil": pid, "genere": int(maintenant), "non_lus": sum(1 for x in visibles if not x["lu"]), "elements": els,
                          "types_masques": sorted(t for t, v in pref["types"].items() if not v)}

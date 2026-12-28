@@ -1,8 +1,10 @@
+# planning-nuit-20261228 : 05:55 -> 04:35 (et --jusqua 06:25 -> 05:15 dans le .service) : à 05:55 il croisait pwa-garde (05:45-06:22) ; sous verrou commun il n'aurait plus eu de temps.
+# Retour : git revert du commit planning-nuit-20261228, recopie dans /etc/systemd/system, systemctl daemon-reload.
 [Unit]
-Description=Inventaire Dolby Vision CM 2.9 / 4.0 chaque nuit à 05:55, petits lots, gardes de lecture et de transfert (dv-cm-20261224)
+Description=Inventaire Dolby Vision CM 2.9 / 4.0 chaque nuit à 04:35 (aucun titre commencé après 05:15), petits lots, gardes de lecture et de transfert (dv-cm-20261224)
 
 [Timer]
-OnCalendar=*-*-* 05:55:00
+OnCalendar=*-*-* 04:35:00
 RandomizedDelaySec=2min
 Persistent=false
 

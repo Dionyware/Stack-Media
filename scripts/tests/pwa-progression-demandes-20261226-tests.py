@@ -52,7 +52,7 @@ try:
         json.dump({"titres": [{"cle": "film-550", "titre": "Le Film", "enfants": False}, {"cle": "film-551", "titre": "Autre film", "enfants": True},
                               {"cle": "serie-1396", "titre": "La Série", "enfants": True}]}, h)
     import filtre_enfants as FE, progression as P
-    sys.modules["portail"] = types.SimpleNamespace(exclu=lambda g, t, *n: False, ok_enfants=lambda g, t: False)
+    sys.modules["portail"] = types.SimpleNamespace(exclu=lambda g, t, *n: False, ok_enfants=lambda g, t: t in (551, 1396))
 
     # ---------------------------------------------------------------- temps restant
     r = P.resume("movie", T_FILM, [FILM])
@@ -91,7 +91,8 @@ try:
     verifier("saison 3 complète en un envoi : comptée une fois (10 %), sans temps connu", s[3]["texte"] == "Saison 3 : 2 épisodes en route" and s[3]["pct"] == 10 and s[3]["reste"] == "", s[3])
     verifier("série : pourcentage d'ensemble", r["etape"] == "route" and r["pct"] == int(100 * (3 * 610 + 200) / 5000), r)
     r = P.resume("movie", T_BLOQUE, [BLOQUE])
-    verifier("élément bloqué : « Bloqué », sans temps restant", r == {"etape": "bloque", "pct": 100, "texte": "Bloqué", "reste": ""}, r)
+    # chaine-page-20261228 : un rangement arrêté est dit avec sa raison (message de la file traduit, jamais recopié)
+    verifier("élément bloqué : « Rangement bloqué » et sa raison, sans temps restant", r == {"etape": "bloque", "pct": 100, "texte": "Rangement bloqué : aucun fichier vidéo lisible n'a été trouvé", "reste": ""}, r)
 
     # ---------------------------------------------------------------- appel groupé
     APPELS = {"file": [], "titres": []}
@@ -255,7 +256,7 @@ console.log(JSON.stringify(r));
     verifier("options.js : bouton principal à « Demandé » tout de suite (données de la fiche, redessinées par design.js lui-même)",
              'OPT.d.telecharger={possible:false,en_cours:true,message:"En recherche",relancer:true}' in oj and "if(window.ficheEssentiel)try{window.ficheEssentiel()}catch(e){}" in oj
              and "window.ficheEssentiel=ficheEssentiel;" in dj)
-    verifier("design.js : progressionDemande après « Demander la série »", "if(ok&&window.progressionDemande)window.progressionDemande(o,S.map(s=>s.n))" in dj)
+    verifier("design.js : progressionDemande après « Demander la série »", "if(ok&&window.progressionDemande)window.progressionDemande(o,faites)" in dj)
     verifier("aucune action nouvelle (ni annulation, ni relance, ni recherche, ni version)", not re.search(r"/w/action|/w/versions|annuler|relancer|versionGardee|data-vx", ecran(pj)))
     verifier("demandes.js : toujours aucune requête", not re.search(r"fetch\(|XMLHttp", ecran(dmj)))
     verifier("demandes.js : écriture seulement de ce qui change", "if(DV.get(id)===c)continue" in dmj and "if(z.dataset.h!==h){z.dataset.h=h;z.innerHTML=h}" in dmj)
@@ -263,7 +264,8 @@ console.log(JSON.stringify(r));
     verifier("cibles d'au moins 44 px (détail par saison)", ".dm-sa>summary{display:flex;align-items:center;gap:6px;min-height:44px" in dmj)
     verifier("aucun nom de logiciel ni de fichier à l'écran", not re.search(r"Radarr|Sonarr|AllDebrid|Decypharr|torrent|indexeur", ecran(pj) + ecran(dmj)))
     verifier("versions*.py/js et versions_ici.js : non chargés par ces scripts", not re.search(r"versions(_ici)?\.js", pj + dmj))
-    verifier("page : versions des scripts montées, cache 86 ou plus", all(x in pg for x in ('/options.js?v=20"', '/design.js?v=34"', '/demandes.js?v=2"', '/progression.js?v=2"'))
+    verifier("page : versions des scripts montées, cache 86 ou plus", all(int((re.search(r"/%s\.js\?v=(\d+)" % n, pg) or [0, 0])[1]) >= v
+                                                                             for n, v in (("options", 20), ("design", 34), ("demandes", 2), ("progression", 2)))
              and int(re.search(r'CACHE = "demandes-v(\d+)', sw).group(1)) >= 86)
     for n in ("progression.js", "demandes.js", "options.js", "design.js", "sw.js"):
         c = subprocess.run(["node", "--check", os.path.join(APP, n)], capture_output=True, text=True)

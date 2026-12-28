@@ -1,0 +1,57 @@
+# NON INSTALLÉE (disques-numerises-20261228). Sans minuterie propre : tirée par media-arrivee-disques.service, qui attend sa fin avant de ranger.
+# Pour l'activer : copier ce fichier dans /etc/systemd/system, daemon-reload, puis « systemctl enable media-arrivee-identifier.service ».
+# Pour l'arrêter : « systemctl disable media-arrivee-identifier.service » (le rangement continue comme avant).
+[Unit]
+Description=Reconnaît et contrôle les fichiers tirés des disques de jmorin, juste avant leur rangement (aucun téléchargement)
+Before=media-arrivee-disques.service
+After=media-stack.service local-fs.target srv-media-library.mount srv-media-trident.mount
+OnFailure=media-notifier-echec@%n.service
+ConditionPathIsMountPoint=/srv/media/library
+ConditionPathIsMountPoint=/srv/media/trident
+
+[Service]
+Type=oneshot
+ExecCondition=+/usr/bin/python3 -I /srv/media-stack/scripts/disques-veille.py --garde trident
+ExecCondition=+/usr/bin/python3 -I /srv/media-stack/scripts/disques-veille.py --garde pool
+ExecStart=/usr/bin/python3 -I /srv/media-stack/scripts/arrivee_identifier.py --appliquer
+Nice=19
+IOSchedulingClass=idle
+CPUWeight=20
+MemoryHigh=1G
+MemoryMax=2G
+# sondes d'un disque entier (quelques minutes) ; une interruption se reprend au passage suivant
+TimeoutStartSec=2h
+TimeoutStopSec=90
+KillMode=mixed
+# journal : erreurs seulement (détail dans config/arrivee/journal.log)
+StandardOutput=null
+StandardError=journal
+SyslogLevel=notice
+# bac à sable
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/media/library/arrivee-disques /srv/media-stack/config/arrivee
+ProtectHome=yes
+# InaccessiblePaths= : dossiers propres à la station d'origine, retirés de la copie publique (à adapter chez soi si besoin)
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+# AF_UNIX : démarre ffprobe dans le conteneur de sonde sans réseau ; localhost : Radarr et Sonarr en lecture
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressAllow=localhost
+IPAddressDeny=any
+CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE
+
+[Install]
+WantedBy=media-arrivee-disques.service

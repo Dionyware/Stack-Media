@@ -13,8 +13,16 @@ V1-09) ; code 1 seulement si une racine est indisponible ; verrou KODI-VERROU re
 
 usage : kodi-nettoyage-cible.py (--simuler|--appliquer) [--max N] [--ignorer-verrou]
 Secrets lus dans secrets/*.env, jamais affichés.
+
+chaine-kodi-20261228 :
+  - chaque retrait est écrit dans sauvegardes/kodi-nettoyage-cible/AAAAMM.jsonl (date, type, identifiant, titre, chemin, motif) : depuis le
+    24/12 la sortie normale de l'unité est écartée (StandardOutput=null), si bien qu'aucune trace ne disait quelle fiche avait été retirée ;
+  - un fichier de plusieurs épisodes (« S01E01-E02 ») remplacé par un autre tient lieu de CHACUN de ses épisodes : avant, seul le premier
+    numéro était reconnu, le second comptait comme fiche orpheline (dans le plafond) ;
+  - séries vides : lues par le compte d'épisodes de VideoLibrary.GetTVShows (un appel) au lieu d'une seconde lecture de tous les épisodes,
+    et listées aussi en simulation.
 """
-import base64, json, os, re, sys, urllib.request
+import base64, json, os, re, sys, time, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib_commun as lc
 import kodi_verrou as kv, verrous   # reprise-20261227 (lot kodi-verrous) : KODI-VERROU PRIS pendant les retraits, plus seulement testé
@@ -112,12 +120,39 @@ def remplace(typ, local, saison, episode):
         noms = os.listdir(d)
     except OSError:
         return False
-    motif = re.compile(r"S%02dE%02d(?!\d)" % (saison, episode), re.I) if typ == "episode" else None
     for f in noms:
         if (f.lower().endswith(VIDEOS) and not BONUS.search(os.path.splitext(f)[0]) and f != os.path.basename(local)
-                and (motif is None or motif.search(f)) and existe(os.path.join(d, f))):
+                and (typ != "episode" or (saison, episode) in episodes_du_nom(f)) and existe(os.path.join(d, f))):
             return True
     return False
+
+
+MULTI = re.compile(r"S(\d{1,3})((?:[-_. ]?E\d{1,4})+)(?!\d)", re.I)
+
+
+def episodes_du_nom(nom):
+    """{(saison, épisode)} portés par un nom de fichier : « S01E01-E02 », « S01E01E02 », « S01E01-E03 » (plage de trois) compris."""
+    out = set()
+    for m in MULTI.finditer(nom):
+        s, nums = int(m.group(1)), [int(x) for x in re.findall(r"E(\d{1,4})", m.group(2), re.I)]
+        out.update((s, n) for n in nums)
+        if len(nums) == 2 and "-" in m.group(2) and 0 < nums[1] - nums[0] <= 12:   # « E01-E03 » = E01, E02, E03
+            out.update((s, n) for n in range(nums[0], nums[1] + 1))
+    return out
+
+
+JOURNAL = PILE + "/sauvegardes/kodi-nettoyage-cible"
+
+
+def journaliser(typ, ident, libelle, chemin, motif):
+    """Trace durable d'un retrait (la sortie normale de l'unité est écartée). Une erreur d'écriture n'arrête pas le nettoyage."""
+    try:
+        os.makedirs(JOURNAL, exist_ok=True)
+        with open("%s/%s.jsonl" % (JOURNAL, time.strftime("%Y%m")), "a", encoding="utf-8") as f:
+            f.write(json.dumps({"date": time.strftime("%Y-%m-%d %H:%M:%S"), "type": typ, "id": ident, "titre": libelle, "chemin": chemin,
+                                "motif": motif}, ensure_ascii=False) + "\n")
+    except OSError as e:
+        print("journal des retraits : %s" % e, file=sys.stderr)
 
 
 def main():
@@ -174,8 +209,9 @@ def nettoyer(appliquer, plafond):
         if not sains[nom]:
             continue
         if not existe(local):
-            cible = remplaces if remplace(typ, local, saison, episode) else manquants
-            cible.setdefault(nom, []).append((typ, ident, chemin, libelle))
+            perimee = remplace(typ, local, saison, episode)
+            (remplaces if perimee else manquants).setdefault(nom, []).append(
+                (typ, ident, chemin, libelle, "version remplacée" if perimee else "fichier absent de la station"))
     log(f"fiches : {len(elements)} ; hors périmètre (USB /var/media, etc.) ignorées : {ignores}")
     code = 0
     a_retirer = []
@@ -199,21 +235,32 @@ def nettoyer(appliquer, plafond):
             depasses.append(f"{nom} : {len(liste)} > {limite}")
             continue
         a_retirer += liste
-    for typ, ident, chemin, libelle in a_retirer:
-        log(f"  {'RETRAIT' if appliquer else 'à retirer'} {typ} {ident} : {libelle} ({chemin})")
+    for typ, ident, chemin, libelle, motif in a_retirer:
+        log(f"  {'RETRAIT' if appliquer else 'à retirer'} {typ} {ident} : {libelle} ({chemin}) [{motif}]")
         if appliquer:
             if rpc("Player.GetActivePlayers"):          # fiabilite-20261228 : film lancé pendant l'inventaire ou les retraits
                 log("lecture démarrée : la suite au prochain passage"); return code
             rpc({"movie": "VideoLibrary.RemoveMovie", "episode": "VideoLibrary.RemoveEpisode"}[typ],
                 {{"movie": "movieid", "episode": "episodeid"}[typ]: ident})
-    if appliquer and a_retirer:
-        # séries sans aucun épisode dont le dossier station a disparu
-        eps = {e["tvshowid"] for e in rpc("VideoLibrary.GetEpisodes", {"properties": ["tvshowid"]}, 180).get("episodes", [])}
-        for t in rpc("VideoLibrary.GetTVShows", {"properties": ["file"]}, 120).get("tvshows", []):
-            nom, local = perimetre(t["file"])
-            if nom and sains.get(nom) and t["tvshowid"] not in eps and not os.path.isdir(local):
-                log(f"  RETRAIT série vide {t['tvshowid']} : {t['label']}")
+            journaliser(typ, ident, libelle, chemin, motif)
+    # séries sans aucun épisode dont le dossier station a disparu (compte d'épisodes rendu par Kodi : un seul appel)
+    vides = 0
+    for t in rpc("VideoLibrary.GetTVShows", {"properties": ["file", "episode"]}, 120).get("tvshows", []):
+        nom, local = perimetre(t["file"])
+        if nom is None:
+            continue
+        if nom not in sains:
+            sains[nom] = racine_saine(nom)
+        if sains[nom] and not t.get("episode") and not os.path.isdir(local):
+            vides += 1
+            log(f"  {'RETRAIT' if appliquer else 'à retirer'} série vide {t['tvshowid']} : {t['label']}")
+            if appliquer:
+                if rpc("Player.GetActivePlayers"):
+                    log("lecture démarrée : la suite au prochain passage"); return code
                 rpc("VideoLibrary.RemoveTVShow", {"tvshowid": t["tvshowid"]})
+                journaliser("tvshow", t["tvshowid"], t["label"], t["file"], "série vide, dossier absent de la station")
+    if vides:
+        log(f"  {vides} série(s) vide(s) {'retirée(s)' if appliquer else 'à retirer (simulation)'}")
     log(f"terminé : {len(a_retirer)} fiche(s) {'retirée(s)' if appliquer else 'à retirer (simulation)'}")
     if depasses:
         msg = ("Nettoyage Kodi : plafond dépassé, rien retiré pour " + " ; ".join(depasses)

@@ -105,7 +105,7 @@ try:
     verifier("Santé, Cette nuit, Mes disques masqués au second adulte",
              'body.pf-second #menu-plus :is([data-mv="sante"],[data-mv="nuit"],[data-mv="disques"]){display:none!important}' in pj)
     verifier("Gardés, Bilan, Demandes, Notifications, Tes goûts restent", not any('pf-second #menu-plus [data-mv="%s"]' % v in pj for v in ("gardes", "bilan", "demandes", "notifications", "gouts")))
-    verifier("la recherche des fonctions garde ces entrées", "allerPlus(\"sante\")" in lire("design.js") and "allerPlus(\"nuit\")" in lire("design.js"))
+    verifier("la recherche des fonctions garde ces entrées", "allerPlus(\"sante\")" in lire("design_suite.js") and "allerPlus(\"nuit\")" in lire("design_suite.js"))
     verifier("pas de code ni de mot de passe ajouté", "password" not in pj.lower() and "code pin" not in pj.lower())
     verifier("rien ajouté au choix ni à la prise de versions", all("version" not in x.lower() for x in (pj.split("pf-second")[1][:400] if "pf-second" in pj else "",)))
 except Exception as e:      # version d'avant : modules sans ces fonctions

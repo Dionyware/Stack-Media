@@ -7,7 +7,8 @@ A-7, A-10, A-14, A-15), mesure des hybrides (A-8, --hybrides : lecture entière,
 Sorties : config/qualite/fiche-image.json (tous) et config/qualite/dv-cm.json (Dolby Vision seulement) ; format : plan/DV-CM-20261224.md § 6.
 
 Comment : ffprobe lit l'en-tête (profil, compatibilité 8.1/8.2/8.4), puis ffmpeg copie 3 × 48 images (≈ 6 s de film en tout, prises à 10, 40 et
-70 % de la durée car le début peut n'être que des logos ; à la vitesse d'une lecture normale : -readrate 1) vers dovi_tool qui extrait le RPU ; `dovi_tool info --summary` et `dovi_tool export` (agrégé dans le conteneur) donnent
+70 % de la durée car le début peut n'être que des logos ; à la vitesse d'une lecture normale : -readrate 1 ; lectures-debrid-2-20261228 :
+UNE lecture par position, l'extrait sert aussi au compte HDR10+ et à la 2e piste vidéo, 3 sauts au plus) vers dovi_tool qui extrait le RPU ; `dovi_tool info --summary` et `dovi_tool export` (agrégé dans le conteneur) donnent
 la version de CM et les niveaux. Tout tourne dans le conteneur de sonde SANS réseau de qualite_lib (montages en lecture seule, --cap-drop ALL,
 1 cœur, poids disque 10). Jamais : écriture dans un fichier de la médiathèque, conversion, réencodage, requête vers la box ou la TV.
 
@@ -94,33 +95,48 @@ echo "=====MEDIAINFO"
 # MediaInfo (image media-dovi:2) : en-tête seulement (--ParseSpeed=0)
 command -v mediainfo >/dev/null 2>&1 && timeout 120 mediainfo --ParseSpeed=0 --Output=JSON "$F" 2>/dev/null | tr -d '\n'
 echo
+# lectures-debrid-2-20261228 : UNE lecture par fenêtre. Avant, HDR10+ (3 ffprobe), l'autre piste vidéo (1 ffmpeg) et le RPU (3 ffmpeg)
+# sautaient chacun dans le fichier : 6 à 7 sauts, autant de lectures sur un lien AllDebrid (chaque saut repasse par le cache rclone).
+# Désormais un seul ffmpeg par position (10, 40, 70 %) écrit l'extrait temporaire de la piste 0 (48 images si Dolby Vision, sinon les 8 de
+# HDR10+) et, à la 1re position, les 24 images des autres pistes HEVC ; HDR10+ est compté sur les 8 premières images de l'extrait,
+# dovi_tool reçoit les extraits bout à bout (même flux qu'avant). Mêmes images, mêmes mesures ; 3 sauts au plus. Sortie inchangée.
+H=0; grep -q smpte2084 /tmp/p.json && H=1
+R=0; grep -q dv_profile /tmp/p.json && R=1
+NV=8; [ $R -eq 1 ] && NV=48
+RR=""; [ $R -eq 1 ] && RR="-readrate 1"
+# coherence-20261225 : TOUTES les pistes vidéo. Un Dolby Vision rangé dans une 2e piste n'est pas lu par la box (une seule piste vidéo : HDR10)
+PV=$(ffprobe -v error -select_streams v -show_entries stream=index,codec_name -of csv=p=0 "$F")
+V0=$(echo "$PV" | head -1 | cut -d, -f1)
+X=""; for I in $(echo "$PV" | sed -n 's/^\([0-9]*\),hevc$/\1/p'); do [ "$I" = "$V0" ] || X="$X $I"; done
+rm -f /tmp/rpu.bin /tmp/h10 /tmp/w.hevc
+K=0
+for SS in $P; do
+  K=$((K+1))
+  O=""
+  [ "$H$R" = "00" ] || O="-map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -frames:v $NV -f hevc /tmp/w.hevc"
+  if [ $K -eq 1 ]; then for I in $X; do O="$O -map 0:$I -c copy -bsf:v hevc_mp4toannexb -frames:v 24 -f hevc /tmp/s$I.hevc"; done; fi
+  [ -n "$O" ] || break
+  timeout 90 ffmpeg -v error $RR -ss $SS -i "$F" $O </dev/null >/dev/null 2>&1
+  if [ $H -eq 1 ]; then
+    c=$(timeout 60 ffprobe -v error -read_intervals "%+#8" -select_streams v:0 -show_frames -show_entries frame=side_data_list -of compact /tmp/w.hevc 2>/dev/null | grep -c "2094-40")
+    echo "${c:-0}" >> /tmp/h10
+  fi
+  [ $R -eq 1 ] && [ -f /tmp/w.hevc ] && cat /tmp/w.hevc
+  rm -f /tmp/w.hevc
+done | if [ $R -eq 1 ]; then dovi_tool extract-rpu -i - -o /tmp/rpu.bin >/dev/null 2>&1; else cat >/dev/null; fi
 echo "=====HDR10P"
 N=0; T=0
-if grep -q smpte2084 /tmp/p.json; then
-  for SS in $P; do
-    c=$(timeout 60 ffprobe -v error -read_intervals "${SS}%+#8" -select_streams v:0 -show_frames -show_entries frame=side_data_list -of compact "$F" 2>/dev/null | grep -c "2094-40")
-    N=$((N+${c:-0})); T=$((T+8))
-  done
-fi
+for c in $(cat /tmp/h10 2>/dev/null); do N=$((N+c)); T=$((T+8)); done
 echo "HDR10P $N $T"
-# coherence-20261225 : TOUTES les pistes vidéo. Un Dolby Vision rangé dans une 2e piste n'est pas lu par la box (une seule piste vidéo : HDR10)
-V0=$(ffprobe -v error -select_streams v:0 -show_entries stream=index -of csv=p=0 "$F" | head -1)
-for I in $(ffprobe -v error -select_streams v -show_entries stream=index,codec_name -of csv=p=0 "$F" | sed -n 's/^\([0-9]*\),hevc$/\1/p'); do
-  [ "$I" = "$V0" ] && continue
+for I in $X; do
   echo "=====PISTE $I"
-  rm -f /tmp/s.hevc /tmp/r2.bin
-  timeout 90 ffmpeg -v quiet -ss "${P%% *}" -i "$F" -map 0:$I -c copy -bsf:v hevc_mp4toannexb -frames:v 24 -f hevc /tmp/s.hevc
-  dovi_tool extract-rpu /tmp/s.hevc -o /tmp/r2.bin >/dev/null 2>&1 && dovi_tool info -s -i /tmp/r2.bin 2>&1 | grep -m1 Profile
-  rm -f /tmp/s.hevc /tmp/r2.bin
+  rm -f /tmp/r2.bin
+  dovi_tool extract-rpu /tmp/s$I.hevc -o /tmp/r2.bin >/dev/null 2>&1 && dovi_tool info -s -i /tmp/r2.bin 2>&1 | grep -m1 Profile
+  rm -f /tmp/s$I.hevc /tmp/r2.bin
 done
 echo "=====RPU"
 grep -q dv_profile /tmp/p.json || exit 0
 echo "POSITIONS $P"
-rm -f /tmp/rpu.bin
-# 48 images par position (≈ 2 s), au débit d'une lecture normale (-readrate 1)
-for SS in $P; do
-  timeout 90 ffmpeg -v error -readrate 1 -ss $SS -i "$F" -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -frames:v 48 -f hevc - 2>/dev/null
-done | dovi_tool extract-rpu -i - -o /tmp/rpu.bin >/dev/null 2>&1
 [ -s /tmp/rpu.bin ] || { echo "SANS RPU"; exit 0; }
 dovi_tool info -i /tmp/rpu.bin --summary 2>&1 | head -30
 echo "=====NIVEAUX"

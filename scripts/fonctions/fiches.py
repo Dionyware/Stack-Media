@@ -5,7 +5,7 @@ Un petit fichier par titre (fiches/film-<tmdb>.json, fiches/serie-<tmdb>.json, 1
 Distribution principale, réalisateur, durée, classification, « Du même réalisateur chez toi », « Avec les mêmes acteurs chez toi »,
 « Dans la même saga ». Sources : collections.json (distribution relue en local), fiches en cache (data/gouts.db), sagas.json (même calcul).
 Chaque carte porte « enfants » : la page n'en montre aucune autre au profil Enfants."""
-import datetime, os, sqlite3
+import datetime, os, re, sqlite3
 
 import fonctions_commun as F
 
@@ -67,6 +67,15 @@ def titres_episodes():
     except sqlite3.Error:
         pass
     return out
+
+
+GENERIQUE = re.compile(r"^\s*(?:episode|ep\.?)\s*(\d+)\s*$", re.I)
+
+
+def titre_vo(t):
+    """« Episode 4 » (titre générique anglais) -> « Épisode 4 » ; tout autre titre reste tel quel."""
+    m = GENERIQUE.match(t) if isinstance(t, str) else None
+    return "Épisode %d" % int(m.group(1)) if m else t
 
 
 EPISODES_FR = os.path.join(F.ETAT, "episodes-fr.json")
@@ -141,7 +150,7 @@ def saisons_serie(D, tmdb, bazarr, pids, epfr=None):
         eps, pres = [], []
         for e in sa.get("episodes") or []:
             present = e.get("etat") in ("au_niveau", "dessous")
-            eps.append({"e": e.get("e"), "titre": noms.get((n, e.get("e"))), "etat": e.get("etat"), "st_fr": bool(e.get("st_fr")) if present else None})
+            eps.append({"e": e.get("e"), "titre": titre_vo(noms.get((n, e.get("e")))), "etat": e.get("etat"), "st_fr": bool(e.get("st_fr")) if present else None})
             if epfr and e.get("e") is not None:
                 eps[-1].update(champs_episode(tmdb, n, e["e"], epfr.get((n, e["e"]))))
             if present:
@@ -259,7 +268,8 @@ def calculer(D, sagas_res=None):
         out[cle] = {"cle": cle, "genre": x["genre"], "tmdb": x["tmdb"], "titre": x["titre"], "annee": x["annee"], "duree_min": x["duree_min"],
                     "duree": F.duree_txt(x["duree_min"]), "classification": x["cert"], "enfants": x["enfants"], "genres": x["genres"],
                     "realisateurs": reals, "distribution": x["acteurs"][:8],
-                    "roles": {n: r for n, r in (D.roles.get(x["tmdb"]) or [])[:10] if n and r} if x["genre"] == "movie" else {},
+                    "roles": {n: r for n, r in (D.roles.get(x["tmdb"]) or [])[:10] if n and r} if x["genre"] == "movie" else
+                             {n: r for n, r in ((D.series_tmdb.get(x["tmdb"]) or {}).get("acteurs") or [])[:10] if n and r},
                     "qualite": {"image": {"palier": q["image"], "libelle": F.LIB_IMAGE[q["image"]]}, "son": {"palier": q["son"], "libelle": F.LIB_SON[q["son"]]},
                                 "remux": q["remux"], "libelle": q["libelle"], "chez_toi": phrase_chez_toi(D, q)} if q and q["image"] else None,
                     "meme_realisateur": {"phrase": ("Du même réalisateur chez toi" if len(reals) == 1 else "Des mêmes réalisateurs chez toi") if meme_real else None,

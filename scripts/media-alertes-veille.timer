@@ -1,0 +1,12 @@
+# alertes-veille-20261228 : toutes les 15 min (boucles de remplacement, grosses lectures AllDebrid) ; la veille de purge ne part
+# qu'au premier passage à partir de 18:00 (le script le décide, une fois par jour).
+[Unit]
+Description=Alertes de veille : toutes les 15 minutes (veille de purge au passage de 18:00)
+
+[Timer]
+OnCalendar=*:00/15
+AccuracySec=30s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

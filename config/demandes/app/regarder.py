@@ -135,6 +135,27 @@ def _mesure(tmdb):
     return c, v, audio, (v.get("sous_titres") or []) if v.get("reel") else []
 
 
+# moonlight-page-20261228 (W4, idée du skin Moonlight réécrite) : libellés d'édition lus dans le NOM du fichier, en complément de la phrase
+# ci-dessus. edition() ne garde que le PREMIER motif reconnu (« IMAX Extended » -> « Version longue ») et range « Unrated » sous « Version longue » :
+# ici, tous les motifs de versions_lib.EDITIONS (même détection, aucune nouvelle expression), moins ce que la phrase dit déjà. Affichage seul.
+MONTAGES = {"IMAX": "IMAX", "Version longue": "Version longue", "Cinéma": "Version cinéma", "Non censurée": "Non censuré",
+            "Director's Cut": "Director's Cut", "Final Cut": "Final Cut"}
+
+
+def montages_nom(nom, deja, editions):
+    """[pur] nom : nom du fichier ; deja : repère d'édition déjà affiché (edition_fiche) ; editions : versions_lib.EDITIONS -> libellés en plus.
+    « Version cinéma » n'est pas ajoutée à côté d'une version longue (noms contradictoires : la phrase et la durée tranchent)."""
+    lo, d = str(nom or "").lower(), str(deja or "").lower()
+    out = []
+    for rx, lib in editions or []:
+        l = MONTAGES.get(lib)
+        if l and l not in out and re.search(r"(?<![a-z0-9])(?:%s)(?![a-z0-9])" % rx, lo) and not d.startswith(l.lower()):
+            out.append(l)
+    if "Version cinéma" in out and (d.startswith(("version longue", "director's cut", "final cut")) or any(x in out for x in ("Version longue", "Director's Cut", "Final Cut"))):
+        out.remove("Version cinéma")
+    return out
+
+
 def reperes_fiche(tmdb):
     """Film possédé -> {"edition", "langue", "langue_niveau"} (vides si rien de sûr). Lecture seule : versions.cible (Radarr en mémoire), son_lib."""
     V = mod("versions_lib")
@@ -145,7 +166,11 @@ def reperes_fiche(tmdb):
         return {}
     ed = edition_fiche(edition(v), duree_fichier(c), int(c.get("duree") or 0))
     niv, ph = langue_fiche(audio, st, V.categorie(c.get("orig"), c.get("genres")))
-    return {"edition": ed, "langue": ph, "langue_niveau": niv}
+    r = {"edition": ed, "langue": ph, "langue_niveau": niv}
+    mo = montages_nom(v.get("nom"), ed, getattr(V, "EDITIONS", None))   # moonlight-page (W4) : clé présente seulement s'il y a quelque chose à ajouter
+    if mo:
+        r["montages"] = mo
+    return r
 
 
 # ---------------------------------------------------------------- correctif-sintel (27/12) : langue du fichier possédé, MESURÉE [pur + lecture]

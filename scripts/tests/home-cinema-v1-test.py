@@ -153,7 +153,8 @@ lecteurs = [p for p in subprocess.run(["grep", "-rl", "--include=*.py", "--inclu
 # home-cinema-v2-20261224 : B-7 lit la seule clé « secours_sans_dts » (règle de secours endormie) dans qualite_lib.py, pistes-audio.py ne passe
 # que par lui ; l'interrupteur livré doit rester coupé. publier-github.sh ne le lit pas : il l'exclut de la publication.
 # audits-20261227 : integrite-biblio.py lit « image.decodage_box » (signalement en information « vidéo peut-être trop lourde pour la box », au-delà du 1080p)
-verifier("lu pour l'affichage seulement (sauf l'interrupteur B-7, coupé)", all(_re.search(r"((home-cinema-releve|qualite/qualite_lib|pistes-audio|intelligence/superviseur|demandes/app/homecinema|qualite/dv-cm|reglages-dv-box|fonctions/fiches|fonctions/donnees|integrite-biblio)\.py|publier-github\.sh)$", p) for p in lecteurs)
+# lot-page-3 (28/12) : fiche_claire.py y lit une note courte pour « Ton fichier » : affichage seulement
+verifier("lu pour l'affichage seulement (sauf l'interrupteur B-7, coupé)", all(_re.search(r"((home-cinema-releve|qualite/qualite_lib|pistes-audio|intelligence/superviseur|demandes/app/homecinema|qualite/dv-cm|reglages-dv-box|fonctions/fiches|fonctions/donnees|integrite-biblio|demandes/app/fiche_claire)\.py|publier-github\.sh)$", p) for p in lecteurs)
          and (d.get("secours_sans_dts") or {}).get("actif") is False, lecteurs)
 
 # audits-20261227 : la fiche ne dit « transmis tel quel à ta barre » que si l'afficheur de la barre l'a montré (vu_afficheur = true)

@@ -3,6 +3,8 @@
 audits-20261227 : liste des introuvables après ESSAIS_MAX recherches et rendement par passage, faux Radarr/Bazarr en mémoire).
 Aucun réseau : fonctions pures seulement, faux films Radarr / Bazarr."""
 import importlib.util, os, sys, tempfile
+for _v in ("NOTIFS_POLITIQUE", "NTFY_ESSAI"):   # lectures-debrid-2-20261228 : environnement propre au départ (rien hérité d'un autre essai)
+    os.environ.pop(_v, None)
 os.environ.setdefault("MEDIA_DECISIONS_DITES", tempfile.mkdtemp(prefix="dites-essai-"))   # environnement-20261225 : décisions « dites » des essais hors des vrais journaux (le 25/12, Digger et « Serie S08E08 » y étaient écrits)
 PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 os.environ["BAZARR_VO_ETAT"] = tempfile.mkdtemp(prefix="bazarr-vo-")
@@ -108,5 +110,119 @@ with tempfile.TemporaryDirectory() as d:
              and not B.lien_debrid(None) and not B.lien_debrid(d + "/absent.mkv"))
 src2 = open(PILE + "/scripts/bazarr-films-vo.py").read()
 verifier("lien_debrid : aucune ouverture ni stat du montage (os.readlink seul)", "os.readlink(chemin)" in src2 and "realpath" not in src2)
+# lectures-debrid-2-20261228 : lien AllDebrid -> la tâche Bazarr est suivie jusqu'à sa FIN (faux Bazarr, fausse horloge, aucun réseau)
+verifier("noms des tâches Bazarr 1.6 reconnus (en cours, finie, autre film, autre tâche)",
+         B.est_recherche("Searching FR for Zoe", "Zoe") and B.est_recherche("Searched FR for Projet Dernière Chance", "Projet Dernière Chance")
+         and not B.est_recherche("Searched FR for Zoe 2", "Zoe") and not B.est_recherche("Synced movies with Radarr") and B.est_recherche("Searched FR for X"))
+verifier("attente des liens : 40 min ; fichiers locaux inchangés (90 s)", B.ATTENTE_LIEN == 2400 and "PAR_PASSAGE, PAUSE, ATTENTE = 15, 60, 90" in src2,
+         B.ATTENTE_LIEN)
+H = [0.0]
+def dormir(s): H[0] += s
+def horloge(): return H[0]
+def file_de(*etapes):
+    """etapes : (à partir de t secondes, liste de tâches)."""
+    return lambda: {"data": next(j for t, j in reversed(etapes) if H[0] >= t)}
+VIEUX = {"job_id": 40, "job_name": "Searched FR for Mary", "status": "completed"}
+def tache(i, nom, st): return {"job_id": i, "job_name": nom, "status": st}
+H[0] = 0
+r = B.attendre_fin(file_de((0, [VIEUX]), (30, [VIEUX, tache(41, "Searching FR for Mary", "pending")]), (60, [VIEUX, tache(41, "Searching FR for Mary", "running")]),
+                           (1800, [VIEUX, tache(41, "Searched FR for Mary", "completed")])), 40, "Mary", horloge=horloge, dormir=dormir)
+verifier("tâche finie au bout de 30 min : attendue jusqu'au bout (l'ancienne tâche du même titre, déjà finie, est ignorée)",
+         r[0] == "finie" and 1800 <= r[2] < 1900, r)
+H[0] = 0
+r = B.attendre_fin(file_de((0, [tache(41, "Searching FR for Bodyguard", "running")])), 40, "Bodyguard", horloge=horloge, dormir=dormir)
+verifier("tâche jamais finie : « délai » après 40 min, pas avant", r[0] == "délai" and 2400 < r[2] <= 2400 + B.SONDE_S, r)
+H[0] = 0
+r = B.attendre_fin(file_de((0, [tache(41, "Searching FR for Zoe", "running")]), (300, [tache(41, "Searching FR for Zoe", "failed")])), 40, "Zoe",
+                   horloge=horloge, dormir=dormir)
+verifier("tâche en échec : « échec » à la fin réelle", r[0] == "échec" and r[2] >= 300, r)
+H[0] = 0
+r = B.attendre_fin(file_de((0, [tache(41, "Searching FR for Hail Mary (titre inattendu)", "running")]),
+                           (1500, [tache(41, "Searched FR for Hail Mary (titre inattendu)", "completed")])), 40, "Project Hail Mary",
+                   horloge=horloge, dormir=dormir)
+verifier("titre non reconnu : on attend tant qu'une autre recherche nouvelle tourne, puis « introuvable »", r[0] == "introuvable" and r[2] >= 1500, r)
+H[0] = 0
+r = B.attendre_fin(file_de((0, [tache(41, "Searching FR for Mary", "running")]), (900, [tache(50 + k, "Synced", "completed") for k in range(10)])),
+                   40, "Mary", horloge=horloge, dormir=dormir)
+verifier("tâche vue puis sortie de la file (10 dernières) : considérée finie à ce moment", r[0] == "finie" and r[2] >= 900, r)
+H[0] = 0
+def file_qui_casse():
+    if H[0] < 200: raise OSError("Bazarr redémarre")
+    return {"data": [tache(41, "Searched FR for Mary", "completed")]}
+r = B.attendre_fin(file_qui_casse, 40, "Mary", horloge=horloge, dormir=dormir)
+verifier("file illisible un instant : on attend encore, sans conclure", r[0] == "finie" and r[2] >= 200, r)
+
+# passage complet : 3 liens AllDebrid (31 trouvé en 25 min, 32 jamais fini) + 1 fichier local (33)
+import functools
+D = tempfile.mkdtemp(prefix="bvo-liens-")
+for i in (31, 32, 33, 34):
+    os.makedirs("%s/movies/L%d" % (D, i))
+    if i == 33:
+        open("%s/movies/L33/L33.mkv" % D, "w").close()
+    else:
+        os.symlink("/mnt/debrid/alldebrid/__all__/L%d/L%d.mkv" % (i, i), "%s/movies/L%d/L%d.mkv" % (D, i, i))
+B.RACINES_HOTE = (("/data/library/", D + "/"),)
+films_l = [dict(film(i, ajoute="2026-12-%02d" % (40 - i)), title="L%d" % i,
+                movieFile={"path": "/data/library/movies/L%d/L%d.mkv" % (i, i), "mediaInfo": {"audioLanguages": "eng"}}) for i in (31, 32, 33, 34)]
+jobs, srt, patchs, avant_patch = [tache(9, "Searched FR for L32", "completed")], set(), [], []
+def faux_http2(base, k, chemin, entete, methode="GET", delai=300):
+    if chemin == "/movie": return films_l
+    if chemin.startswith("/api/movies?start="): return {"data": [dict(bz(i), title="L%d" % i) for i in (31, 32, 33, 34)]}
+    if chemin == "/api/system/jobs":
+        for j in jobs:
+            if j["job_name"] == "Searching FR for L31" and H[0] >= j["t"] + 1500:
+                j.update(job_name="Searched FR for L31", status="completed"); srt.add(31)
+        return {"data": [{kk: v for kk, v in j.items() if kk != "t"} for j in jobs]}
+    if methode == "PATCH":
+        rid = int(urllib.parse.parse_qs(chemin.split("?", 1)[1])["radarrid"][0])
+        patchs.append((rid, H[0], [j["job_name"] for j in jobs if j["status"] != "completed"]))
+        jobs.append({"job_id": 10 + len(jobs), "job_name": "Searching FR for L%d" % rid, "status": "running", "t": H[0]})
+        return None
+    if chemin.startswith("/api/movies?radarrid"):
+        rid = int(urllib.parse.unquote(chemin).split("=")[1])
+        return {"data": [bz(rid, [FR_EXT] if rid in srt else [])]}
+    raise AssertionError(chemin)
+import urllib.parse
+B.http, B.LIENS_PAR_PASSAGE, H[0] = faux_http2, 3, 0
+B.attendre_fin = functools.partial(B.attendre_fin, horloge=horloge, dormir=dormir)
+B.sauver({"films": {}, "passages": []})
+# st-suite-20261228 : --simuler dit tout sur la sortie standard et n'écrit NI le journal de production (vo.log) NI l'état
+open(B.JOURNAL, "w").write("TEMOIN\n")
+etat_av = open(B.ETAT, encoding="utf-8").read()
+sortie = io.StringIO()
+with contextlib.redirect_stdout(sortie):
+    B.passage(True, 15)
+verifier("--simuler : lignes « [simulation] » et « chercherait » sur la sortie standard", "[simulation]" in sortie.getvalue()
+         and sortie.getvalue().count("chercherait L3") >= 3, sortie.getvalue())
+verifier("--simuler : vo.log intact (aucune ligne ajoutée), état intact, aucune recherche (PATCH)",
+         open(B.JOURNAL, encoding="utf-8").read() == "TEMOIN\n" and open(B.ETAT, encoding="utf-8").read() == etat_av and patchs == [],
+         (open(B.JOURNAL, encoding="utf-8").read()[:300], patchs))
+verifier("--simuler : rien d'autre écrit dans le dossier d'état (pas de journal à côté)", sorted(os.listdir(B.DOSSIER)) == sorted(set(os.listdir(B.DOSSIER)) & {"etat.json", "vo.log", "introuvables.json"}),
+         os.listdir(B.DOSSIER))
+open(B.JOURNAL, "w").close()
+B.passage(False, 15)
+e = B.charger()
+jr = open(B.JOURNAL, encoding="utf-8").read()
+verifier("après une simulation, le vrai passage écrit de nouveau vo.log, sans « [simulation] »", "films en VO : " in jr and "[simulation]" not in jr, jr[:300])
+verifier("lien 31 : aucune autre recherche pendant sa tâche (25 min), puis lien 32",
+         [p[0] for p in patchs] == [31, 32, 33] and patchs[1][1] >= 1500 and patchs[1][2] == [], patchs)
+verifier("lien 31 trouvé après 25 min : noté « trouvé » (et plus « rien pour l'instant »)",
+         e["films"]["31"]["res"] == "trouve" and "L31 (2020) [reste] [lien AllDebrid] : trouvé (tâche Bazarr finie en 25 min)" in jr, jr)
+verifier("lien 32 jamais fini : « délai dépassé », aucun essai compté",
+         e["films"]["32"]["res"] == "delai" and e["films"]["32"]["essais"] == 0 and "L32 (2020) [reste] [lien AllDebrid] : délai dépassé" in jr, e["films"].get("32"))
+verifier("après un délai : le lien suivant (34) est remis au passage suivant, sans essai ; le fichier local (33) suit son chemin habituel",
+         "34" not in e["films"] and "remis au passage suivant (une recherche précédente" in jr
+         and e["films"]["33"]["res"] == "rien" and e["films"]["33"]["essais"] == 1 and "L33 (2020) [reste] : rien pour l'instant" in jr, jr)
+der = e["passages"][-1]
+verifier("bilan du passage : 3 cherchés, 1 trouvé, 1 délai, 1 remis", (der["cherches"], der["trouves"], der["delais"], der["remis"]) == (3, 1, 1, 1), der)
+avant_n = len(patchs)
+B.http, jobs[:] = (lambda base, k, chemin, *a, **kw: (_ for _ in ()).throw(OSError("file illisible")) if chemin == "/api/system/jobs"
+                   else faux_http2(base, k, chemin, *a, **kw)), []
+B.sauver({"films": {}, "passages": []}); srt.clear()
+B.passage(False, 15)
+verifier("file des tâches illisible avant la demande : aucun lien cherché (remis), le local l'est",
+         [p[0] for p in patchs[avant_n:]] == [33] and B.charger()["passages"][-1]["remis"] == 3, patchs[avant_n:])
+import shutil
+shutil.rmtree(D, ignore_errors=True)
 print("bazarr-films-vo : %d vérifications, %d échec(s)" % (ok + ko, ko))
 sys.exit(1 if ko else 0)

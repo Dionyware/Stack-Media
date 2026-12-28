@@ -15,7 +15,10 @@ Routes (identifiants web) : GET /w/retro?profil=&periode=AAAA|AAAA-MM ; GET /w/i
 data/integrite/rapport.json, écrit par scripts/integrite-biblio.py) ; GET /retro.js.
 vague4-20261227 (idée n° 6, réécrite) : « affilee » dans /w/retro (jours d'affilée avec au moins un film ou un épisode, tout l'historique du
 profil, ou du foyer) et GET /w/retro/letterboxd (CSV au format d'import de Letterboxd : Title, Year, tmdbID, WatchedDate, Rating10) pour le
-profil courant, à partir de la donnée commune « vu » (vues.de) et des notes ; profil Enfants refusé. LECTURE SEULE, rien n'est envoyé ailleurs."""
+profil courant, à partir de la donnée commune « vu » (vues.de) et des notes ; profil Enfants refusé. LECTURE SEULE, rien n'est envoyé ailleurs.
+moonlight-page-20261228 (idées W1 à W3 tirées du skin Moonlight, réécrites, aucun code repris) : « par_mois » et « par_annee » dans /w/retro
+(barres de l'année de la période, mois à venir masqués), « genres_inconnus » (titres de la période sans genre connu), et GET /w/retro/vus :
+étagères « Vu en entier » et « En cours » du profil, calculées par bilan_box.calculer (même règle que « Mon bilan » de la télé, /api/bilan-box)."""
 import csv, datetime, io, json, os, re, sys, threading, time, urllib.parse
 try:   # pwa-suite-20261224 : délai de la corbeille (14 jours), lu à un seul endroit (corbeille.py)
     import corbeille
@@ -222,6 +225,67 @@ def periodes(ev):
            [{"cle": k, "libelle": lib(k), "heures": round(v / 60, 1)} for k, v in sorted(a.items(), reverse=True)]
 
 
+def par_mois(ev, annee, aujourdhui):
+    """[pur] moonlight-page (W2) : heures des 12 mois de « annee » ; None pour un mois à venir (barre masquée). ev : événements d'un profil."""
+    m = [0.0] * 12
+    for e in ev:
+        if e["date"].year == annee:
+            m[e["date"].month - 1] += e["min"]
+    fin = 12 if annee < aujourdhui.year else 0 if annee > aujourdhui.year else aujourdhui.month
+    return [{"mois": i + 1, "cle": "%d-%02d" % (annee, i + 1), "nom": MOIS[i + 1], "heures": round(v / 60, 1) if i < fin else None} for i, v in enumerate(m)]
+
+
+def par_annee(ev, aujourdhui, n=12):
+    """[pur] moonlight-page (W2) : heures par année, de la première année mesurée à l'année en cours (n dernières au plus)."""
+    a = {}
+    for e in ev:
+        a[e["date"].year] = a.get(e["date"].year, 0) + e["min"]
+    if not a:
+        return []
+    ans = list(range(max(min(a), aujourdhui.year - n + 1), aujourdhui.year + 1))
+    return [{"annee": y, "cle": str(y), "heures": round(a.get(y, 0) / 60, 1)} for y in ans]
+
+
+def vus_page(d, n=60):
+    """[pur] moonlight-page (W1) : réponse de bilan_box.calculer -> étagères de la page. Aucune règle ici : le « vu en entier » et la liste
+    « en cours » viennent tels quels de bilan_box (une seule règle pour la télé et la page). Progression : pct de la carte, sinon pos / durée."""
+    def prog(x):
+        p = x.get("pct")
+        if isinstance(p, (int, float)) and not isinstance(p, bool) and 0 < p <= 100:
+            return int(round(p))
+        pos, du = x.get("pos"), x.get("duree")
+        if isinstance(pos, (int, float)) and isinstance(du, (int, float)) and du > 0 and pos > 0:
+            return max(1, min(99, int(round(100 * pos / du))))
+        return None
+    ent = []
+    for x in (d.get("entiers") or [])[:n]:
+        y = {k: x.get(k) for k in ("genre", "tmdb", "titre", "annee", "affiche", "quand")}
+        if x.get("genre") == "movie":
+            y["fois"] = int(x.get("fois") or 1)
+        else:
+            ep = x.get("episodes") or []
+            y["episodes"] = len(ep)
+            y["dernier"] = max(ep, key=lambda e: e.get("quand") or 0) if ep else None
+        ent.append(y)
+    enc = [{k: x.get(k) for k in ("genre", "tmdb", "titre", "annee", "affiche", "s", "e", "reste_min")} for x in (d.get("en_cours") or [])[:n]]
+    for y, x in zip(enc, d.get("en_cours") or []):
+        y["pct"] = prog(x)
+    t = d.get("totaux") or {}
+    return {"ok": True, "profil": d.get("profil"), "nom": d.get("nom"), "depuis": d.get("depuis"), "entiers": ent, "en_cours": enc,
+            "totaux": {"films": int(t.get("films") or 0), "series": int(t.get("series") or 0), "episodes": int(t.get("episodes") or 0), "en_cours": len(d.get("en_cours") or [])}}
+
+
+def bilan_vus(profil):
+    """GET /w/retro/vus : rien pour le profil Enfants (comme tout l'onglet Bilan) ; sinon bilan_box.calculer du profil de données."""
+    f_, B = sys.modules.get("foyer"), sys.modules.get("bilan_box")
+    qui = (f_.donnees(profil) if f_ else None) or "parent"
+    if profil == "enfants" or (f_ and f_.enfant(qui)):
+        return {"absent": True}
+    if not B:
+        return {"ok": False, "indisponible": True}
+    return vus_page(B.calculer(qui))
+
+
 def poster(t):
     try:
         return sys.modules["portail"]._affiche_arr(t) if t else ""
@@ -244,6 +308,8 @@ def calcul(cle, qui=None):
     total = sum(e["min"] for e in P)
     mes = sum(e["min"] for e in P if e["src"] == "mesure")
     films, series, real, act, genres, sag = {}, {}, {}, {}, {}, {}
+    real_f, act_f = {}, {}     # moonlight-suivis-20261228 : nom -> titres distincts (un réalisateur ou un acteur « le plus vu » demande au moins 2 films sur l'année ; règle repris de Moonlight 4.0.0 (Skolven), plugin.video.moonlight/resources/lib/lum/retro.py, star())
+    sans_genre = set()      # moonlight-page (W3) : titres de la période dont aucun genre n'est connu
     cr = _lire(CREDITS, {})
     tele, marque = separer(ev)
     for e in P:
@@ -258,10 +324,14 @@ def calcul(cle, qui=None):
             c = cr.get(str(e["tmdb"])) or {}
             for n in c.get("r") or []:
                 real[n] = real.get(n, 0) + e["min"]
+                real_f.setdefault(n, set()).add(e["tmdb"])
             for n in (c.get("a") or [])[:4]:
                 act[n] = act.get(n, 0) + e["min"]
+                act_f.setdefault(n, set()).add(e["tmdb"])
             for g in t.get("genres") or []:
                 genres[g] = genres.get(g, 0) + e["min"]
+            if not t.get("genres") and e.get("compte", True):
+                sans_genre.add(("movie", e["tmdb"]))
             col = t.get("collection") or {}
             if col.get("title"):
                 s = sag.setdefault(col["title"], {"nom": re.sub(r"\s*(Collection|Saga)$", "", col["title"]).strip(), "titres": []})
@@ -275,6 +345,8 @@ def calcul(cle, qui=None):
             s["min"] += e["min"]
             for g in (son.get(e.get("serie_tmdb")) or {}).get("genres") or []:
                 genres[g] = genres.get(g, 0) + e["min"]
+            if not (son.get(e.get("serie_tmdb")) or {}).get("genres") and e.get("compte", True):
+                sans_genre.add(("tv", e.get("serie_tmdb") or e["serie"]))
     g_ = sys.modules.get("gouts")
     gfr = {}
     for g, m in genres.items():
@@ -287,6 +359,9 @@ def calcul(cle, qui=None):
         m = sum(e["min"] for e in conn)
         return round(100 * sum(e["min"] for e in conn if e.get(k)) / m) if m else None
     # plus longue soirée (de 06:00 à 06:00) : séances mesurées à l'heure près ; reconstitué : par date
+    # moonlight-suivis-20261228 (repris de Moonlight 4.0.0 (Skolven), plugin.video.moonlight/resources/lib/lum/retro.py, LONG_DAY l. 17 et l. 119-128) : au-delà de 16 h par jour, ce ne sont pas des heures devant l'écran
+    # mais des titres cochés « vus » d'un coup ou une date de relevé qui empile tout ; ce jour-là ne peut pas être « la plus longue soirée » (le total, lui, est inchangé)
+    SOIREE_MAX_MIN = 16 * 60
     soirs = {}
     for e in P:
         if not e["min"]:
@@ -304,8 +379,9 @@ def calcul(cle, qui=None):
         if e.get("debut"):
             s["debut"] = min(s["debut"] or e["debut"], e["debut"])
             s["fin"] = max(s["fin"] or 0, e.get("fin") or e["debut"])
+    soirs = {k: v for k, v in soirs.items() if v["min"] <= SOIREE_MAX_MIN}
     soiree = None
-    if soirs:
+    if soirs and max(v["min"] for v in soirs.values()) >= 60:      # moonlight-suivis-20261228 : pas de bloc sous une heure (seuil de 1 h, repris de Moonlight 4.0.0 (Skolven), plugin.video.moonlight/resources/lib/lum/retro.py, l. 90)
         k, s = max(soirs.items(), key=lambda kv: kv[1]["min"])
         soiree = {"date": k.isoformat(), "date_txt": date_txt(k), "duree": h_txt(s["min"]), "min": round(s["min"]), "titres": s["titres"][:8],
                   "mesure": s["mesure"], "horaire": ("de %s à %s" % (time.strftime("%H:%M", time.localtime(s["debut"])), time.strftime("%H:%M", time.localtime(s["fin"]))))
@@ -344,7 +420,12 @@ def calcul(cle, qui=None):
                              "statut": "suite pas encore chez toi" if p.get("etat") == "pas_chez_toi" else "série terminée" if t.get("status") == "ended" else "à jour"})
             elif (aujourd - d).days >= 60:
                 aband.append({"type": "tv", "titre": nom, "tmdb": tm, "poster": poster(t), "vus": s.get("vus_presents") or 0, "total": s.get("presents") or 0, "der": d.strftime("%d/%m/%Y")})
-    top = lambda dct, n: [{"nom": k, "heures": round(v / 60, 1)} for k, v in sorted(dct.items(), key=lambda kv: -kv[1])[:n] if v > 0]
+    # contre-examen-20261228 : la règle des 2 films filtre AVANT de garder les n premiers (sinon un réalisateur de 2 films classé 6e disparaissait
+    # derrière 5 réalisateurs d'un seul film, retirés ensuite : bloc vide ou incomplet)
+    top = lambda dct, n, vu=None: [{"nom": k, "heures": round(v / 60, 1)} for k, v in sorted(dct.items(), key=lambda kv: -kv[1])
+                                   if v > 0 and (vu is None or len(vu.get(k) or ()) >= 2)][:n]
+    if len(cle) != 4:       # sur un mois, un seul film suffit ; sur l'année, il en faut deux pour parler d'un « plus vu »
+        real_f = act_f = None
     # un essai de moins de 10 minutes sans épisode ni film terminé n'est pas « regardé » (« 0 épisode ») ; son temps reste dans le total
     vrai = lambda x: x["tele"] or x["marques"] or x["min"] >= 10
     ftop = sorted((f for f in films.values() if vrai(f)), key=lambda f: (-(f["tele"] or f["min"] >= 10), -f["fois"], -f["min"]))
@@ -362,8 +443,9 @@ def calcul(cle, qui=None):
             "heures_mesurees": round(mes / 60, 1), "heures_reconstituees": round((total - mes) / 60, 1),
             "n_films": sum(1 for e in P if e["type"] == "movie" and e.get("compte", True)), "n_episodes": sum(1 for e in P if e["type"] == "episode" and e.get("compte", True)), "jours_actifs": jours_actifs,
             "tele": {"films": nb("movie", tele), "episodes": nb("episode", tele)}, "marques": {"films": nb("movie", marque), "episodes": nb("episode", marque), "titres": a_part},
-            "films": ftop, "series": stop, "realisateurs": top(real, 5), "acteurs": top(act, 6),
+            "films": ftop, "series": stop, "realisateurs": top(real, 5, real_f), "acteurs": top(act, 6, act_f),
             "genres": [{"nom": g, "pct": round(100 * m / tg)} for g, m in sorted(gfr.items(), key=lambda kv: -kv[1])[:6] if m > 0],
+            "genres_inconnus": len(sans_genre),
             "parts": {"k4": part("k4"), "dv": part("dv"), "atmos": part("atmos")},
             "sagas": sorted(sag.values(), key=lambda s: -len(s["titres"]))[:6], "series_terminees": term[:10], "series_abandonnees": aband[:10],
             # sans « type » : le récap montre cette affiche en grand, l'image locale de 342 points y serait floue
@@ -410,10 +492,13 @@ def retro(profil, cle=None, qui="?"):
         qui = f_.donnees(profil) if f_ else None
     def f():
         ev = evenements()[0]
-        pers = periodes([e for e in ev if qui is None or e.get("qui", "parent") == qui])
+        evq = [e for e in ev if qui is None or e.get("qui", "parent") == qui]
+        pers = periodes(evq)
         c = cle if cle and re.fullmatch(r"\d{4}(-\d{2})?", cle) else datetime.date.today().strftime("%Y-%m")
         d = calcul(c, qui)
         d["periodes"] = pers
+        auj = datetime.date.today()      # moonlight-page (W2) : barres de l'année de la période et des années
+        d["par_mois"], d["par_annee"] = par_mois(evq, int(c[:4]), auj), par_annee(evq, auj)
         d["vue"] = "foyer" if qui is None else "profil"
         d["qui"] = qui
         d["qui_nom"] = ((f_.trouver(qui) or {}).get("nom") if (f_ and qui) else None) or ("Foyer" if qui is None else qui)
@@ -1196,7 +1281,7 @@ def route(h, methode, chemin):
         with open(os.path.join(APP, "retro.js"), "rb") as f:
             h.envoyer(200, f.read(), "text/javascript")
         return True
-    if chemin not in ("/w/retro", "/w/integrite", "/w/retro/mois", "/w/retro/letterboxd"):
+    if chemin not in ("/w/retro", "/w/integrite", "/w/retro/mois", "/w/retro/letterboxd", "/w/retro/vus"):
         return False
     if not h.exiger_web():
         return True
@@ -1208,6 +1293,13 @@ def route(h, methode, chemin):
         return True
     if chemin == "/w/retro/letterboxd":    # vague4 : export du profil courant, adultes seulement
         return route_letterboxd(h, profil)
+    if chemin == "/w/retro/vus":           # moonlight-page (W1) : « Vu en entier » / « En cours » du profil courant (bilan_box)
+        try:
+            h.envoyer(200, {"absent": True} if _enfants(h) else bilan_vus(profil))
+        except Exception as e:
+            CTX["log"]("retro (vus) : %s" % type(e).__name__)
+            h.envoyer(200, {"ok": False, "indisponible": True})
+        return True
     if chemin == "/w/retro/mois":      # idée C (26/12) : « Ton mois », en tête du Bilan du profil courant
         try:
             h.envoyer(200, ton_mois(profil))

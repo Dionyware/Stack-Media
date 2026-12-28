@@ -1,0 +1,17 @@
+# chaine-langues-20261228 : origine = scripts/media-st-couverture.service du dépôt, à copier dans /etc/systemd/system/ APRÈS la fusion.
+# PROPOSÉ, NON INSTALLÉ. Lecture seule (Sonarr, Radarr, Bazarr en GET ; 4 derniers Ko des .fr.srt) ; environ 30 s ; n'écrit que ses
+# deux rapports. Retour : python3 -I /srv/media-stack/scripts/st-couverture.py --retour
+[Unit]
+Description=Rapport de couverture des sous-titres francais, par film et par serie, avec la raison de chaque manque
+Documentation=file:///srv/media-stack/scripts/st-couverture.py
+After=media-stack.service network-online.target
+OnFailure=media-notifier-echec@%n.service
+ConditionPathExists=/srv/media-stack/scripts/st-couverture.py
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /srv/media-stack/scripts/st-couverture.py --appliquer
+StateDirectory=media-st-couverture
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=20min

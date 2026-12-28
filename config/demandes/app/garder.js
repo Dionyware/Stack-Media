@@ -273,7 +273,7 @@ window.carteGarder=function(el,o,d){
 };
 
 document.addEventListener("click",async ev=>{
-  const b=ev.target.closest("[data-g]");if(!b||!CTX)return;
+  const b=ev.target.closest('[data-g="garder"],[data-g="garder-ep"],[data-g="retour"]');if(!b||!CTX)return;   // parcours-20261227 : « Pas pour moi » (gestes.js) porte aussi data-g ; il ouvrait « Garder sur le disque ? »
   ev.preventDefault();
   const C0=CTX,a=b.dataset.g,nom=C0.titre||"ce titre";           // lot Fiable : le titre touché et confirmé, même si la fiche est refaite ou fermée pendant la confirmation
   let r=null,epT=null;

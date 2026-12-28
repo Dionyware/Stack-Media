@@ -1,0 +1,1201 @@
+{
+ "schema": 1,
+ "note": "Banc pertinence (28/12/2026) : phrases 1 à 72 et attendus écrits après lecture du moteur mais AVANT toute mesure et toute correction. reserve=true : numéro multiple de 3, jamais utilisé pour la première série de corrections (score honnête alors : 15/24), puis regardé et corrigé. Les phrases 73 à 96 (controle=true) ont été écrites avant cette seconde série : jamais utilisées pour corriger.",
+ "regles": "Champ listé : égalité ; {contient} ; {entre} ; _un_de : une variante ; _porte : mot dit, jamais avalé ; _libre : non jugé ; champ non listé : valeur par défaut. Un mot non compris envoie la phrase vers la recherche par titre : la phrase est alors comptée fausse. _titre : premier résultat attendu (titre normalisé contenant ce texte), _annee : son année.",
+ "phrases": [
+  {
+   "n": 1,
+   "phrase": "un film drôle pour se détendre",
+   "reserve": false,
+   "attendu": {
+    "type": "movie",
+    "ambiances": {
+     "contient": [
+      "drole"
+     ]
+    }
+   }
+  },
+  {
+   "n": 2,
+   "phrase": "une série policière pas trop longue",
+   "reserve": false,
+   "attendu": {
+    "type": "tv",
+    "genres": [
+     "Crime"
+    ],
+    "saisons_max": {
+     "entre": [
+      1,
+      4
+     ]
+    }
+   }
+  },
+  {
+   "n": 3,
+   "phrase": "le seigneur des anneaux version longue",
+   "reserve": true,
+   "attendu": {
+    "_titre": "seigneur des anneaux"
+   }
+  },
+  {
+   "n": 4,
+   "phrase": "film d'action des années 90 avec Bruce Willis",
+   "reserve": false,
+   "attendu": {
+    "type": "movie",
+    "genres": [
+     "Action"
+    ],
+    "decennie": 1990,
+    "personnes": [
+     "bruce willis"
+    ]
+   }
+  },
+  {
+   "n": 5,
+   "phrase": "tous les james bond",
+   "reserve": false,
+   "attendu": {
+    "saga": "James Bond"
+   }
+  },
+  {
+   "n": 6,
+   "phrase": "un harry potter",
+   "reserve": true,
+   "attendu": {
+    "saga": "Harry Potter"
+   }
+  },
+  {
+   "n": 7,
+   "phrase": "les films de Tarantino que je n'ai pas vus",
+   "reserve": false,
+   "attendu": {
+    "type": "movie",
+    "personnes": [
+     "tarantino"
+    ],
+    "vu": "non_vu"
+   }
+  },
+  {
+   "n": 8,
+   "phrase": "un truc léger pour ce soir",
+   "reserve": false,
+   "attendu": {
+    "ambiances": {
+     "contient": [
+      "feel-good"
+     ]
+    }
+   }
+  },
+  {
+   "n": 9,
+   "phrase": "film coreen recent",
+   "reserve": true,
+   "attendu": {
+    "type": "movie",
+    "langue": "ko",
+    "annee_min": {
+     "entre": [
+      2020,
+      2026
+     ]
+    }
+   }
+  },
+  {
+   "n": 10,
+   "phrase": "un film pour toute la famille",
+   "reserve": false,
+   "attendu": {
+    "type": "movie",
+    "public": "enfants"
+   }
+  },
+  {
+   "n": 11,
+   "phrase": "dessin animé pour un enfant de 4 ans",
+   "reserve": false,
+   "attendu": {
+    "sorte": "animation",
+    "public": "enfants"
+   }
+  },
+  {
+   "n": 12,
+   "phrase": "un bon film de guerre",
+   "reserve": true,
+   "attendu": {
+    "type": "movie",
+    "genres": [
+     "Guerre"
+    ],
+    "_libre": [
+     "note_min"
+    ]
+   }
+  },
+  {
+   "n": 13,
+   "phrase": "quelque chose de pas prise de tête",
+   "reserve": false,
+   "attendu": {
+    "ambiances": {
+     "contient": [
+      "feel-good"
+     ]
+    }
+   }
+  },
+  {
+   "n": 14,
+   "phrase": "film romantique avec Ryan Gosling",
+   "reserve": false,
+   "attendu": {
+    "type": "movie",
+    "personnes": [
+     "ryan gosling"
+    ],
+    "_un_de": [
+     {
+      "genres": [
+       "Romance"
+      ]
+     },
+     {
+      "ambiances": [
+       "romantique"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "n": 15,
+   "phrase": "une comédie française récente",
+   "reserve": true,
+   "attendu": {
+    "genres": [
+     "Comédie"
+    ],
+    "langue": "fr",
+    "annee_min": {
+     "entre": [
+      2020,
+      2026
+     ]
+    }
+   }
+  },
+  {
+   "n": 16,
+   "phrase": "intersellar",
+   "reserve": false,
+   "attendu": {
+    "_titre": "interstellar"
+   }
+  },
+  {
+   "n": 17,
+   "phrase": "star wars dans l'ordre",
+   "reserve": false,
+   "attendu": {
+    "saga": "Star Wars",
+    "tri": "ancien",
+    "limite": 0
+   }
+  },
+  {
+   "n": 18,
+   "phrase": "le premier toy story",
+   "reserve": true,
+   "attendu": {
+    "saga": "Toy Story",
+    "tri": "ancien",
+    "limite": 1
+   }
+  },
+  {
+   "n": 19,
+   "phrase": "lord of the rings",
+   "reserve": false,
+   "attendu": {
+    "_titre": "seigneur des anneaux"
+   }
+  },
+  {
+   "n": 20,
+   "phrase": "un thriller psychologique",
+   "reserve": false,
+   "attendu": {
+    "genres": [
+     "Thriller"
+    ]
+   }
+  },
+  {
+   "n": 21,
+   "phrase": "film qui fait pleurer",
+   "reserve": true,
+   "attendu": {
+    "type": "movie",
+    "_un_de": [
+     {
+      "genres": [
+       "Drame"
+      ]
+     },
+     {
+      "ambiances": [
+       "triste"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "n": 22,
+   "phrase": "un film avec Di Caprio et Brad Pitt",
+   "reserve": false,
+   "attendu": {
+    "type": "movie",
+    "personnes": [
+     "caprio",
+     "pitt"
+    ]
+   }
+  },
+  {
+   "n": 23,
+   "phrase": "un film de Miyazaki",
+   "reserve": false,
+   "attendu": {
+    "type": "movie",
+    "personnes": [
+     "miyazaki"
+    ]
+   }
+  },
+  {
+   "n": 24,
+   "phrase": "une mini-série",
+   "reserve": true,
+   "attendu": {
+    "type": "tv",
+    "saisons_max": 1
+   }
+  },
+  {
+   "n": 25,
+   "phrase": "un western avec Clint Eastwood",
+   "reserve": false,
+   "attendu": {
+    "genres": [
+     "Western"
+    ],
+    "personnes": [
+     "eastwood"
+    ]
+   }
+  },
+  {
+   "n": 26,
+   "phrase": "film de science fiction des années 2010 bien noté",
+   "reserve": false,
+   "attendu": {
+    "type": "movie",
+    "genres": [
+     "Science-Fiction"
+    ],
+    "decennie": 2010,
+    "note_min": {
+     "entre": [
+      6.5,
+      8
+     ]
+    }
+   }
+  },
+  {
+   "n": 27,
+   "phrase": "les meilleurs films de Spielberg",
+   "reserve": true,
+   "attendu": {
+    "type": "movie",
+    "tri": "note",
+    "personnes": [
+     "spielberg"
+    ]
+   }
+  },
+  {
+   "n": 28,
+   "phrase": "un film en noir et blanc",
+   "reserve": false,
+   "attendu": {
+    "type": "movie",
+    "couleur": "noir_blanc"
+   }
+  },
+  {
+   "n": 29,
+   "phrase": "un film d'une heure et demie",
+   "reserve": false,
+   "attendu": {
+    "type": "movie",
+    "duree_max_min": {
+     "entre": [
+      90,
+      110
+     ]
+    },
+    "_libre": [
+     "duree_min_min"
+    ]
+   }
+  },
+  {
+   "n": 30,
+   "phrase": "un film qui dure moins de deux heures",
+   "reserve": true,
+   "attendu": {
+    "type": "movie",
+    "duree_max_min": 120
+   }
+  },
+  {
+   "n": 31,
+   "phrase": "film sur la seconde guerre mondiale",
+   "reserve": false,
+   "attendu": {
+    "type": "movie",
+    "sujets": [
+     "Seconde Guerre mondiale"
+    ]
+   }
+  },
+  {
+   "n": 32,
+   "phrase": "une série en VF",
+   "reserve": false,
+   "attendu": {
+    "type": "tv",
+    "audio": "fr"
+   }
+  },
+  {
+   "n": 33,
+   "phrase": "film d'horreur pas gore",
+   "reserve": true,
+   "attendu": {
+    "type": "movie",
+    "genres": [
+     "Horreur"
+    ],
+    "exclure_genres": []
+   }
+  },
+  {
+   "n": 34,
+   "phrase": "films de Noël pour les enfants",
+   "reserve": false,
+   "attendu": {
+    "type": "movie",
+    "sujets": [
+     "Noël"
+    ],
+    "public": "enfants"
+   }
+  },
+  {
+   "n": 35,
+   "phrase": "un film que personne n'a vu",
+   "reserve": false,
+   "attendu": {
+    "type": "movie",
+    "vu": "non_vu",
+    "vu_qui": "foyer"
+   }
+  },
+  {
+   "n": 36,
+   "phrase": "un film d'animation japonais",
+   "reserve": true,
+   "attendu": {
+    "type": "movie",
+    "sorte": "animation",
+    "langue": "ja"
+   }
+  },
+  {
+   "n": 37,
+   "phrase": "un polar des années 70",
+   "reserve": false,
+   "attendu": {
+    "genres": [
+     "Crime"
+    ],
+    "decennie": 1970
+   }
+  },
+  {
+   "n": 38,
+   "phrase": "comédie des années 80 ou 90",
+   "reserve": false,
+   "attendu": {
+    "genres": [
+     "Comédie"
+    ],
+    "annee_min": 1980,
+    "annee_max": 1999
+   }
+  },
+  {
+   "n": 39,
+   "phrase": "un film historique sur Rome",
+   "reserve": true,
+   "attendu": {
+    "type": "movie",
+    "genres": [
+     "Histoire"
+    ],
+    "sujets": [
+     "Rome antique"
+    ]
+   }
+  },
+  {
+   "n": 40,
+   "phrase": "un blockbuster",
+   "reserve": false,
+   "attendu": {
+    "ambiances": [
+     "spectaculaire"
+    ],
+    "_libre": [
+     "type"
+    ]
+   }
+  },
+  {
+   "n": 41,
+   "phrase": "film d'espionnage autre que james bond",
+   "reserve": false,
+   "attendu": {
+    "type": "movie",
+    "sujets": [
+     "espionnage"
+    ],
+    "saga": "",
+    "personnes": [],
+    "_porte": "james bond",
+    "exclure_sagas": [
+     "James Bond"
+    ]
+   }
+  },
+  {
+   "n": 42,
+   "phrase": "un vieux film français",
+   "reserve": true,
+   "attendu": {
+    "type": "movie",
+    "langue": "fr",
+    "annee_max": {
+     "entre": [
+      1960,
+      1990
+     ]
+    }
+   }
+  },
+  {
+   "n": 43,
+   "phrase": "le dernier film de Christopher Nolan",
+   "reserve": false,
+   "attendu": {
+    "type": "movie",
+    "tri": "recent",
+    "limite": 1,
+    "personnes": [
+     "nolan"
+    ]
+   }
+  },
+  {
+   "n": 44,
+   "phrase": "un film court avec Tom Hanks",
+   "reserve": false,
+   "attendu": {
+    "type": "movie",
+    "duree_max_min": {
+     "entre": [
+      80,
+      110
+     ]
+    },
+    "personnes": [
+     "tom hanks"
+    ]
+   }
+  },
+  {
+   "n": 45,
+   "phrase": "harry poter",
+   "reserve": true,
+   "attendu": {
+    "_titre": "harry potter"
+   }
+  },
+  {
+   "n": 46,
+   "phrase": "mission imposible",
+   "reserve": false,
+   "attendu": {
+    "_titre": "mission impossible"
+   }
+  },
+  {
+   "n": 47,
+   "phrase": "un film motivant",
+   "reserve": false,
+   "attendu": {
+    "type": "movie",
+    "ambiances": [
+     "feel-good"
+    ]
+   }
+  },
+  {
+   "n": 48,
+   "phrase": "quelque chose d'effrayant",
+   "reserve": true,
+   "attendu": {
+    "_un_de": [
+     {
+      "ambiances": [
+       "angoissant"
+      ]
+     },
+     {
+      "genres": [
+       "Horreur"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "n": 49,
+   "phrase": "un film avec un chien",
+   "reserve": false,
+   "attendu": {
+    "type": "movie",
+    "sujets": [
+     "chiens"
+    ]
+   }
+  },
+  {
+   "n": 50,
+   "phrase": "des films avec des pirates pour les enfants",
+   "reserve": false,
+   "attendu": {
+    "type": "movie",
+    "sujets": [
+     "pirates"
+    ],
+    "public": "enfants"
+   }
+  },
+  {
+   "n": 51,
+   "phrase": "un film sous-titré en français",
+   "reserve": true,
+   "attendu": {
+    "type": "movie",
+    "sous_titres": "fr"
+   }
+  },
+  {
+   "n": 52,
+   "phrase": "une serie courte a binge-watcher",
+   "reserve": false,
+   "attendu": {
+    "type": "tv",
+    "saisons_max": {
+     "entre": [
+      1,
+      4
+     ]
+    }
+   }
+  },
+  {
+   "n": 53,
+   "phrase": "un film culte",
+   "reserve": false,
+   "attendu": {
+    "type": "movie",
+    "note_min": {
+     "entre": [
+      7,
+      8.5
+     ]
+    }
+   }
+  },
+  {
+   "n": 54,
+   "phrase": "un chef d'oeuvre du cinema italien",
+   "reserve": true,
+   "attendu": {
+    "note_min": {
+     "entre": [
+      7,
+      8.5
+     ]
+    },
+    "langue": "it",
+    "_libre": [
+     "type"
+    ]
+   }
+  },
+  {
+   "n": 55,
+   "phrase": "un marvel récent",
+   "reserve": false,
+   "attendu": {
+    "studios": [
+     "Marvel"
+    ],
+    "annee_min": {
+     "entre": [
+      2020,
+      2026
+     ]
+    }
+   }
+  },
+  {
+   "n": 56,
+   "phrase": "un film Disney sans princesse",
+   "reserve": false,
+   "attendu": {
+    "type": "movie",
+    "studios": [
+     "Disney"
+    ],
+    "exclure_sujets": [
+     "princesses"
+    ]
+   }
+  },
+  {
+   "n": 57,
+   "phrase": "qqch a mater ce soir",
+   "reserve": true,
+   "attendu": {
+    "intention": "ce_soir"
+   }
+  },
+  {
+   "n": 58,
+   "phrase": "un bon petit polar",
+   "reserve": false,
+   "attendu": {
+    "genres": [
+     "Crime"
+    ],
+    "_libre": [
+     "note_min"
+    ]
+   }
+  },
+  {
+   "n": 59,
+   "phrase": "film de super heros en 4k",
+   "reserve": false,
+   "attendu": {
+    "type": "movie",
+    "sujets": [
+     "super-héros"
+    ],
+    "qualite": [
+     "4K"
+    ]
+   }
+  },
+  {
+   "n": 60,
+   "phrase": "un Kubrick",
+   "reserve": true,
+   "attendu": {
+    "personnes": [
+     "kubrick"
+    ]
+   }
+  },
+  {
+   "n": 61,
+   "phrase": "zootopia",
+   "reserve": false,
+   "attendu": {
+    "_titre": "zootopie"
+   }
+  },
+  {
+   "n": 62,
+   "phrase": "inception",
+   "reserve": false,
+   "attendu": {
+    "_titre": "inception"
+   }
+  },
+  {
+   "n": 63,
+   "phrase": "dune 2",
+   "reserve": true,
+   "attendu": {
+    "_titre": "dune",
+    "_annee": 2024
+   }
+  },
+  {
+   "n": 64,
+   "phrase": "un film de 2023",
+   "reserve": false,
+   "attendu": {
+    "type": "movie",
+    "annee_min": 2023,
+    "annee_max": 2023
+   }
+  },
+  {
+   "n": 65,
+   "phrase": "une comedie musicale",
+   "reserve": false,
+   "attendu": {
+    "genres": [
+     "Musique"
+    ]
+   }
+  },
+  {
+   "n": 66,
+   "phrase": "un film avec Scarlet Johanson",
+   "reserve": true,
+   "attendu": {
+    "type": "movie",
+    "personnes": [
+     "scarlett johansson"
+    ]
+   }
+  },
+  {
+   "n": 67,
+   "phrase": "une série qui se passe au moyen age",
+   "reserve": false,
+   "attendu": {
+    "type": "tv",
+    "sujets": [
+     "Moyen Âge"
+    ]
+   }
+  },
+  {
+   "n": 68,
+   "phrase": "film de sport inspiré d'une histoire vraie",
+   "reserve": false,
+   "attendu": {
+    "type": "movie",
+    "sujets": {
+     "contient": [
+      "sport"
+     ]
+    },
+    "_libre": [
+     "genres"
+    ]
+   }
+  },
+  {
+   "n": 69,
+   "phrase": "un anime japonais court",
+   "reserve": true,
+   "attendu": {
+    "sorte": "anime",
+    "_libre": [
+     "duree_max_min",
+     "saisons_max",
+     "langue",
+     "type"
+    ]
+   }
+  },
+  {
+   "n": 70,
+   "phrase": "film de braquage avec George Clooney",
+   "reserve": false,
+   "attendu": {
+    "type": "movie",
+    "sujets": [
+     "braquage"
+    ],
+    "personnes": [
+     "clooney"
+    ]
+   }
+  },
+  {
+   "n": 71,
+   "phrase": "pas un film triste",
+   "reserve": false,
+   "attendu": {
+    "type": "movie",
+    "_un_de": [
+     {
+      "exclure_genres": [
+       "Drame"
+      ]
+     },
+     {
+      "ambiances": [
+       "feel-good"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "n": 72,
+   "phrase": "un film de moins d'1h40 que j'ai pas encore vu",
+   "reserve": true,
+   "attendu": {
+    "type": "movie",
+    "duree_max_min": 100,
+    "vu": "non_vu"
+   }
+  },
+  {
+   "n": 73,
+   "phrase": "on veut rigoler ce soir",
+   "reserve": false,
+   "controle": true,
+   "attendu": {
+    "ambiances": [
+     "drole"
+    ],
+    "_libre": [
+     "intention"
+    ]
+   }
+  },
+  {
+   "n": 74,
+   "phrase": "un film de gangsters des années 30 aux années 50",
+   "reserve": false,
+   "controle": true,
+   "attendu": {
+    "type": "movie",
+    "annee_min": 1930,
+    "annee_max": 1959,
+    "_un_de": [
+     {
+      "genres": [
+       "Crime"
+      ]
+     },
+     {
+      "sujets": [
+       "mafia"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "n": 75,
+   "phrase": "une comédie avec Jean Dujardin",
+   "reserve": false,
+   "controle": true,
+   "attendu": {
+    "genres": [
+     "Comédie"
+    ],
+    "personnes": [
+     "dujardin"
+    ]
+   }
+  },
+  {
+   "n": 76,
+   "phrase": "film d'aventure dans la jungle",
+   "reserve": false,
+   "controle": true,
+   "attendu": {
+    "type": "movie",
+    "genres": [
+     "Aventure"
+    ],
+    "sujets": [
+     "jungle"
+    ]
+   }
+  },
+  {
+   "n": 77,
+   "phrase": "un film fantastique pour ados",
+   "reserve": false,
+   "controle": true,
+   "attendu": {
+    "type": "movie",
+    "genres": [
+     "Fantastique"
+    ],
+    "_libre": [
+     "public",
+     "sujets"
+    ]
+   }
+  },
+  {
+   "n": 78,
+   "phrase": "une série danoise",
+   "reserve": false,
+   "controle": true,
+   "attendu": {
+    "type": "tv",
+    "langue": "nordique"
+   }
+  },
+  {
+   "n": 79,
+   "phrase": "les derniers films arrivés en 4k",
+   "reserve": false,
+   "controle": true,
+   "attendu": {
+    "type": "movie",
+    "tri": "recent",
+    "qualite": [
+     "4K"
+    ]
+   }
+  },
+  {
+   "n": 80,
+   "phrase": "un film de Scorsese avec DiCaprio",
+   "reserve": false,
+   "controle": true,
+   "attendu": {
+    "type": "movie",
+    "personnes": [
+     "scorsese",
+     "caprio"
+    ]
+   }
+  },
+  {
+   "n": 81,
+   "phrase": "un documentaire sur les animaux",
+   "reserve": false,
+   "controle": true,
+   "attendu": {
+    "sorte": "documentaire",
+    "sujets": [
+     "animaux"
+    ]
+   }
+  },
+  {
+   "n": 82,
+   "phrase": "un film d'au moins 3 heures",
+   "reserve": false,
+   "controle": true,
+   "attendu": {
+    "type": "movie",
+    "duree_min_min": 180
+   }
+  },
+  {
+   "n": 83,
+   "phrase": "film spatial avec de l'action",
+   "reserve": false,
+   "controle": true,
+   "attendu": {
+    "type": "movie",
+    "genres": [
+     "Action"
+    ],
+    "sujets": [
+     "espace"
+    ]
+   }
+  },
+  {
+   "n": 84,
+   "phrase": "un disney pour ma niece",
+   "reserve": false,
+   "controle": true,
+   "attendu": {
+    "studios": [
+     "Disney"
+    ],
+    "public": "enfants"
+   }
+  },
+  {
+   "n": 85,
+   "phrase": "j'ai envie d'un bon western",
+   "reserve": false,
+   "controle": true,
+   "attendu": {
+    "genres": [
+     "Western"
+    ],
+    "_libre": [
+     "note_min"
+    ]
+   }
+  },
+  {
+   "n": 86,
+   "phrase": "films avec Tom Cruise sauf mission impossible",
+   "reserve": false,
+   "controle": true,
+   "attendu": {
+    "type": "movie",
+    "personnes": [
+     "tom cruise"
+    ],
+    "exclure_sagas": {
+     "contient": []
+    },
+    "_porte": "mission"
+   }
+  },
+  {
+   "n": 87,
+   "phrase": "un film qui se passe pendant la guerre froide",
+   "reserve": false,
+   "controle": true,
+   "attendu": {
+    "type": "movie",
+    "sujets": [
+     "guerre froide"
+    ]
+   }
+  },
+  {
+   "n": 88,
+   "phrase": "un truc culte des années 80",
+   "reserve": false,
+   "controle": true,
+   "attendu": {
+    "decennie": 1980,
+    "note_min": {
+     "entre": [
+      7,
+      8.5
+     ]
+    }
+   }
+  },
+  {
+   "n": 89,
+   "phrase": "une histoire d'amour",
+   "reserve": false,
+   "controle": true,
+   "attendu": {
+    "genres": [
+     "Romance"
+    ]
+   }
+  },
+  {
+   "n": 90,
+   "phrase": "interstelar",
+   "reserve": false,
+   "controle": true,
+   "attendu": {
+    "_titre": "interstellar"
+   }
+  },
+  {
+   "n": 91,
+   "phrase": "oppenhaimer",
+   "reserve": false,
+   "controle": true,
+   "attendu": {
+    "_titre": "oppenheimer"
+   }
+  },
+  {
+   "n": 92,
+   "phrase": "le seigneur des anneaux les deux tours",
+   "reserve": false,
+   "controle": true,
+   "attendu": {
+    "_titre": "les deux tours"
+   }
+  },
+  {
+   "n": 93,
+   "phrase": "un film pas trop sombre",
+   "reserve": false,
+   "controle": true,
+   "attendu": {
+    "type": "movie",
+    "ambiances": [],
+    "_libre": [
+     "exclure_genres"
+    ]
+   }
+  },
+  {
+   "n": 94,
+   "phrase": "un ghibli que j'ai deja vu",
+   "reserve": false,
+   "controle": true,
+   "attendu": {
+    "studios": [
+     "Ghibli"
+    ],
+    "vu": "vu"
+   }
+  },
+  {
+   "n": 95,
+   "phrase": "film de moto",
+   "reserve": false,
+   "controle": true,
+   "attendu": {
+    "type": "movie",
+    "_porte": "moto"
+   }
+  },
+  {
+   "n": 96,
+   "phrase": "une série policière anglaise de 2 saisons max",
+   "reserve": false,
+   "controle": true,
+   "attendu": {
+    "type": "tv",
+    "genres": [
+     "Crime"
+    ],
+    "langue": "en",
+    "saisons_max": 2
+   }
+  }
+ ]
+}

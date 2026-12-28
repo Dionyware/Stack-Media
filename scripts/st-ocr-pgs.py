@@ -19,6 +19,17 @@ Chaîne, 100 % locale (rien n'est envoyé dehors ; l'OCR tourne dans un espace r
   6. contrôle de qualité (répliques/images, répliques vides, mots inconnus du dictionnaire français /usr/share/dict/french, caractères
      suspects) -> score et statut « ok » ou « a-revoir » ; rapport par épisode.
 
+Ajouts du 28/12 (ocr-vobsub-20261228) :
+  - VobSub (DVD) : mkvextract écrit piste.idx + piste.sub ; lecteur de ce script (paquets MPEG-PS, SPU, RLE à demi-octets, palette
+    de l'.idx) -> mêmes images que le PGS, agrandies x 2 avant Tesseract ; même OCR, même index (piste.type = vobsub) ;
+  - post-traitement POST (séparé de la chaîne d'OCR) : notes ♪, typographie française (’ « » et espaces insécables avant ; : ! ?),
+    I/l/| en début de mot, répliques vides retirées, répliques identiques rapprochées (< 0,3 s) fusionnées ; la lecture brute de
+    Tesseract est gardée (rapports/….brut.json.gz) : un POST plus récent se rejoue sans relire la vidéo (état « a-repasser ») ;
+    les SRT faits avant (sans lecture brute) sont « a-ameliorer » et passent en fin de file ;
+  - écart répliques/images : images porteuses d'encre que Tesseract n'a pas lues (et non plus fusions ou images vides) ;
+  - file de nuit : séries en cours de jmorin (priorite.json de la page et ancres de bazarr-prioritaires, en LECTURE), puis films
+    sortis depuis moins de 3 ans, puis le reste (« bientôt regardés » d'abord), puis les « a-ameliorer ».
+
 RANGEMENT (règle absolue) : JAMAIS de .srt dans la bibliothèque ni à côté d'une vidéo (Kodi prendrait un .srt de même nom, et la box
 changerait de choix). Tout va sous DONNEES (défaut /srv/media-stack/donnees/st-ocr) :
   <serieId>/<episodeId>.fr.srt          sous-titre texte (UTF-8, fins de ligne LF)
@@ -37,14 +48,22 @@ outils/box/kodi-rpc.py) : lecture en cours -> arrêt (code 3) ; box muette -> ar
 BOX-ABSENTE = personne ne regarde -> on continue). Charge de la station (moyenne 1 min) au-dessus de --charge-max (défaut 16) -> attente
 jusqu'à 15 min, puis arrêt (code 4). Fichiers sur AllDebrid (/srv/media/debrid) sautés sauf --debrid (lecture réseau entière).
 Verrou : DONNEES/.verrou (un seul passage à la fois). Codes : 0 fini, 2 usage ou passage en cours, 3 box, 4 station chargée, 5 erreurs.
-Variables d'essai : ST_OCR_DONNEES, ST_OCR_SONARR_URL, ST_OCR_SONARR_CLE, ST_OCR_KODI_RPC, ST_OCR_TESSDATA, ST_OCR_SANS_UNSHARE=1,
+Mémoire des échecs (st-suite-20261228) : DONNEES/echecs.json. Un fichier dont l'OCR échoue (relecture de la vidéo impossible…) n'est
+plus repris à chaque passage : recul de 1 jour après le 1er échec, 3 jours après le 2e, 7 jours après le 3e ; au 4e échec il est
+ABANDONNÉ (plus repris, rappelé à chaque passage et dans le rapport de couverture). La mémoire tient à la vidéo ET à la piste : fichier
+remplacé (empreinte) ou autre piste retenue -> on repart de zéro ; OCR réussi -> oublié. Un fichier en recul ou abandonné ne compte pas
+dans --limite ni dans le plafond de nuit (inchangés) : la place va au fichier suivant. Reprise à la main : --oublier-echecs (avec
+--appliquer et la portée voulue). Code 5 seulement si un fichier a échoué PENDANT ce passage.
+Variables d'essai : ST_OCR_MAINTENANT (secondes Unix, pour les reculs), ST_OCR_DONNEES, ST_OCR_SONARR_URL, ST_OCR_SONARR_CLE, ST_OCR_KODI_RPC, ST_OCR_TESSDATA, ST_OCR_SANS_UNSHARE=1,
 ST_OCR_CORRESPONDANCES (JSON {chemin Sonarr: chemin hôte}), ST_OCR_DICO.
 Retour arrière : st-ocr-pgs.py --retour (ou rm -r /srv/media-stack/donnees/st-ocr) ; la bibliothèque, la box et Sonarr ne sont pas touchés.
 """
 import datetime, fcntl, hashlib, json, os, re, shutil, struct, subprocess, sys, tempfile, time, urllib.request
 
-VERSION = "1.3 (pgs-ocr-20261227)"
-CHAINE_OCR = "1.2 (pgs-ocr-20261227)"      # version de la chaîne d'OCR : si elle change, les SRT déjà produits sont refaits
+VERSION = "1.4 (ocr-vobsub-20261228)"
+CHAINE_OCR = "1.3 (ocr-vobsub-20261228)"   # version de la chaîne d'OCR : si elle change, les SRT déjà produits sont refaits
+POST = "1.0 (ocr-vobsub-20261228)"         # version du post-traitement (notes, typographie, I/l, répliques vides) : refait depuis la
+                                           # lecture brute gardée, sans relire la vidéo ; sans lecture brute (SRT d'avant), « a-ameliorer »
 PILE = "/srv/media-stack"
 DONNEES = os.environ.get("ST_OCR_DONNEES", PILE + "/donnees/st-ocr")
 TESSDATA = os.environ.get("ST_OCR_TESSDATA", PILE + "/outils/pgs-ocr/tessdata-best")
@@ -54,7 +73,9 @@ SONARR_URL = os.environ.get("ST_OCR_SONARR_URL", "http://127.0.0.1:8989/api/v3")
 RADARR_URL = os.environ.get("ST_OCR_RADARR_URL", "http://127.0.0.1:7878/api/v3")
 FENETRE_NUIT = ((1, 0), (7, 0))           # 01:00-07:00 : le traitement de nuit ne démarre pas un fichier en dehors
 PLAFOND_NUIT = 10                         # fichiers au plus par nuit (--nuit)
-TRAITES = ("pgs",)                        # types d'image que la chaîne sait lire (le reste est compté à l'inventaire)
+TRAITES = ("pgs", "vobsub")               # types d'image que la chaîne sait lire (le reste est compté à l'inventaire)
+RECULS_ECHEC = (1, 3, 7)                  # jours d'attente après le 1er, le 2e, le 3e échec d'un même fichier (même vidéo, même piste)
+ABANDON_ECHECS = len(RECULS_ECHEC) + 1    # au 4e échec : abandonné (plus repris, signalé à chaque passage) ; --oublier-echecs pour reprendre
 DELAI_MKVMERGE = 30                       # s : un en-tête MKV qui prend plus de temps est noté « illisible » (fichier à index absent)
 DICO = os.environ.get("ST_OCR_DICO", "/usr/share/dict/french")
 SERIES_DEFAUT = [23]                     # L'Attaque des Titans
@@ -65,7 +86,8 @@ FORMAT_INDEX = (
     "Index des sous-titres OCR (st-ocr-pgs.py, version 2). entrees : clé = « episode:<episodeId Sonarr> » ou « movie:<movieId Radarr> », suivie de « :forcee » pour la piste FORCÉE (pancartes, dialogues étrangers) ; une même vidéo peut avoir une entrée complète et une forcée. Pour une entrée : forcee = vrai si SRT forcé ; srt = chemin RELATIF à ce "
     "dossier ; video = fichier hôte ; video_sonarr = chemin vu par Sonarr ; empreinte = taille (octets) + mtime_ns de la vidéo au moment "
     "de l'OCR : si la vidéo actuelle ne correspond plus, le SRT est PÉRIMÉ (ne pas le servir) ; piste = piste PGS source (id mkvmerge, "
-    "nom, forcée, type pgs/vobsub) ; qualite.statut = ok | a-revoir ; outil = moteur et modèle. Ne jamais copier ces .srt à côté d'une vidéo.")
+    "nom, forcée, type pgs/vobsub) ; qualite.statut = ok | a-revoir ; outil = moteur et modèle (chaine = OCR, post = post-traitement, brut = "
+    "lecture brute gardée). Ne jamais copier ces .srt à côté d'une vidéo.")
 
 
 def journal(*a):
@@ -150,8 +172,174 @@ def images_sup(sets, fin_defaut=3.0):
         cle = hashlib.sha1(repr(s["objets"]).encode() + repr(sorted(s["palette"].items())).encode()).hexdigest()
         if imgs and imgs[-1]["cle"] == cle and abs(imgs[-1]["fin"] - s["debut"]) < 0.05:
             imgs[-1]["fin"] = fin; fusions += 1; continue
-        imgs.append({"debut": s["debut"], "fin": fin, "objets": s["objets"], "palette": s["palette"], "cle": cle})
+        imgs.append({"debut": s["debut"], "fin": fin, "objets": s["objets"], "palette": s["palette"], "cle": cle, "echelle": s.get("echelle", 1)})
     return imgs, fusions
+
+
+# ------------------------------------------------------------------ lecteur VobSub (.idx + .sub, DVD) -> mêmes images que le PGS
+def lire_idx(chemin):
+    """(taille (l, h), palette [16 x (r, g, b)], [(début s, position dans le .sub)]) ; « delay: » appliqué s'il y en a un."""
+    taille = (720, 576); pal = [(0, 0, 0)] * 16; temps = []; decal = 0.0
+    hms = lambda h, m, s, ms: int(h) * 3600 + int(m) * 60 + int(s) + int(ms) / 1000.0
+    for l in open(chemin, encoding="latin-1"):
+        l = l.strip()
+        if l.startswith("size:"):
+            m = re.match(r"size:\s*(\d+)\s*x\s*(\d+)", l)
+            if m:
+                taille = (int(m.group(1)), int(m.group(2)))
+        elif l.startswith("palette:"):
+            v = [x.strip() for x in l[8:].split(",") if x.strip()]
+            pal = [tuple(int(c[k:k + 2], 16) for k in (0, 2, 4)) for c in v[:16]] + [(0, 0, 0)] * max(0, 16 - len(v))
+        elif l.startswith("delay:"):
+            m = re.match(r"delay:\s*(-?)(\d+):(\d+):(\d+)[:.](\d+)", l)
+            if m:
+                decal = (-1 if m.group(1) else 1) * hms(*m.group(2, 3, 4, 5))
+        elif l.startswith("timestamp:"):
+            m = re.match(r"timestamp:\s*(-?)(\d+):(\d+):(\d+):(\d+),\s*filepos:\s*([0-9a-fA-F]+)", l)
+            if m:
+                temps.append(((-1 if m.group(1) else 1) * hms(*m.group(2, 3, 4, 5)) + decal, int(m.group(6), 16)))
+    return taille, pal, temps
+
+
+def paquet_spu(d, pos):
+    """Réassemble le paquet SPU qui commence à pos dans le .sub (paquets MPEG-PS, flux privé 1, sous-flux 0x20-0x3f)."""
+    out = bytearray(); taille = None; n = len(d)
+    while pos + 4 <= n and (taille is None or len(out) < taille):
+        if d[pos:pos + 3] != b"\x00\x00\x01":
+            break
+        code = d[pos + 3]
+        if code == 0xBA:                                   # en-tête de pack (MPEG-2 : 14 octets + bourrage ; MPEG-1 : 12)
+            if pos + 14 <= n and d[pos + 4] & 0xC0 == 0x40:
+                pos += 14 + (d[pos + 13] & 7)
+            else:
+                pos += 12
+            continue
+        if pos + 6 > n:
+            break
+        lg = struct.unpack(">H", d[pos + 4:pos + 6])[0]; fin = pos + 6 + lg
+        if code == 0xBD:
+            q = pos + 6
+            if d[q] & 0xC0 == 0x80:                        # en-tête PES MPEG-2
+                q += 3 + d[q + 2]
+            else:                                          # MPEG-1 : bourrage 0xFF, STD, PTS/DTS
+                while d[q] == 0xFF:
+                    q += 1
+                if d[q] & 0xC0 == 0x40:
+                    q += 2
+                q += 5 if d[q] & 0xF0 == 0x20 else 10 if d[q] & 0xF0 == 0x30 else 1
+            sous = d[q]; q += 1
+            if 0x20 <= sous <= 0x3F:
+                out += d[q:fin]
+                if taille is None and len(out) >= 2:
+                    taille = struct.unpack(">H", out[0:2])[0]
+        pos = fin
+    if taille is None or len(out) < taille:
+        raise ValueError("paquet SPU incomplet")
+    return bytes(out[:taille])
+
+
+def _rle_dvd(d, off, fin, w, lignes):
+    """Décode un champ (lignes paires ou impaires) : codes à demi-octets, 2 bits de couleur ; longueur 0 = jusqu'au bout de la ligne."""
+    pos = off * 2; out = []
+    lim = fin * 2
+    def nib():
+        nonlocal pos
+        if pos >= lim:
+            raise IndexError
+        b = d[pos >> 1]; v = (b >> 4) if pos % 2 == 0 else (b & 15); pos += 1
+        return v
+    for _ in range(lignes):
+        row = bytearray(w); x = 0
+        try:
+            while x < w:
+                v = nib()
+                if v < 0x4:
+                    v = (v << 4) | nib()
+                    if v < 0x10:
+                        v = (v << 4) | nib()
+                        if v < 0x40:
+                            v = (v << 4) | nib()
+                L = v >> 2; c = v & 3
+                if L == 0:
+                    L = w - x
+                e = min(w, x + L); row[x:e] = bytes([c]) * (e - x); x = e
+        except IndexError:
+            out.append(bytes(row)); break
+        if pos % 2:
+            pos += 1                                       # chaque ligne commence sur un octet entier
+        out.append(bytes(row))
+    while len(out) < lignes:
+        out.append(bytes(w))
+    return out
+
+
+def decoder_spu(p):
+    """Un paquet SPU -> {'debut_s', 'fin_s', 'forcee', 'x', 'y', 'w', 'h', 'indices', 'couleurs', 'alphas'} (délais relatifs au PTS)."""
+    taille, ctl = struct.unpack(">HH", p[0:4])
+    r = {"debut_s": 0.0, "fin_s": None, "forcee": False, "couleurs": (0, 1, 2, 3), "alphas": (0, 15, 15, 15)}
+    zone = None; champs = None; off = ctl; vus = set()
+    while off + 4 <= len(p) and off not in vus:
+        vus.add(off)
+        delai = struct.unpack(">H", p[off:off + 2])[0] * 1024 / 90000.0; suite = struct.unpack(">H", p[off + 2:off + 4])[0]
+        q = off + 4
+        while q < len(p):
+            c = p[q]; q += 1
+            if c == 0xFF:
+                break
+            if c == 0x00:
+                r["forcee"] = True; r["debut_s"] = delai
+            elif c == 0x01:
+                r["debut_s"] = delai
+            elif c == 0x02:
+                r["fin_s"] = delai
+            elif c == 0x03:
+                r["couleurs"] = (p[q + 1] & 15, p[q + 1] >> 4, p[q] & 15, p[q] >> 4); q += 2
+            elif c == 0x04:
+                r["alphas"] = (p[q + 1] & 15, p[q + 1] >> 4, p[q] & 15, p[q] >> 4); q += 2
+            elif c == 0x05:
+                b = p[q:q + 6]; q += 6
+                zone = ((b[0] << 4) | (b[1] >> 4), ((b[1] & 15) << 8) | b[2], (b[3] << 4) | (b[4] >> 4), ((b[4] & 15) << 8) | b[5])
+            elif c == 0x06:
+                champs = struct.unpack(">HH", p[q:q + 4]); q += 4
+            elif c == 0x07:
+                q += struct.unpack(">H", p[q:q + 2])[0]
+            else:
+                break                                      # commande inconnue : on garde ce qui est lu
+        if suite == off:
+            break
+        off = suite
+    if not zone or not champs:
+        return None
+    x1, x2, y1, y2 = zone; w = x2 - x1 + 1; h = y2 - y1 + 1
+    if w <= 0 or h <= 0:
+        return None
+    haut = _rle_dvd(p, champs[0], ctl, w, (h + 1) // 2)
+    bas = _rle_dvd(p, champs[1], ctl, w, h // 2)
+    rows = [haut[k // 2] if k % 2 == 0 else bas[k // 2] for k in range(h)]
+    r.update(x=x1, y=y1, w=w, h=h, indices=b"".join(rows))
+    return r
+
+
+def lire_vobsub(idx, sub, fin_defaut=4.0):
+    """Mêmes ensembles d'affichage que lire_sup (un affichage puis un effacement) : l'analyse et l'OCR sont partagés avec le PGS."""
+    _taille, pal, temps = lire_idx(idx)
+    d = open(sub, "rb").read(); sets = []; erreurs = 0
+    for k, (t, pos) in enumerate(temps):
+        try:
+            s = decoder_spu(paquet_spu(d, pos))
+        except (ValueError, IndexError, struct.error):
+            s = None
+        if not s:
+            erreurs += 1; continue
+        debut = t + s["debut_s"]
+        suivant = temps[k + 1][0] if k + 1 < len(temps) else None
+        fin = t + s["fin_s"] if s["fin_s"] is not None and s["fin_s"] > s["debut_s"] else (suivant if suivant else debut + fin_defaut)
+        if suivant is not None and fin > suivant:
+            fin = suivant
+        palette = {i: (pal[s["couleurs"][i]], s["alphas"][i] * 17) for i in range(4)}
+        sets.append({"debut": debut, "objets": [(s["x"], s["y"], s["w"], s["h"], s["indices"])], "palette": palette, "echelle": 2})
+        sets.append({"debut": fin, "objets": [], "palette": {}})
+    return sets, erreurs
 
 
 # ------------------------------------------------------------------ rendu, lignes, italiques, points
@@ -254,12 +442,42 @@ def runs_points(m):
     return runs
 
 
+def points_seuls(m):
+    """Nombre de points si l'image n'est QU'UNE rangée de 1 à 4 points (les « ... » seuls des sous-titres pour sourds), sinon 0."""
+    import numpy as np
+    if not m.any():
+        return 0
+    cols = m.sum(0) > 0; segs = []; x = 0; w = len(cols)
+    while x < w:
+        if cols[x]:
+            x0 = x
+            while x < w and cols[x]:
+                x += 1
+            rows = np.nonzero(m[:, x0:x].sum(1))[0]; segs.append((x - x0, int(rows.max() - rows.min() + 1)))
+        else:
+            x += 1
+    if not 1 <= len(segs) <= 4:
+        return 0
+    hs = [h for _, h in segs]; ws = [l for l, _ in segs]
+    if max(hs) > 1.5 * min(hs) or max(ws) > 1.5 * min(ws) or any(not 0.5 <= l / h <= 2.0 for l, h in segs):
+        return 0
+    return len(segs) if np.ptp(np.nonzero(m.sum(1))[0]) + 1 <= 1.5 * max(hs) else 0
+
+
 def analyser(img):
     """Pour une image : gris (lignes en italique redressées) prêt pour l'OCR, italiques et suites de points par ligne."""
     import numpy as np
     L, A = rendu(img)
     g = np.where(A > 0, L, 0)
-    m = (A > 128) & (L > 160)
+    opaque = A > 128
+    lmax = float(L[opaque].max()) if opaque.any() else 0.0
+    if 0 < lmax < 200:
+        # 1.3 : sous-titres « HDR » (remux 2160p : blanc à ~150) : seuil relatif et contraste rendu, sinon aucune ligne n'était vue
+        # (ni italique, ni points recomptés) et Tesseract lisait du gris sur gris. Blanc ordinaire (>= 200) : inchangé.
+        m = opaque & (L > 0.63 * lmax)
+        g = np.clip(g * (235.0 / lmax), 0, 255)
+    else:
+        m = opaque & (L > 160)
     lignes = []; morceaux = []; plus = 0
     for y0, y1 in bandes(m):
         mb = m[y0:y1]; gb = g[y0:y1]
@@ -276,6 +494,8 @@ def analyser(img):
             out[y0:y0 + gb.shape[0], :gb.shape[1]] = np.maximum(zone, gb)
     else:
         out = g
+    if len(lignes) == 1 and points_seuls(m):
+        lignes[0]["points_seuls"] = points_seuls(m)
     return out.astype(np.uint8), lignes
 
 
@@ -301,15 +521,20 @@ def verifier_modele():
     return h
 
 
-def ocr_images(grises, travail):
-    """Une seule exécution de tesseract pour toutes les images (liste), pages séparées par \\f."""
+def ocr_images(grises, travail, echelles=None):
+    """Une seule exécution de tesseract pour toutes les images (liste), pages séparées par \\f. echelles : agrandissement par image
+    (VobSub : DVD en 720 x 480/576, lettres trop petites pour Tesseract -> x 2 ; PGS : 1, inchangé)."""
     import numpy as np
     from PIL import Image
     liste = os.path.join(travail, "images.txt")
     with open(liste, "w") as f:
         for k, g in enumerate(grises):
             p = os.path.join(travail, "i%05d.png" % k)
-            Image.fromarray(np.pad(255 - g, 12, constant_values=255)).save(p)
+            im = Image.fromarray(np.pad(255 - g, 12, constant_values=255))
+            e = (echelles or [1] * len(grises))[k]
+            if e and e != 1:
+                im = im.resize((im.width * e, im.height * e), Image.LANCZOS)
+            im.save(p)
             f.write(p + "\n")
     env = dict(os.environ, OMP_THREAD_LIMIT="1", TESSDATA_PREFIX=TESSDATA)
     cmd = isolement() + ["nice", "-n", "19", "ionice", "-c3", "tesseract", liste, "stdout", "-l", "fra", "--psm", "6", "--oem", "1",
@@ -357,6 +582,8 @@ def corriger_mot(w):
         cands += [w.replace("|", "l"), w.replace("|", "I")]
     if "I" in w[1:]:
         cands.append(w[0] + w[1:].replace("I", "l"))              # aIors -> alors, IIs -> Ils
+    if len(w) > 1 and w[0] in "l|1" and w[1].islower():
+        cands.append("I" + w[1:])                                 # lci -> Ici, |ls -> Ils (post 1.0)
     if len(w) > 1 and w[0] == "I" and w[1].islower():
         cands.append("l" + w[1:])                                 # Ia -> la
     if re.search(r"[äëïöü][âêîôûàéè]|[âêîôûàéè][äëïöü]", w):
@@ -379,8 +606,46 @@ def corriger_mot(w):
     return w
 
 
+NOTES = re.compile(r"[♪♫♬♩]")
+# lectures de la note ♪ par Tesseract (le modèle fra ne la connaît pas) : seulement en tête ou en fin de ligne, isolées par une espace
+NOTE_LUE = r"(?:[♪♫♬♩#¢£$§])"            # « * » n'en est une que par paire (« * la la * ») : seul en tête, c'est la convention
+                                         # des sous-titres pour sourds (voix lointaine : « *-Vous avez deux messages », Astérix)
+
+
+def normaliser_notes(t):
+    """post 1.0 : notes de musique (♫ ♬ ♩, et « # », « * », « ¢ »… lus à la place de ♪ en tête ou en fin de ligne) -> « ♪ », une espace
+    entre la note et le texte ; une ligne qui ne contient plus que des notes devient vide (retirée ensuite)."""
+    t = NOTES.sub("♪", t)
+    t = re.sub(r"^(- )?\*\s+(.*\S)\s+\*$", lambda m: (m.group(1) or "") + "♪ " + m.group(2) + " ♪", t)
+    t = re.sub(r"^(- )?(?:%s)(?:\s*(?:%s))*(?=\s|$)" % (NOTE_LUE, NOTE_LUE), lambda m: (m.group(1) or "") + "♪", t)
+    t = re.sub(r"(?<=\s)(?:%s)(?:\s*(?:%s))*$" % (NOTE_LUE, NOTE_LUE), "♪", t)
+    t = re.sub(r"♪(?:\s*♪)+", "♪", t)
+    t = re.sub(r"♪(?=[^\s\u00a0])", "♪ ", t); t = re.sub(r"(?<=[^\s\u00a0-])♪", " ♪", t)
+    if not re.search(r"[A-Za-zÀ-ÿ0-9]", t):
+        return ""
+    return t
+
+
+def typographie(t):
+    """post 1.0 : apostrophes d'élision détachées (« l' homme »), « << >> », espace insécable avant ; : ! ? même quand l'OCR n'en a pas
+    vu (sauf heures 12:30, adresses, deuxième signe de « ?! »), pas d'espace avant la virgule."""
+    t = t.replace("<<", "«").replace(">>", "»").replace("''", '"')
+    t = re.sub(r"(?<=[A-Za-zÀ-ÿ])['‘´`](?=[ŒœÆæ])", "’", t)                 # « d'œufs » (œ hors de À-ÿ)
+    t = re.sub(r"(^|(?<=[\s\-]))I[!|](?= [a-zà-ÿ])", "Il", t)              # « I! est blessé » -> « Il est blessé »
+    t = re.sub(r"(?<=[A-Za-zÀ-ÿ])[ \u00a0]?\\(?=\s|$)", " !", t)            # « Voyez \ » : « ! » penché lu « \ » (italique redressé)
+    t = re.sub(r"(?<=\d) ?([x×=+]) ?(?=\d)", " \\1 ", t)                  # « 3x4=9 » -> « 3 x 4 = 9 »
+    t = re.sub(r"«[ \u00a0]*", "«\u00a0", t); t = re.sub(r"[ \u00a0]*»", "\u00a0»", t)
+    t = re.sub(r"(?<![A-Za-zÀ-ÿ])((?:[cdjlmnstCDJLMNST]|[Qq]u|[Jj]usqu|[Ll]orsqu|[Pp]uisqu)) ?['’] (?=[A-Za-zÀ-ÿ])", "\\1’", t)
+    t = re.sub(r"(?<=[^\s\u00a0?!:;(«\-])([?!;])", "\u00a0\\1", t)
+    t = re.sub(r"(?<=[A-Za-zÀ-ÿ»)\]])(:)(?![\d/])", "\u00a0\\1", t)
+    t = re.sub(r"[ \u00a0]+([?!:;])", "\u00a0\\1", t)
+    t = re.sub(r"(?<=[A-Za-zÀ-ÿ0-9»])[ \u00a0]+,", ",", t)
+    return t
+
+
 def corriger_ligne(t):
     t = t.replace("\u2014", "-").replace("\u2013", "-")
+    t = re.sub(r"(^|(?<=[\s\-]))(?:\|\]|\[\||\|\||1\]|\]l|\|l|l\|)(?= [a-zà-ÿ])", "Il", t)    # « |] suffit » -> « Il suffit » (post 1.0)
     if re.match(r"^\s*-\s*\S", t):
         t = re.sub(r"^\s*-\s*", "- ", t)
     t = re.sub(r"[ \t]+", " ", t).strip()
@@ -414,6 +679,11 @@ def corriger_ligne(t):
     return t
 
 
+def post_ligne(t):
+    """Post-traitement 1.0 d'une ligne déjà corrigée : notes, typographie."""
+    return typographie(normaliser_notes(t)).strip()
+
+
 def recaler_points(texte, points):
     """Remplace chaque suite de points du texte par le nombre de points compté sur l'image (même ligne, même ordre)."""
     runs = list(re.finditer(r"\.+|…", texte))
@@ -443,7 +713,7 @@ def mettre_en_forme(brut, lignes):
         info = lignes[i] if alignees else None
         if info:
             t, n = recaler_points(t, info["points"]); stats["points"] += n
-        out.append([corriger_ligne(t), bool(info and info["italique"])])
+        out.append([post_ligne(corriger_ligne(t)), bool(info and info["italique"])])
     if out and not alignees and lignes and all(l["italique"] for l in lignes):
         for o in out:
             o[1] = True
@@ -468,7 +738,9 @@ ELISIONS = {"jusqu", "lorsqu", "puisqu", "quoiqu", "presqu", "aujourd", "qu", "q
 SUSPECTS = re.compile(r"[|_~{}\[\]@#$^*\\=<>]|[A-Za-zÀ-ÿ]\d|\d[A-Za-zÀ-ÿ]{3,}")
 
 
-def qualite(repliques, n_images, fusions):
+def qualite(repliques, n_images, fusions, perdues=None):
+    """perdues (post 1.0) : images porteuses d'encre dont Tesseract n'a rien lu ; l'écart est alors perdues / (répliques + perdues)
+    au lieu de |images - répliques| / images (qui comptait aussi les fusions et les images sans encre)."""
     textes = [re.sub(r"</?i>", "", r["texte"]) for r in repliques]
     tous = [m.group(0) for t in textes for m in re.finditer(r"[A-Za-zÀ-ÖØ-öø-ÿŒœ]+(?:[’'][A-Za-zÀ-ÖØ-öø-ÿŒœ]+)*", t)]
     noms = {}
@@ -485,9 +757,9 @@ def qualite(repliques, n_images, fusions):
             continue
         inc.append(w)
     vides = sum(1 for t in textes if not t.strip())
-    susp = [t for t in textes if SUSPECTS.search(t)]
+    susp = [t for t in textes if SUSPECTS.search(re.sub(r"(?m)^\*(?=[-A-Za-zÀ-ÿ])", "", t))]    # « * » en tête : convention SME
     ordre = sum(1 for a, b in zip(repliques, repliques[1:]) if b["debut"] < a["debut"] - 0.001) + sum(1 for r in repliques if r["fin"] <= r["debut"])
-    ecart = 100.0 * abs(n_images - len(repliques)) / max(1, n_images)
+    ecart = 100.0 * abs(n_images - len(repliques)) / max(1, n_images) if perdues is None else 100.0 * perdues / max(1, len(repliques) + perdues)
     pct = 100.0 * len(inc) / max(1, len(tous))
     score = 100 - 5 * max(0.0, ecart - 1) - 6 * pct - 2 * len(susp) - 20 * vides - 10 * ordre
     statut = "ok" if (repliques and ecart <= SEUILS["ecart_pct"] and pct <= SEUILS["inconnus_pct"] and len(susp) <= SEUILS["suspects"]
@@ -498,26 +770,59 @@ def qualite(repliques, n_images, fusions):
             "ordre": ordre, "seuils": SEUILS}
 
 
-def ocr_sup(chemin_sup, travail):
-    """Chaîne complète d'un .sup : (répliques, rapport qualité)."""
-    sets = lire_sup(chemin_sup)
+ECART_FUSION = 0.3          # s : deux répliques identiques séparées de moins que ça (rafraîchissement, clignotement) n'en font qu'une
+
+
+def ocr_brut(sets, travail):
+    """Images -> lecture brute de Tesseract, gardée (rapports/….brut.json.gz) pour refaire le post-traitement sans relire la vidéo."""
     imgs, fusions = images_sup(sets)
     analyses = [analyser(i) for i in imgs]
-    textes = ocr_images([a[0] for a in analyses], travail) if imgs else []
-    reps = []; st = {"points": 0, "italiques": 0, "non_alignees": 0, "sans_texte": 0}
-    for img, (_g, lignes), brut in zip(imgs, analyses, textes):
-        t, s = mettre_en_forme(brut, lignes)
+    textes = ocr_images([a[0] for a in analyses], travail, [i.get("echelle", 1) for i in imgs]) if imgs else []
+    return {"version": 1, "chaine": CHAINE_OCR, "ensembles": len(sets), "fusions": fusions,
+            "images": [{"debut": round(i["debut"], 3), "fin": round(i["fin"], 3), "lignes": l, "brut": b,
+                        "encre": int((a > 0).sum() > 0)} for i, (a, l), b in zip(imgs, analyses, textes)]}
+
+
+def assembler(brut):
+    """Post-traitement (POST) de la lecture brute : corrections, notes, typographie, puis répliques vides retirées et répliques
+    identiques rapprochées fusionnées. -> (répliques, rapport qualité)."""
+    reps = []; fusions = brut["fusions"]; fus_post = 0
+    st = {"points": 0, "italiques": 0, "non_alignees": 0, "sans_texte": 0, "vides_retirees": 0}
+    for img in brut["images"]:
+        t, s = mettre_en_forme(img["brut"], img["lignes"])
         st["points"] += s["points"]; st["italiques"] += s["italiques"]; st["non_alignees"] += not s["lignes_alignees"]
         if not re.sub(r"</?i>", "", t).strip():
-            st["sans_texte"] += 1; continue
-        if reps and reps[-1]["texte"] == t and abs(reps[-1]["fin"] - img["debut"]) < 0.05:
-            reps[-1]["fin"] = img["fin"]; fusions += 1; continue
+            st["sans_texte"] += 1
+            if img["brut"].strip():
+                st["vides_retirees"] += 1                 # du texte lu, mais rien de lisible après nettoyage (notes seules, traits)
+            continue
+        if reps and reps[-1]["texte"] == t and 0 <= img["debut"] - reps[-1]["fin"] < ECART_FUSION:
+            reps[-1]["fin"] = img["fin"]; fus_post += 1; continue
         reps.append({"debut": img["debut"], "fin": img["fin"], "texte": t})
-    # écart répliques / images : images sans texte lisible et répliques identiques fusionnées (détail dans le rapport)
-    q = qualite(reps, len(imgs), fusions)
-    q.update({"points_recomptes": st["points"], "lignes_italiques": st["italiques"], "images_lignes_non_alignees": st["non_alignees"],
-              "images_sans_texte": st["sans_texte"], "ensembles_pgs": len(sets)})
+    # écart : images qui portaient du texte lisible, moins les fusions de répliques identiques, rapportées aux répliques
+    perdues = sum(1 for i in brut["images"] if i["encre"] and not i["brut"].strip()
+                  and not any(l.get("points_seuls") for l in i["lignes"]))      # « ... » seuls : retirés exprès, pas perdus
+    st["points_seuls"] = sum(1 for i in brut["images"] if any(l.get("points_seuls") for l in i["lignes"]))
+    q = qualite(reps, len(brut["images"]), fusions + fus_post, perdues)
+    q.update({"images_total": len(brut["images"]), "points_recomptes": st["points"], "lignes_italiques": st["italiques"],
+              "images_lignes_non_alignees": st["non_alignees"], "images_sans_texte": st["sans_texte"],
+              "images_texte_retire": st["vides_retirees"], "fusions_identiques": fus_post, "images_perdues": perdues, "images_points_seuls": st["points_seuls"], "ensembles": brut["ensembles"], "post": POST})
     return reps, q
+
+
+def ocr_sup(chemin_sup, travail):
+    """Chaîne complète d'un .sup (PGS) : (répliques, rapport qualité, lecture brute)."""
+    brut = ocr_brut(lire_sup(chemin_sup), travail)
+    reps, q = assembler(brut)
+    return reps, q, brut
+
+
+def ocr_vobsub(idx, sub, travail):
+    """Chaîne complète d'un VobSub (.idx + .sub) : même OCR, même post-traitement que le PGS."""
+    sets, err = lire_vobsub(idx, sub)
+    brut = ocr_brut(sets, travail); brut["paquets_illisibles"] = err
+    reps, q = assembler(brut); q["paquets_illisibles"] = err
+    return reps, q, brut
 
 
 # ------------------------------------------------------------------ Sonarr, pistes, box, charge
@@ -723,6 +1028,7 @@ def lister(portee, corr_s, corr_r, cle_s, cle_r):
         ids = [x["id"] for x in sonarr("/series", cle_s)] if portee["tout"] else portee["series"]
         for sid in ids:
             s = sonarr("/series/%d" % sid, cle_s)
+            ids_ext = {"tvdbId": s.get("tvdbId"), "tmdbId": s.get("tmdbId")}
             eps = {e["episodeFileId"]: e for e in sonarr("/episode?seriesId=%d" % sid, cle_s) if e.get("hasFile")}
             for f in sorted(sonarr("/episodefile?seriesId=%d" % sid, cle_s), key=lambda f: f["path"]):
                 e = eps.get(f["id"])
@@ -730,7 +1036,8 @@ def lister(portee, corr_s, corr_r, cle_s, cle_r):
                     continue
                 out.append({"type": "episode", "id": e["id"], "episodeId": e["id"], "serieId": sid, "serie": s.get("title"),
                             "saison": e["seasonNumber"], "episode": e["episodeNumber"], "titre": e.get("title"),
-                            "video": chemin_hote(f["path"], corr_s), "video_sonarr": f["path"], "episodeFileId": f["id"]})
+                            "video": chemin_hote(f["path"], corr_s), "video_sonarr": f["path"], "episodeFileId": f["id"],
+                            "ajout": f.get("dateAdded"), **ids_ext})
     if portee["tout"] or portee["films"]:
         for m in sonarr("/movie", cle_r, RADARR_URL):
             if not m.get("hasFile") or (portee["films"] and not portee["tout"] and m["id"] not in portee["films"]):
@@ -738,7 +1045,8 @@ def lister(portee, corr_s, corr_r, cle_s, cle_r):
             mf = m["movieFile"]
             out.append({"type": "movie", "id": m["id"], "serieId": None, "serie": None, "saison": None, "episode": None,
                         "titre": m.get("title"), "annee": m.get("year"), "video": chemin_hote(mf["path"], corr_r),
-                        "video_sonarr": mf["path"], "episodeFileId": mf["id"]})
+                        "video_sonarr": mf["path"], "episodeFileId": mf["id"], "ajout": mf.get("dateAdded") or m.get("added"),
+                        "tmdbId": m.get("tmdbId")})
     return out
 
 
@@ -801,6 +1109,65 @@ def etiquette(e):
     return "film %d « %s »" % (e["id"], (e.get("titre") or "")[:40])
 
 
+# ------------------------------------------------------------------ priorité de la file (ocr-vobsub-20261228)
+PRIORITE_PAGE = os.environ.get("ST_OCR_PRIORITE", PILE + "/config/demandes/data/intelligence/anticiper/priorite.json")
+ETAT_BAZARR_PRIO = os.environ.get("ST_OCR_BAZARR_PRIO", "/var/lib/media-bazarr-prio/etat.json")
+RECENT_ANNEES = 3                      # film « récent » : sorti cette année ou dans les 3 années d'avant (les dates d'ajout dans Radarr
+                                       # ne départagent pas : toute la bibliothèque est arrivée en décembre 2026)
+
+
+def priorites():
+    """LECTURE SEULE de deux sources existantes : séries en cours de jmorin (priorite.json de la page : « série en cours », ancre
+    « dernier vu SxxEyy », clé serie-<tmdbId> ; ancres de bazarr-prioritaires.py, clé tvdbId) et titres « bientôt regardés » de la page.
+    -> {"series_tmdb": {tmdb: (s, e)}, "series_tvdb": {tvdb: (s, e)}, "bientot_tmdb": {tmdb: rang}}"""
+    out = {"series_tmdb": {}, "series_tvdb": {}, "bientot_tmdb": {}}
+    p = lire_json(PRIORITE_PAGE, {})
+    for n, t in enumerate(p.get("titres") or [] if isinstance(p, dict) else []):
+        if not isinstance(t, dict):
+            continue
+        m = re.match(r"(serie|film)-(\d+)$", str(t.get("cle") or ""))
+        if not m:
+            continue
+        out["bientot_tmdb"].setdefault(int(m.group(2)), n)
+        pq = t.get("pourquoi_bientot") or ""
+        if m.group(1) == "serie" and "série en cours" in pq:
+            v = re.search(r"dernier vu S(\d+)E(\d+)", pq)
+            out["series_tmdb"][int(m.group(2))] = (int(v.group(1)), int(v.group(2))) if v else None
+    e = lire_json(ETAT_BAZARR_PRIO, {})
+    for k, v in ((e.get("ancres") or {}) if isinstance(e, dict) else {}).items():
+        if str(k).isdigit():
+            out["series_tvdb"][int(k)] = (int(v[0]), int(v[1])) if isinstance(v, list) and len(v) >= 2 else None
+    return out
+
+
+def _horodate(iso):
+    try:
+        return datetime.datetime.fromisoformat(str(iso).replace("Z", "+00:00")).timestamp()
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def cle_priorite(e, etat, prio, ordre="recent", maintenant=None):
+    """Ordre de la file : (0) séries en cours de jmorin, épisodes à partir du dernier vu d'abord ; (1) films sortis depuis moins de
+    RECENT_ANNEES ans, les plus récents d'abord ; (2) le reste (titres « bientôt regardés » de la page d'abord, puis les derniers arrivés) ;
+    (3) les SRT déjà faits qu'une chaîne d'OCR plus récente améliorerait (« a-ameliorer »). Dans chaque groupe, le complet avant le forcé."""
+    now = maintenant or time.time(); aj = _horodate(e.get("ajout")); forc = e["mode"] == "forcee"
+    if etat == "a-ameliorer":                  # les « a-revoir » d'abord : ce sont eux que la nouvelle chaîne améliore le plus
+        return (3, e.get("statut_actuel") != "a-revoir", forc, -aj, e["id"])
+    if e["type"] == "episode":
+        en_cours = e.get("tmdbId") in prio["series_tmdb"] or e.get("tvdbId") in prio["series_tvdb"]
+        if en_cours:
+            ancre = prio["series_tmdb"].get(e.get("tmdbId")) or prio["series_tvdb"].get(e.get("tvdbId")) or (0, 0)
+            apres = (e["saison"] or 0, e["episode"] or 0) > tuple(ancre)
+            se = (e["saison"] or 0, e["episode"] or 0)
+            return (0, forc, e["serieId"] or 0, not apres, se if apres else (-se[0], -se[1]), e["id"])
+    elif e.get("annee") and int(e["annee"]) >= datetime.datetime.fromtimestamp(now).year - RECENT_ANNEES:
+        return (1, forc, -int(e["annee"]), -aj, e["id"])
+    rang = prio["bientot_tmdb"].get(e.get("tmdbId"), 10 ** 6)
+    sg = -1 if ordre == "recent" else 1
+    return (2, forc, rang, -aj if e["type"] == "movie" else 0, e["type"], e.get("serieId") or 0, sg * (e["saison"] or 0), e["episode"] or 0, e["id"])
+
+
 def etat_de(ent, index):
     x = index["entrees"].get(ent["cle"])
     if not ent.get("piste"):
@@ -809,10 +1176,97 @@ def etat_de(ent, index):
         return "a-faire"
     e = empreinte(ent["video"])
     if (x["empreinte"]["taille"], x["empreinte"]["mtime_ns"]) != (e["taille"], e["mtime_ns"]) or x["piste"]["id"] != ent["piste"]["id"] \
-            or x.get("video") != ent["video"] or not os.path.exists(os.path.join(DONNEES, x["srt"])) \
-            or x.get("outil", {}).get("chaine") != "st-ocr-pgs.py " + CHAINE_OCR:      # chaîne améliorée : refaire
+            or x.get("video") != ent["video"] or not os.path.exists(os.path.join(DONNEES, x["srt"])):
         return "perime"
+    o = x.get("outil", {})
+    if o.get("chaine") != "st-ocr-pgs.py " + CHAINE_OCR:
+        return "a-ameliorer"                    # chaîne d'OCR améliorée : à refaire (relecture de la vidéo), après tout le reste
+    if o.get("post") != POST:
+        b = lire_brut(os.path.join(DONNEES, o.get("brut") or "")) if o.get("brut") else None
+        return "a-repasser" if b and b.get("chaine") == CHAINE_OCR else "a-ameliorer"
     return "a-jour"
+
+
+# ------------------------------------------------------------------ mémoire des échecs (recul croissant, abandon)
+def maintenant_s():
+    try:
+        return float(os.environ["ST_OCR_MAINTENANT"])
+    except (KeyError, ValueError):
+        return time.time()
+
+
+def _iso(t):
+    return datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _empreinte_ou_rien(p):
+    try:
+        return empreinte(p)
+    except OSError:
+        return None
+
+
+def lire_echecs():
+    d = lire_json(os.path.join(DONNEES, "echecs.json"), {})
+    e = d.get("entrees") if isinstance(d, dict) else None
+    return e if isinstance(e, dict) else {}
+
+
+def sauver_echecs(echecs):
+    ecrire_atomique(os.path.join(DONNEES, "echecs.json"), json.dumps({
+        "format": "Mémoire des échecs de st-ocr-pgs.py. entrees : clé de l'index -> echecs (nombre), premier / dernier (UTC), prochain "
+                  "(UTC, pas de reprise avant ; absent si abandonne), abandonne, erreur (dernier message), empreinte et piste de la "
+                  "vidéo au moment de l'échec (si elles changent, l'entrée ne vaut plus). Reculs : %s jour(s), abandon au %de échec."
+                  % (", ".join(map(str, RECULS_ECHEC)), ABANDON_ECHECS),
+        "mis_a_jour": _iso(time.time()), "entrees": echecs}, ensure_ascii=False, indent=1, sort_keys=True))
+
+
+def echec_de(ent, echecs):
+    """Entrée de la mémoire qui vaut ENCORE pour ce fichier (même vidéo, même piste), sinon None."""
+    x = echecs.get(ent["cle"])
+    if not isinstance(x, dict) or not ent.get("piste"):
+        return None
+    if x.get("video") != ent["video"] or x.get("piste") != ent["piste"]["id"] or x.get("empreinte") != _empreinte_ou_rien(ent["video"]):
+        return None
+    return x
+
+
+def retenue(ent, echecs, maintenant=None):
+    """None : le fichier peut être tenté ; « abandonne » ; « recul » : pas avant x["prochain_s"]."""
+    x = echec_de(ent, echecs)
+    if not x:
+        return None
+    if x.get("abandonne"):
+        return "abandonne"
+    return "recul" if (maintenant if maintenant is not None else maintenant_s()) < float(x.get("prochain_s") or 0) else None
+
+
+def noter_echec(ent, echecs, erreur, maintenant=None):
+    """Un échec de plus pour ce fichier -> l'entrée (recul croissant RECULS_ECHEC, puis abandon)."""
+    t = maintenant if maintenant is not None else maintenant_s()
+    av = echec_de(ent, echecs) or {}
+    n = int(av.get("echecs") or 0) + 1
+    x = {"cle": ent["cle"], "titre": etiquette(ent), "video": ent["video"], "piste": ent["piste"]["id"],
+         "empreinte": _empreinte_ou_rien(ent["video"]), "echecs": n, "premier": av.get("premier") or _iso(t), "dernier": _iso(t),
+         "erreur": str(erreur)[:300], "abandonne": n >= ABANDON_ECHECS}
+    if not x["abandonne"]:
+        x["recul_jours"] = RECULS_ECHEC[n - 1]; x["prochain_s"] = t + RECULS_ECHEC[n - 1] * 86400; x["prochain"] = _iso(x["prochain_s"])
+    echecs[ent["cle"]] = x
+    return x
+
+
+def dire_echecs(retenus):
+    """Lignes du journal pour les fichiers retenus par la mémoire des échecs : [(« recul » | « abandonne », entrée, mémoire)]."""
+    ab = [(e, x) for r, e, x in retenus if r == "abandonne"]; rc = [(e, x) for r, e, x in retenus if r == "recul"]
+    if rc:
+        journal("en recul après échec (%d, non repris à ce passage) :" % len(rc))
+        for e, x in rc:
+            journal("  recul        %-28s %s : %d échec(s), pas avant le %s ; %s" % (e["cle"], etiquette(e), x["echecs"],
+                    datetime.datetime.fromtimestamp(x["prochain_s"]).strftime("%d/%m à %H:%M"), x.get("erreur", "")[:120]))
+    if ab:
+        journal("ABANDONNÉS après %d échecs (%d, plus repris ; --appliquer --oublier-echecs pour réessayer) :" % (ABANDON_ECHECS, len(ab)))
+        for e, x in ab:
+            journal("  abandonné    %-28s %s : dernier échec le %s ; %s" % (e["cle"], etiquette(e), x.get("dernier", "?")[:10], x.get("erreur", "")[:120]))
 
 
 _TV = None
@@ -832,15 +1286,16 @@ def traiter(ent, index, modele_sha, delai=None):
     os.makedirs(DONNEES + "/.travail", exist_ok=True)
     travail = tempfile.mkdtemp(dir=DONNEES + "/.travail", prefix="ep%d-" % ent["id"])
     try:
-        sup = os.path.join(travail, "piste.sup")
+        genre = type_image(ent["piste"])
+        sup = os.path.join(travail, "piste.sub" if genre == "vobsub" else "piste.sup")      # VobSub : mkvextract écrit piste.idx + piste.sub
         t0 = time.time()
         e_av = empreinte(ent["video"])
         r = subprocess.run(["nice", "-n", "19", "ionice", "-c3", "mkvextract", ent["video"], "tracks", "%d:%s" % (ent["piste"]["id"], sup)],
                            capture_output=True, text=True, timeout=delai or 3600)
-        if r.returncode not in (0, 1) or not os.path.exists(sup):
+        if r.returncode not in (0, 1) or not os.path.exists(sup) or (genre == "vobsub" and not os.path.exists(sup[:-4] + ".idx")):
             raise RuntimeError("mkvextract : code %d" % r.returncode)
         t1 = time.time()
-        reps, q = ocr_sup(sup, travail)
+        reps, q, brut = ocr_vobsub(sup[:-4] + ".idx", sup, travail) if genre == "vobsub" else ocr_sup(sup, travail)
         t2 = time.time()
         if empreinte(ent["video"]) != e_av:
             raise RuntimeError("la vidéo a changé pendant l'OCR")
@@ -849,15 +1304,16 @@ def traiter(ent, index, modele_sha, delai=None):
         q.update({"duree_extraction_s": round(t1 - t0, 1), "duree_ocr_s": round(t2 - t1, 1), "taille_sup": os.path.getsize(sup)})
         ech = [r["texte"] for r in reps[::max(1, len(reps) // 12)]][:12]
         ecrire_atomique(os.path.join(DONNEES, rel_rap), json.dumps(dict(q, cle=ent["cle"], echantillon=ech), ensure_ascii=False, indent=1))
+        ecrire_brut(os.path.join(DONNEES, rel_rap[:-5] + ".brut.json.gz"), brut)
         pr = ent["piste"].get("properties", {})
         index["entrees"][ent["cle"]] = {
             "cle": ent["cle"], "type": ent["type"], "id": ent["id"], "episodeId": ent["id"] if ent["type"] == "episode" else None, "forcee": ent["mode"] == "forcee",
             "serieId": ent["serieId"], "serie": ent["serie"], "saison": ent["saison"], "episode": ent["episode"], "annee": ent.get("annee"),
             "titre": ent["titre"], "episodeFileId": ent["episodeFileId"], "video": ent["video"], "video_sonarr": ent["video_sonarr"],
-            "empreinte": e_av, "piste": {"id": ent["piste"]["id"], "codec": "S_HDMV/PGS", "type": type_image(ent["piste"]), "langue": pr.get("language"), "nom": pr.get("track_name"),
+            "empreinte": e_av, "piste": {"id": ent["piste"]["id"], "codec": pr.get("codec_id") or ("S_VOBSUB" if genre == "vobsub" else "S_HDMV/PGS"), "type": genre, "langue": pr.get("language"), "nom": pr.get("track_name"),
                                          "forcee": bool(pr.get("forced_track")), "segments": pr.get("num_index_entries")},
             "srt": rel, "langue": "fr", "encodage": "UTF-8",
-            "outil": {"chaine": "st-ocr-pgs.py " + CHAINE_OCR, "script": VERSION, "ocr": tesseract_version(), "modele": "tessdata_best fra",
+            "outil": {"chaine": "st-ocr-pgs.py " + CHAINE_OCR, "post": POST, "brut": rel_rap[:-5] + ".brut.json.gz", "script": VERSION, "ocr": tesseract_version(), "modele": "tessdata_best fra",
                       "modele_sha256": modele_sha, "reseau": "aucun (unshare -n)" if isolement() else "non isolé (essai)"},
             "qualite": {k: q[k] for k in ("score", "statut", "repliques", "images", "ecart_pct", "inconnus_pct", "suspects", "vides",
                                           "points_recomptes", "lignes_italiques")},
@@ -866,6 +1322,42 @@ def traiter(ent, index, modele_sha, delai=None):
         return q
     finally:
         shutil.rmtree(travail, ignore_errors=True)
+
+
+def ecrire_brut(p, brut):
+    import gzip
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(p), prefix=".tmp-")
+    with os.fdopen(fd, "wb") as f, gzip.GzipFile(fileobj=f, mode="wb", mtime=0) as z:
+        z.write(json.dumps(brut, ensure_ascii=False).encode("utf-8"))
+    os.chmod(tmp, 0o644); os.replace(tmp, p)
+
+
+def lire_brut(p):
+    import gzip
+    try:
+        with gzip.open(p, "rb") as z:
+            return json.loads(z.read().decode("utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def repasser(x):
+    """Refait le post-traitement d'une entrée depuis sa lecture brute (sans relire la vidéo). -> rapport qualité, ou None."""
+    b = lire_brut(os.path.join(DONNEES, x["outil"].get("brut") or ""))
+    if not b or b.get("chaine") != CHAINE_OCR:
+        return None
+    reps, q = assembler(b)
+    ecrire_atomique(os.path.join(DONNEES, x["srt"]), srt(reps))
+    ech = [r["texte"] for r in reps[::max(1, len(reps) // 12)]][:12]
+    ancien = lire_json(os.path.join(DONNEES, x["rapport"]), {})
+    q.update({k: ancien[k] for k in ("duree_extraction_s", "duree_ocr_s", "taille_sup") if k in ancien})
+    ecrire_atomique(os.path.join(DONNEES, x["rapport"]), json.dumps(dict(q, cle=x["cle"], echantillon=ech), ensure_ascii=False, indent=1))
+    x["outil"]["post"] = POST
+    x["qualite"] = {k: q[k] for k in ("score", "statut", "repliques", "images", "ecart_pct", "inconnus_pct", "suspects", "vides",
+                                      "points_recomptes", "lignes_italiques")}
+    x["date"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return q
 
 
 def sauver_index(index):
@@ -917,6 +1409,7 @@ def principal(argv):
     ap.add_argument("--plafond-nuit", type=int, default=PLAFOND_NUIT)
     ap.add_argument("--limite", type=int, default=0); ap.add_argument("--charge-max", type=float, default=16.0)
     ap.add_argument("--box-muette-ok", action="store_true"); ap.add_argument("--debrid", action="store_true")
+    ap.add_argument("--oublier-echecs", action="store_true", help="avec --appliquer : oublie la mémoire des échecs des fichiers de la portée (reculs et abandons) et les retente")
     ap.add_argument("--ordre", choices=("recent", "ancien"), default="recent", help="recent : la saison la plus récente d'abord")
     a = ap.parse_args(argv)
     modes = [m for m in a.modes.split(",") if m in ("complet", "forcee")]
@@ -973,6 +1466,8 @@ def principal(argv):
         journal(json.dumps({k: res[k] for k in ("fichiers", "comptes", "titres_concernes")}, ensure_ascii=False, indent=1))
         return 0
     etats = [(etat_de(e, index), e) for e in inv]
+    for _s, e in etats:
+        e["statut_actuel"] = ((index["entrees"].get(e["cle"]) or {}).get("qualite") or {}).get("statut")
     compte = {}
     for s_, _e in etats:
         compte[s_] = compte.get(s_, 0) + 1
@@ -985,7 +1480,29 @@ def principal(argv):
         p = e.get("piste") or {}
         journal("  %-12s %-28s %s piste %-4s %s" % (s_, e["cle"], etiquette(e), p.get("id", "-"),
                                                   e["raison"] if s_ == "non-concerne" else (p.get("properties", {}).get("track_name") or "")))
+    echecs = lire_echecs()
+    if a.appliquer and a.oublier_echecs:
+        oublies = [e["cle"] for _s, e in etats if e["cle"] in echecs]
+        for c_ in oublies:
+            echecs.pop(c_)
+        if oublies:
+            sauver_echecs(echecs)
+        journal("mémoire des échecs : %d entrée(s) oubliée(s) dans la portée" % len(oublies))
+    retenus = []                               # fichiers à faire que la mémoire des échecs retient : ni tentés, ni comptés dans la limite
+    for s_, e in etats:
+        if s_ in ("a-faire", "perime", "a-ameliorer"):
+            r_ = retenue(e, echecs)
+            if r_:
+                retenus.append((r_, e, echecs[e["cle"]]))
+    cles_retenues = {e["cle"] for _r, e, _x in retenus}
+    dire_echecs(retenus)
     if a.simuler:
+        prio = priorites()
+        f = sorted([(s_, e) for s_, e in etats if s_ in ("a-faire", "perime", "a-ameliorer") and e["cle"] not in cles_retenues],
+                   key=lambda se: cle_priorite(se[1], se[0], prio, a.ordre))
+        journal("ordre de la file (%d ; groupes 0 séries en cours, 1 films récents, 2 le reste, 3 à améliorer) :" % len(f))
+        for s_, e in f[:a.limite or 25]:
+            journal("  g%d %-12s %-28s %s" % (cle_priorite(e, s_, prio, a.ordre)[0], s_, e["cle"], (e.get("serie") or e.get("titre") or "")[:50]))
         return 0
 
     # orphelins : plus de piste image française concernée (fichier remplacé) -> le SRT n'a plus lieu d'être
@@ -998,9 +1515,19 @@ def principal(argv):
             journal("  retiré (plus concerné) : %s" % e["cle"])
     sauver_index(index)
     modele = verifier_modele()
-    a_faire = [e for s_, e in etats if s_ in ("a-faire", "perime")]
-    sg = -1 if a.ordre == "recent" else 1
-    a_faire.sort(key=lambda e: (e["mode"] == "forcee", e["type"], sg * (e["saison"] or 0), e["episode"] or 0, e["id"]))
+    # post-traitement amélioré : refait depuis la lecture brute gardée, sans relire la vidéo (quelques secondes, hors plafond de nuit)
+    for s_, e in etats:
+        if s_ == "a-repasser":
+            q = repasser(index["entrees"][e["cle"]])
+            journal("  repassé (post %s) : %s %s" % (POST, e["cle"], q and q["statut"]))
+    sauver_index(index)
+    prio = priorites()
+    a_faire = [(s_, e) for s_, e in etats if s_ in ("a-faire", "perime", "a-ameliorer") and e["cle"] not in cles_retenues]
+    a_faire.sort(key=lambda se: cle_priorite(se[1], se[0], prio, a.ordre))
+    if a_faire:
+        journal("file : %s" % ", ".join("%s(g%d)" % (e["cle"], cle_priorite(e, s_, prio, a.ordre)[0]) for s_, e in a_faire[:12])
+                + (" ..." if len(a_faire) > 12 else ""))
+    a_faire = [e for _s, e in a_faire]
     if a.limite:
         a_faire = a_faire[:a.limite]
     faits = erreurs = 0
@@ -1021,6 +1548,8 @@ def principal(argv):
         try:
             q = traiter(e, index, modele, (secondes_avant_fin() + 600) if a.nuit else None)
             sauver_index(index)
+            if echecs.pop(e["cle"], None) is not None:        # réussi : l'ancien échec (autre version du fichier, recul écoulé) est oublié
+                sauver_echecs(echecs)
             faits += 1; nuit["faits"] += 1
             ecrire_atomique(os.path.join(DONNEES, "nuit.json"), json.dumps(nuit))
             journal("  %s score %.1f, %d répliques / %d images, inconnus %.2f %%, suspects %d, points recomptés %d, lignes en italique %d (%.0f s + %.0f s)"
@@ -1029,7 +1558,14 @@ def principal(argv):
         except Exception as x:   # un fichier raté n'arrête pas les autres
             erreurs += 1
             journal("  ERREUR : %s" % str(x)[:300])
-    journal("fini : %d traités, %d erreurs" % (faits, erreurs))
+            try:
+                m_ = noter_echec(e, echecs, x); sauver_echecs(echecs)
+                journal("  échec n° %d : %s" % (m_["echecs"], "ABANDONNÉ (plus repris ; --oublier-echecs pour réessayer)" if m_["abandonne"]
+                                                else "pas de reprise avant %d jour(s)" % m_["recul_jours"]))
+            except Exception as x2:   # la mémoire des échecs ne doit jamais arrêter la file
+                journal("  mémoire des échecs non écrite : %s" % str(x2)[:200])
+    journal("fini : %d traités, %d erreurs%s" % (faits, erreurs, (" ; %d en recul, %d abandonné(s)" % (
+        sum(r == "recul" for r, _e, _x in retenus), sum(r == "abandonne" for r, _e, _x in retenus))) if retenus else ""))
     return 5 if erreurs else 0
 
 

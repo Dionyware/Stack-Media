@@ -65,7 +65,7 @@ def main(a):
     seul = TOUTES
     if "--seulement" in a:
         seul = [x for x in a[a.index("--seulement") + 1].split(",") if x in TOUTES]
-    import donnees, sagas, calendrier, reprises, ensemble, ce_soir, sante, fiches, nouveau, pour_toi, recap, demandes, vus_profils
+    import donnees, sagas, calendrier, reprises, ensemble, ce_soir, sante, fiches, nouveau, pour_toi, recap, demandes, vus_profils, completude
     global AFFICHES
     AFFICHES = F.affiches_locales()
     ecrire = mode == "--appliquer"
@@ -198,6 +198,10 @@ def main(a):
             else:
                 sorties["fiches/index.json"] = _json({"genere": F.date_courte(D.auj), "forme": "cles[] : fiches présentes (fiches/<cle>.json)", "cles": sorted(fi)})
                 registre = None
+            # fiches-completes-20261228 : taux de remplissage des fiches, mesuré tout seul à chaque passage
+            c_ = faire("completude", lambda: completude.calculer(fi, imgs, completude.metas(), F.lire_json(os.path.join(F.SORTIE, "completude.json"), {})))
+            if c_:
+                sorties["completude.json"] = _json(c_)
             sorties["personnes.json"] = _json({"genere": F.date_courte(D.auj), "forme": "realisateurs|acteurs{nom: [cle]} (au moins 2 titres chez toi, plus récents d'abord)",
                                                **pers})
     if "pour-toi" in seul:

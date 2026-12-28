@@ -1,8 +1,10 @@
+# planning-nuit-20261228 : 04:20 -> 04:27 : à 04:20 la box recevait aussi la sauvegarde de la box (:20) ; series-montee part aussi à 04:20.
+# Retour : git revert du commit planning-nuit-20261228, recopie dans /etc/systemd/system, systemctl daemon-reload.
 [Unit]
-Description=Trailarr : liaison Kodi (04:20, 14:00, 21:30)
+Description=Trailarr : liaison Kodi (04:27, 14:00, 21:30)
 
 [Timer]
-OnCalendar=*-*-* 04:20:00
+OnCalendar=*-*-* 04:27:00
 OnCalendar=*-*-* 14:00:00
 OnCalendar=*-*-* 21:30:00
 RandomizedDelaySec=120

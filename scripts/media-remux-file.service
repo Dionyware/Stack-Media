@@ -6,7 +6,13 @@ OnFailure=media-notifier-echec@%n.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 -I /srv/media-stack/scripts/qualite/file-remux.py --appliquer
+# planning-nuit-20261228 : verrou commun de nuit /run/media-nuit-gpu.lock (tâches GPU et gros lecteurs, une à la fois).
+# flock attend au plus 2700 s ; s'il n'a pas le verrou : code 75 = passage sauté sans échec (repris la nuit suivante),
+# trace « délai expiré » au journal (--verbose). ExecStartPre + : crée le fichier hors bac à sable (ProtectSystem=strict).
+# Retour : git revert du commit planning-nuit-20261228, recopie dans /etc/systemd/system, systemctl daemon-reload.
+ExecStartPre=+/usr/bin/touch /run/media-nuit-gpu.lock
+ExecStart=/usr/bin/flock -o --verbose -w 2700 -E 75 /run/media-nuit-gpu.lock /usr/bin/python3 -I /srv/media-stack/scripts/qualite/file-remux.py --appliquer
+SuccessExitStatus=75
 Nice=19
 IOSchedulingClass=idle
 TimeoutStartSec=2h

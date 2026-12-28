@@ -119,7 +119,7 @@ a = R.a_choisir()
 c0 = a["films"][0]
 verifier("À choisir : la carte porte la ligne de perte (défaut et autre), les manques sont listés", "l'édition IMAX" in c0["perte"]["ligne"]
          and "Pas encore comparé" in c0["autre"]["perte"]["ligne"] and "634649-abcdef" in a["manques"])
-js = lire("regarder.js")
+js = lire("regarder.js") + (lire("regarder_feuille.js") if os.path.exists(os.path.join(APP, "regarder_feuille.js")) else "")   # vague 3 (poids) : cartes « À choisir » passées dans regarder_feuille.js (second paquet)
 c1 = a["films"][1]
 verifier("carte complète de la station : « Tu perds : la VF, l'édition IMAX », rien de « non comparé », états passés", c1["perte"]["ligne"] == "Tu perds : la VF, l'édition IMAX."
          and c1["a_confirmer"] and c1["a_revoir"] == "Fichier sans version originale." and c1["pertes"] == ["vf", "edition"])

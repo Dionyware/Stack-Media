@@ -4,6 +4,8 @@ Le code de ntfy_regroupe est extrait de serveur.py et exécuté avec un ntfy fac
 Vérifie : une suite (sequence_id) par titre et par sorte, des messages qui s'accumulent au lieu de se doubler, une nouvelle suite
 après la fenêtre de 5 min, des titres différents jamais mélangés."""
 import os, re, secrets, sys, threading, time
+import os as _os_choix, tempfile as _tmp_choix
+_os_choix.environ["NOTIF_CHOIX_ETAT"] = _os_choix.path.join(_tmp_choix.mkdtemp(prefix="notif-choix-"), "choix.json")     # jamais /data de la station : le second passage de l'essai se taisait
 
 SRV = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "config", "demandes", "app", "serveur.py")
 src = open(SRV, encoding="utf-8").read()

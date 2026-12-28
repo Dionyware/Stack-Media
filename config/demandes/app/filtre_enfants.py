@@ -2,7 +2,8 @@
 """filtre_enfants : filtre COMMUN du profil Enfants, posé à la sortie de toute réponse JSON d'un GET /w/* (pwa-suite-20261224, lot Cohérence ; stdlib seule).
 Avant, chaque module filtrait (ou oubliait : /w/demandes, /w/medias/index, /w/serie/saisons, /w/foyer/semaine, /w/intel/journal). Une seule règle :
   1. liste d'exclusion manuelle (portail.exclu) : jamais ;
-  2. titre de la médiathèque : la marque « enfants » de sa fiche (fonctions/fiches/index.json) décide ;
+  2. titre de la médiathèque : sans la marque « enfants » de sa fiche (fonctions/fiches/index.json), jamais ; avec elle, la règle 3 s'applique aussi
+     (parcours-20261227 : la marque suit les genres de Radarr/Sonarr, la fiche ceux de TMDb ; 3 titres sur 302 étaient proposés puis refusés) ;
   3. titre d'ailleurs : règles de la fiche (options.ok_enfants_complet), gardées en mémoire ; dans le doute, retiré.
 garde(h, chemin)  : une demande SUR un titre refusé (?type=&tmdb=) s'arrête avant le module.
 filtrer(h, corps) : les titres refusés sont retirés des listes, des tables et des champs. Rien n'est écrit."""
@@ -15,6 +16,7 @@ GENRES = {"movie": "movie", "film": "movie", "films": "movie", "tv": "tv", "seri
 CLE = re.compile(r"(movie|film|tv|serie)[-:|]([1-9]\d{0,8})(?![\d])")
 VIDES = {"/w/foyer/semaine": {"ok": True, "semaine": "", "profils": {}}, "/w/foyer/suivis": {"ok": True, "profils": {}}, "/w/intel/journal": {"ok": True, "lignes": []},
          "/w/sante": {"ok": True, "pret": False, "lignes": []},
+         "/w/chaine": {"ok": True, "etapes": []},      # chaine-page-20261228 : même règle que /w/sante (l'onglet Bilan n'existe pas pour les enfants)
          "/w/mobile/diagnostic": {"ok": True, "derniers": [], "dernier_echec": None, "bilan_24h": {}},      # pwa-verif-20261226 : titres sans numéro, non filtrables
          "/w/mes-disques": {"ok": False, "refuse": True, "message": "Cet écran est réservé aux adultes."},      # lot « Mes disques » : la route refuse aussi elle-même
          "/w/retour": {"ok": False, "disponible": False}, "/w/a-choisir": {"ok": False, "films": [], "message": "Réservé aux profils adultes."},
@@ -52,19 +54,87 @@ def _marques():
         return _IDX["v"]
 
 
-def refuse(genre, tmdb, *titres):
+def _regle(genre, tmdb):
+    """Règle de la fiche -> True si le titre est refusé."""
+    o = sys.modules.get("options")
+    return not (o.ok_enfants_complet(genre, tmdb) if o else sys.modules["portail"].ok_enfants(genre, tmdb))
+
+
+# Titres marqués « enfants » : verdicts calculés par UN fil à part, tous ensemble. Une réponse n'attend jamais Ombi titre par titre : au plus ATTENTE
+# secondes en tout au premier passage. Verdict inconnu ou en échec : refusé. Un verdict périmé sert encore pendant qu'il est refait.
+OK_TTL, REFUS_TTL, ATTENTE = 6 * 3600, 600, 1.5
+_ENF, _FILE, _COND, _FIL = {}, {}, threading.Condition(), {"vivant": False, "debut": 0.0}
+
+
+def _travail():
+    while True:
+        with _COND:
+            if not _FILE:
+                _FIL["vivant"] = False
+                _COND.notify_all()
+                return
+            k = next(iter(_FILE))
+        try:
+            r = _regle(*k)
+        except Exception:
+            r = True
+        with _COND:
+            _ENF[k] = (time.time(), r)
+            _FILE.pop(k, None)
+            _COND.notify_all()
+
+
+def _verdict(k, marques, attendre=True):
+    t = time.time()
+    with _COND:
+        c = _ENF.get(k)
+        if c and t - c[0] <= (REFUS_TTL if c[1] else OK_TTL):
+            return c[1]
+        for x, m in marques.items():      # le même passage prépare tous les titres marqués
+            e = _ENF.get(x)
+            if m and (not e or t - e[0] > (REFUS_TTL if e[1] else OK_TTL)):
+                _FILE[x] = 1
+        if not _FIL["vivant"]:
+            _FIL.update(vivant=True, debut=time.monotonic())
+            threading.Thread(target=_travail, daemon=True, name="filtre-enfants").start()
+        if c or not attendre:
+            return c[1] if c else True
+        _COND.wait_for(lambda: k in _ENF or not _FIL["vivant"], max(0.0, _FIL["debut"] + ATTENTE - time.monotonic()))
+        c = _ENF.get(k)
+        return c[1] if c else True
+
+
+def prechauffer():
+    """Une fois par démarrage, à la première réponse d'un adulte : les verdicts se préparent à part ; cette réponse n'attend rien."""
+    if _FIL.get("prechauffe"):
+        return
+    _FIL["prechauffe"] = True
+
+    def f():
+        try:
+            M = _marques()
+            k = next((x for x, m in M.items() if m), None)
+            if k:
+                _verdict(k, M, False)
+        except Exception as e:
+            print("filtre_enfants (préparation) : %s" % type(e).__name__, flush=True)
+    threading.Thread(target=f, daemon=True, name="filtre-enfants-debut").start()
+
+
+def refuse(genre, tmdb, *titres, attendre=True):
+    """attendre=False : écran d'un adulte (« Ce soir », groupe avec les enfants) : jamais d'attente, un verdict inconnu vaut refus."""
     P = sys.modules.get("portail")
     if not P or P.exclu(genre, tmdb, *[t for t in titres if isinstance(t, str)]):
         return True
-    m = _marques().get((genre, tmdb))
+    M = _marques()
+    m = M.get((genre, tmdb))
     if m is not None:
-        return not m
+        return not m or _verdict((genre, tmdb), M, attendre)
     k, c = (genre, tmdb), _MEMO.get((genre, tmdb))
     if c and time.time() - c[0] < 21600:
         return c[1]
     try:
-        o = sys.modules.get("options")
-        r = not (o.ok_enfants_complet(genre, tmdb) if o else P.ok_enfants(genre, tmdb))
+        r = _regle(genre, tmdb)
     except Exception:
         return True
     if len(_MEMO) > 4000:
@@ -143,7 +213,10 @@ def garde(h, chemin):
 
 def filtrer(h, corps):
     chemin = h.path.split("?")[0]
-    if not chemin.startswith("/w/") or not isinstance(corps, (dict, list)) or not actif(h):
+    if not chemin.startswith("/w/") or not isinstance(corps, (dict, list)):
+        return corps
+    if not actif(h):
+        prechauffer()
         return corps
     if chemin in VIDES:
         return VIDES[chemin]

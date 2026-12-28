@@ -1,0 +1,27 @@
+# alertes-veille-20261228 : trois alertes qui INFORMENT seulement (veille de purge de la corbeille Radarr/Sonarr au passage de 18:00,
+# boucles de remplacement sur 24 h, grosses lectures AllDebrid sur 60 min). API des *arr en GET seulement ; corbeille en lstat seulement
+# (ProtectSystem=strict : tout est en lecture seule sauf l'état). Notifications par lib_commun.ntfy.
+# Retour : systemctl disable --now media-alertes-veille.timer ; rm /etc/systemd/system/media-alertes-veille.{service,timer} ;
+# systemctl daemon-reload ; scripts/alertes-veille.py --retour
+[Unit]
+Description=Alertes de veille : purge de la corbeille, boucles de remplacement, grosses lectures AllDebrid (alertes-veille-20261228)
+After=docker.service
+OnFailure=media-notifier-echec@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /srv/media-stack/scripts/alertes-veille.py --appliquer
+TimeoutStartSec=300
+Nice=10
+IOSchedulingClass=idle
+StateDirectory=media-alertes-veille
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+StandardOutput=journal
+StandardError=journal

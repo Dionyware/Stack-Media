@@ -1,6 +1,14 @@
 {
  "_lisezmoi": "Causes connues des échecs d'unités, lues par scripts/journal-erreurs-unites.py. motif = expression régulière sur le nom de l'unité ; resultat / detail (facultatifs) restreignent ; jusqu_au = heure de la correction : un échec POSTÉRIEUR n'est pas couvert (la correction n'a pas suffi) et redevient « non corrigé ». statut : « corrigé » par défaut, « attendu » pour un échec voulu par un essai, « mise au point » pour un essai d'agent en cours d'écriture.",
  "causes": [
+  {"motif": "^media-tests-nuit\\.service$", "resultat": "exit-code", "detail": "exited 2/", "jusqu_au": "2026-12-28T16:00:00",
+   "cause": "28/12 12:36 : rien de cassé. Un essai lourd lancé à la main à 12:05 tenait le verrou « une seule suite à la fois » ; la suite de l'unité a attendu 30 min puis a renoncé avec le code 2, compté comme un échec (notification OnFailure, « non corrigé » au bilan)",
+   "correction": "tout-lancer.py sort en 75 quand une autre suite tient le verrou : passage sauté, comme pour le verrou commun de nuit (SuccessExitStatus=75 déjà dans l'unité) ; chaine-nuit-perf-20261228",
+   "preuve": "journalctl -u media-tests-nuit : « une autre suite complète tourne sur la machine (pid 2179809, essai lourd bash, depuis 12:05) : rien lancé » ; scripts/tests/suite-verrou-test.py"},
+  {"motif": "^media-bilan-sante\\.service$", "resultat": "timeout", "jusqu_au": "2026-12-28T16:00:00",
+   "cause": "28/12 11:06 : le contrôle du montage AllDebrid (« timeout 15 ls -1 » sur la racine) a laissé un « ls » bloqué sur le montage FUSE, insensible à SIGKILL ; le script avait fini en 21 s mais systemd a attendu ce reste (stop-sigterm, final-sigterm) et a classé l'unité en « timeout »",
+   "correction": "sonde refaite (bilan-streaming-20261228, commit dd002c1 : readdir seul dans un sous-processus à part, jamais attendu, pas de nouvel essai tant qu'un ancien est figé) ; KillMode=process dans media-bilan-sante.service : systemd n'attend plus un sous-processus bloqué (chaine-nuit-perf-20261228, À INSTALLER)",
+   "preuve": "journalctl -u media-bilan-sante --since '2026-12-28 11:00' : « Killing process 973107 (ls) with signal SIGKILL », « Processes still around after SIGKILL. Ignoring », « Failed with result 'timeout' », 429 ms de CPU sur 5 min 19"},
   {"motif": "^media-greys-retrait\\.service$", "resultat": "timeout", "jusqu_au": "2026-12-25T06:14:22",
    "cause": "l'unité de retrait s'archivait elle-même puis rechargeait systemd pendant son passage : réglages perdus (délai par défaut, déjà dépassé), tuée",
    "correction": "rechargement différé de 90 s après la fin de l'unité (scripts/retrait-unite-echue.sh, commit 1e14878) ; retrait vérifié terminé (fichiers archivés, commit 3653adf)",

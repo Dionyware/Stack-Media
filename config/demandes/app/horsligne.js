@@ -146,6 +146,7 @@ async function envoyer(c){
   LS.set("hl:mesure:t",String(t));
   try{if(navigator.storage&&navigator.storage.estimate){const e=await navigator.storage.estimate();c.stock_mo=Math.round((e.usage||0)/1e5)/10;c.quota_mo=Math.round((e.quota||0)/1e5)/10}}catch(e){}
   try{let n=0;for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);n+=k.length+(localStorage.getItem(k)||"").length}c.local_ko=Math.round(n*2/1024)}catch(e){}
+  try{if(navigator.storage&&navigator.storage.persisted)c.persiste=!!(await navigator.storage.persisted())}catch(e){}   /* vague 3 reste (28/12) : seulement si le navigateur le dit */
   Object.assign(c,{appareil:appareil(),lieu:lieu(),installe:installe()});
   try{fetch("/w/journal-mesure",{method:"POST",credentials:"same-origin",keepalive:true,headers:{"Content-Type":"application/json","X-Requested-With":"demandes"},body:JSON.stringify(c)}).catch(()=>{})}catch(e){}
   return true;
@@ -178,7 +179,9 @@ async function reglages(f){
   let d=null;try{const r=await fetch("/w/mesures?appareil="+appareil(),{credentials:"same-origin",cache:"no-store"});if(r.ok)d=await r.json()}catch(e){}
   for(let i=0;i<12&&!c.querySelector(".in-station .d-liste")&&f.open;i++)await new Promise(r=>setTimeout(r,250));   /* la rubrique « La station » arrive à part */
   if(c.querySelector(".hl-mes")||!f.open)return;
-  const non=coupe(),ligne=d&&d.ok&&d.texte?`<div class="d-ligne hl-mes-l">${ic_("smartphone")}<span class="d-lib">${e_(d.texte)}${d.detail?`<small>${e_(d.detail)}</small>`:""}</span></div>`:"";
+  /* vague 3 reste (28/12) : seconde ligne (installée, place, copies protégées, retour) ; sans mesure encore, on le dit au lieu de ne rien montrer */
+  const non=coupe(),ligne=d&&d.ok&&d.texte?`<div class="d-ligne hl-mes-l">${ic_("smartphone")}<span class="d-lib">${e_(d.texte)}${d.detail?`<small>${e_(d.detail)}</small>`:""}${d.etat?`<small class="hl-mes-etat">${e_(d.etat)}</small>`:""}</span></div>`
+    :d&&d.ok&&!d.n&&!non?`<div class="d-ligne hl-mes-l">${ic_("smartphone")}<span class="d-lib">Pas encore de mesure sur cet appareil<small>La prochaine ouverture de l'application la fera.</small></span></div>`:"";
   m.innerHTML=`<div class="d-seg" role="radiogroup" aria-label="Mesurer l'ouverture sur cet appareil">${[["oui","Mesurer l'ouverture"],["non","Ne pas mesurer"]].map(([v,l])=>`<button type="button" role="radio" data-hl-mes="${v}" aria-checked="${(non?"non":"oui")===v}">${l}</button>`).join("")}</div>`;
   m.addEventListener("click",ev=>{const b=ev.target.closest("[data-hl-mes]");if(!b)return;ev.stopPropagation();
     if(b.dataset.hlMes==="non")LS.set("mesures","non");else LS.del("mesures");

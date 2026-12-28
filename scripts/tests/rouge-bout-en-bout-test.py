@@ -115,7 +115,8 @@ verifier("bilan : santé voit le rouge", s["tests"] and s["tests"][1] == 1 and s
 NEUTRE = {"sauvegarde_age_h": 1.0, "test_sauvegarde": "ok", "restaurations": [], "pool": (50, 1000.0), "trident": (50, 1000.0),
           "disques_veille": None, "controle": None, "preuve": None, "garde_espace": None, "liens_veille": None, "plafond_nuit": None,
           "box_absence": [], "unites_ko": [], "dv_perdu": None, "regles_qualite": None, "superviseur": None, "son_animation": None, "rattrapage": None,
-          "erreurs_unites": None, "sonarr_memoire": None, "signalements": None}
+          "erreurs_unites": None, "sonarr_memoire": None, "signalements": None,
+          "chaine_nuit": None}   # chaine-nuit-perf-20261228
 verifier("bilan : santé neutre complète (aucune clé nouvelle de sante() oubliée)", not (set(s) - set(NEUTRE) - {"tests"}))
 b = bm.composer({"debut": debut, "fin": time.time(), "erreurs": [], "messages": msgs, "arr": None, "langue": {}, "sante": dict(NEUTRE, tests=s["tests"])})
 verifier("bilan : « tests 1/2 » dans la ligne de santé", "tests 1/2" in b["texte"])

@@ -304,11 +304,26 @@ def regler_rss(app, nom_idx, actif):
     return False
 
 
+ESSAIS_BASE, PAUSE_BASE = 3, 1.0     # chaine-import-20261228 : base Prowlarr verrouillee un instant (ecriture en cours) -> nouvel essai
+
+
+def prises_heure_sure():
+    """prises_heure() avec ESSAIS_BASE essais espaces de PAUSE_BASE s. Du 19 au 28/12/2026 : 6 passes sur ~2 500 ont saute la garde
+    du quota sur une seule lecture refusee (OperationalError). La derniere erreur est relancee telle quelle."""
+    for essai in range(ESSAIS_BASE):
+        try:
+            return prises_heure()
+        except sqlite3.OperationalError:
+            if essai == ESSAIS_BASE - 1:
+                raise
+            time.sleep(PAUSE_BASE)
+
+
 def garde_quota(e, simuler):
     try:
-        compte = prises_heure()
+        compte = prises_heure_sure()
     except sqlite3.Error as ex:
-        log('quota : prowlarr.db illisible (%s), rien change' % type(ex).__name__)
+        log('quota : prowlarr.db illisible (%s) apres %d essais, rien change' % (type(ex).__name__, ESSAIS_BASE))
         return
     for nom, n in compte.items():
         en_pause = nom in e['pauses']

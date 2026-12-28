@@ -9,10 +9,23 @@ Rien n'est mesuré deux fois : le bilan RELIT les contrôles existants (lecture 
   tâches ................ systemctl (unités media-* en échec ; dernier passage des minuteries importantes)
   disques ............... /var/lib/media-disques (scripts/disques-veille.py : état, quarantaines, relevés), seuils de config/seuils-espace.json
   SSD ................... /var/lib/media-ssd-usure/historique.csv (scripts/ssd-usure.sh, chaque lundi)
-  AllDebrid ............. lecture de la racine du montage Decypharr (délai borné) ; erreurs du journal de media-decypharr classées sans
+  AllDebrid ............. bilan-streaming-20261228 : état de media-decypharr (docker inspect), montage présent (/proc/self/mountinfo),
+                          API rc de rclone (core/stats, vfs/stats, mount/listmounts ; un docker exec, code de debrid-releve.py) et
+                          « le montage répond » : RACINE seulement (ls -f, sans récursion ni stat), sous-processus tué au bout de
+                          5 s (rouge « figé » ; orange « lent » au-delà de 3 s ; pas de nouvel essai tant qu'un précédent est bloqué) ;
+                          erreurs du journal de media-decypharr classées sans
                           jamais recopier un message (ni clé, ni lien) : rafraîchissement du montage (« vfs/forget », « refresh
                           directory » : orange à partir de 3 échecs de suite), montage/démontage (relance de nuit : détail seulement),
                           lecture (tout le reste, 1 h : orange dès la première)
+  lectures AllDebrid .... releve-debrid-20261228 : octets téléchargés depuis AllDebrid sur 24 h glissantes et premier lecteur nommé, relus
+                          dans les relevés de scripts/debrid-releve.py (DEBRID_RELEVE_DOSSIER, défaut /var/lib/media-debrid-releve ;
+                          API rc de rclone et /proc, rien lu sur le montage). Vert sous 150 Go, orange au-delà ; orange aussi si le
+                          relevé n'est pas installé ou s'est arrêté (plus de 10 min).
+  tâches de nuit ........ durees-taches-20261228 : exécutions des unités media-*.service relevées par scripts/durees-taches.py
+                          (DUREES_TACHES_DOSSIER, défaut /var/lib/media-durees ; systemctl show toutes les 15 min, le journal n'en
+                          garde rien). Nuit jugée : 00:00-07:00 du jour. Orange si une tâche a échoué, si une durée dépasse 3 fois la
+                          médiane de sa tâche sur 7 jours (et d'au moins 1 min), ou si deux tâches LOURDES se sont chevauchées ; orange
+                          aussi si le relevé n'est pas installé ou s'est arrêté (plus d'1 h). Sinon vert, avec la tâche la plus longue.
   sous-titres téléphone . OCR des sous-titres en image (scripts/st-ocr-pgs.py) : donnees/st-ocr/index.json (faits, à revoir),
                           inventaire.json (à traiter), nuit.json (dernière nuit) ; plafond par nuit lu dans media-st-ocr.service
   notifications ......... cache du serveur ntfy (24 h, sujets du téléphone et du bilan, comme homepage-etat.py) compté par catégorie ;
@@ -22,6 +35,8 @@ Rien n'est mesuré deux fois : le bilan RELIT les contrôles existants (lecture 
   unités hors dépôt ..... fichiers media-* de /etc/systemd/system absents des fichiers SUIVIS par git sous scripts/ (sous-dossiers compris,
                           hors archives/ et tests/) ou non classés dans installation/serveur/kit.py (ESSENTIEL, COMPLET, PROPRES_STATION,
                           lus par analyse du texte, sans exécuter kit.py)
+  remise en route ....... /var/lib/media-garde/suites.json (scripts/garde/auto-reparation.py, toutes les 3 min) : pile restée à terre après un
+                          démarrage raté, services lancés avec un code plus ancien que le dépôt, surveillances éphémères (systemd-run)
   sous-titres FR ........ scripts/bazarr-prioritaires.py --couverture (lecture seule ; résultat gardé 3 h pour ne pas réinterroger la box)
   traductions Lingarr ... /var/lib/media-st-traduire/journal.log et etat.json (scripts/st-traduire-nuit.py)
   Garder sur le disque .. config/demandes/data/rapatriement/etat.json et avancement.json (LECTURE seule)
@@ -33,6 +48,10 @@ Rien n'est mesuré deux fois : le bilan RELIT les contrôles existants (lecture 
                           /var/lib/media-disques/releves.jsonl (disques-veille.py, déplacements entre disques neutralisés), le reste dans
                           BILAN_SANTE_DOSSIER/place.jsonl : relevé quotidien (statvfs, du borné de /srv/media-stack et de Docker) écrit au
                           premier passage --appliquer après minuit. Vert > 90 j, orange < 90 j, rouge < 14 j.
+  demandes en route ..... bilan-chaine-20261228 : scripts/demandes-en-route.py --json (lecture seule : 4 GET à Radarr et Sonarr), dans un
+                          sous-processus borné à 30 s. Vert si rien n'est bloqué (ou depuis moins de 2 h), orange si un élément est
+                          bloqué (avertissement ou erreur dans la file, import sans fin) depuis plus de 2 h, rouge au-delà de 24 h ;
+                          orange aussi si le relevé échoue, dépasse le délai ou si Radarr ou Sonarr ne répond pas.
   box ................... JSONRPC.Ping par lib_commun.kodi_rpc (lecture seule ; rien n'est envoyé pendant la pause d'absence)
 
 Usage :
@@ -73,6 +92,16 @@ OCR_DONNEES = PILE + "/donnees/st-ocr"
 OCR_PLAFOND_DEFAUT = 10                                   # PLAFOND_NUIT de st-ocr-pgs.py si l'unité ne le dit pas
 RAFRAICHI_SUITE_S = 30 * 60                               # deux échecs de rafraîchissement à moins de 30 min = « de suite »
 RAFRAICHI_SEUIL = 3
+LECTURES_SEUIL_O = 150e9                                  # releve-debrid-20261228 : « Lectures AllDebrid » orange au-delà, sur 24 h
+LECTURES_VIEUX_S = 10 * 60                                # relevé (toutes les 30 s) jugé arrêté au-delà
+# bilan-streaming-20261228 : « Streaming AllDebrid » ne lit plus que la RACINE du montage, sans récursion, dans un sous-processus tué au bout de
+# SONDE_DELAI_S ; le reste vient de l'API rc de rclone (debrid-releve.py), de docker inspect et de /proc/self/mountinfo.
+SONDE_DELAI_S = 5                                         # au-delà : « montage figé » (rouge)
+SONDE_LENT_S = 3                                          # au-delà : « lent » (orange)
+MONTAGE_HOTE = os.environ.get("BILAN_SANTE_MONTAGE_DEBRID", "/srv/media/debrid/alldebrid")
+MONTAGE_CONTENEUR = "/mnt/debrid/alldebrid"               # le même, vu par rclone dans media-decypharr (mount/listmounts)
+CONTENEUR_DEBRID = "media-decypharr"
+METHODES_RC = (("core/stats", "{}"), ("vfs/stats", "{}"), ("mount/listmounts", "{}"))
 # Place à venir (place-disques-20261228) : relevé quotidien léger dans DOSSIER/place.jsonl (premier passage --appliquer après minuit, statvfs
 # + du borné de /srv/media-stack et de Docker) ; pool et Trident relus d'abord dans les relevés de disques-veille.py (rien n'est refait).
 PLACE_FICHIER = "place.jsonl"
@@ -80,6 +109,14 @@ PLACE_GARDE = 400                                         # relevés gardés (pl
 PLACE_ORANGE_J, PLACE_ROUGE_J = 90, 14                    # vert au-delà de 90 jours, orange sous 90, rouge sous 14
 PLACE_MARGE_SYSTEME_GO = 50                               # NVMe « plein » sous 50 Go libres (journal, Docker et mises à jour en ont besoin)
 PLACE_STABLE_GO_J = 0.5                                   # en dessous, le volume est dit stable
+# place-corbeille-20261228 : le rythme du pool est calculé SANS la corbeille Radarr/Sonarr (purgée au bout de CORBEILLE_JOURS : réserve qui se
+# libère, pas une croissance durable) ni le cache VFS de Decypharr (plafonné). Radarr et Sonarr : recycleBin = /data/library/.corbeille/{radarr,
+# sonarr} (= /srv/media/library, mergerfs d'une seule branche : le WD), recycleBinCleanupDays = 7 (relu dans leurs bases le 28/12). Mesure sur
+# le disque lui-même (pas à travers mergerfs) : find -P -xdev (liens non suivis : jamais le montage AllDebrid) et du -sx, bornés en durée.
+POOL_DISQUE = os.environ.get("BILAN_SANTE_POOL_DISQUE", "/mnt/media/hdd-wd6t")
+CORBEILLE_JOURS = 7
+PLACE_HISTO_MIN_J = 14                                    # en dessous : « estimation sur N jours » dans le détail
+RESERVES_DELAI_S = 60
 RELEVES_DISQUES = os.environ.get("BILAN_SANTE_RELEVES_DISQUES", "/var/lib/media-disques/releves.jsonl")
 TAILLES_NVME = (("media-stack", "/srv/media-stack", (PILE,)), ("docker", "Docker (images et conteneurs)", ("/var/lib/docker", "/var/lib/containerd")))
 EXT_UNITES = (".service", ".timer", ".path", ".socket", ".mount", ".slice")
@@ -343,31 +380,267 @@ def echecs_de_suite(instants, maintenant, ecart=RAFRAICHI_SUITE_S):
     return n, ev
 
 
-def juger_alldebrid(lisible, entrees, journal, maintenant):
+def _s(x):
+    return "moins de 0,1 s" if x < 0.1 else ("%.1f s" % x).replace(".", ",")
+
+
+def juger_alldebrid(faits, journal, maintenant):
+    """bilan-streaming-20261228. faits = {
+      "conteneur": {"etat": "running", "sante": "healthy"|"unhealthy"|"", "demarre": epoch, "redemarrages": n} ou None (docker muet),
+      "monte": True/False/None (montage fuse présent dans /proc/self/mountinfo : rien lu sur le montage),
+      "rc": {"core/stats": dict|None, "vfs/stats": dict|None, "mount/listmounts": dict|None} ou None (API rc de rclone),
+      "sonde": {"resultat": "ok"|"lent"|"fige"|"deja-fige"|"erreur"|"vide"|"non-tente", "entrees", "duree", "erreur", "depuis", "n"}}
+    (racine du montage seulement, sans récursion, délai SONDE_DELAI_S). Le journal de Decypharr est classé comme avant (aucun message
+    recopié). Rouge : Decypharr arrêté, montage absent, figé, en erreur ou vide. Orange : lent, API rc muette, montage non déclaré par
+    rclone, cache plein, Docker « unhealthy », erreurs de lecture, rafraîchissement en échec de suite."""
     c = classer_decypharr(journal, maintenant)
     suite, ev = echecs_de_suite(c["rafraichi"], maintenant)
     ev_h = [t for t in ev if maintenant - t <= 3600]
-    det = ["montage : %s" % ("lisible, %d entrées à la racine" % entrees if lisible else "ILLISIBLE"),
-           "rafraîchissement du montage (vfs/forget) : %d échec(s) en 1 h, %d de suite%s" % (
-               len(ev_h), suite, " (dernier %s)" % heure_fr(ev[-1], maintenant) if ev else ""),
-           "erreurs de lecture (1 h) : %d" % c["lecture"]]
+    ct, rc, so = faits.get("conteneur"), faits.get("rc") or {}, faits.get("sonde") or {}
+    monte = faits.get("monte")
+    stats, vfs, lm = rc.get("core/stats"), rc.get("vfs/stats"), rc.get("mount/listmounts")
+    rc_muet = not any(isinstance(x, dict) for x in (stats, vfs, lm))
+    det = []
+    if ct is None:
+        det.append("conteneur media-decypharr : état inconnu (docker ne répond pas)")
+    else:
+        det.append("conteneur media-decypharr : %s%s%s, %d redémarrage(s)" % (
+            "en marche" if ct.get("etat") == "running" else "ARRÊTÉ (%s)" % (ct.get("etat") or "?"),
+            {"healthy": ", sain", "unhealthy": ", EN MAUVAISE SANTÉ selon Docker", "starting": ", en démarrage"}.get(ct.get("sante") or "", ""),
+            ", démarré %s" % heure_fr(ct["demarre"], maintenant) if ct.get("demarre") else "", int(ct.get("redemarrages") or 0)))
+    det.append("montage sur la station : " + {True: "en place (fuse.rclone)", False: "ABSENT", None: "inconnu"}[monte])
+    r = so.get("resultat") or "non-tente"
+    det.append("racine du montage (sans parcourir les sous-dossiers, délai %d s) : " % SONDE_DELAI_S + {
+        "ok": "%d entrée(s), lue en %s" % (so.get("entrees") or 0, _s(so.get("duree") or 0)),
+        "lent": "%d entrée(s), lue en %s : LENTE" % (so.get("entrees") or 0, _s(so.get("duree") or 0)),
+        "fige": "FIGÉE, pas de réponse en %d s (contrôle arrêté)" % SONDE_DELAI_S,
+        "deja-fige": "FIGÉE : %d contrôle(s) précédent(s) bloqué(s) depuis %s, pas de nouvel essai" % (so.get("n") or 1, duree(so.get("depuis") or 0)),
+        "erreur": "EN ERREUR (%s)" % (so.get("erreur") or "?"),
+        "vide": "VIDE",
+        "non-tente": "non lue (montage absent)"}.get(r, r))
+    if rc_muet:
+        det.append("rclone (API rc) : ne répond pas")
+    else:
+        pts = [p.get("MountPoint") for p in ((lm or {}).get("mountPoints") or []) if isinstance(p, dict)]
+        declare = MONTAGE_CONTENEUR in pts if isinstance(lm, dict) else None
+        if isinstance(stats, dict):
+            det.append("rclone : %d lecture(s) en cours ; depuis son démarrage : %s téléchargés (%s/s en moyenne), %d erreur(s)" % (
+                len(stats.get("transferring") or []), go_fin(stats.get("bytes") or 0), go_fin(stats.get("speed") or 0), int(stats.get("errors") or 0)))
+        if declare is not None:
+            det.append("rclone : montage %s" % ("déclaré" if declare else "NON DÉCLARÉ (mount/listmounts)"))
+        if isinstance(vfs, dict):
+            dc = vfs.get("diskCache") or {}
+            det.append("cache VFS : %s sur %s, %d fichier(s)%s%s" % (
+                go_fin(dc.get("bytesUsed") or 0), go_fin((vfs.get("opt") or {}).get("CacheMaxSize") or 0), int(dc.get("files") or 0),
+                ", PLEIN" if dc.get("outOfSpace") else "", ", %d en erreur" % dc["erroredFiles"] if dc.get("erroredFiles") else ""))
+    det += ["rafraîchissement du montage (vfs/forget) : %d échec(s) en 1 h, %d de suite%s" % (
+                len(ev_h), suite, " (dernier %s)" % heure_fr(ev[-1], maintenant) if ev else ""),
+            "erreurs de lecture (1 h) : %d" % c["lecture"]]
     det += ["  %s : %d erreur(s)" % (s, n) for s, n in sorted(c["sources"].items())]
     if c["montage"]:
         det.append("montage / démontage (relance du montage) : %d erreur(s) en 1 h" % c["montage"])
     det.append("avertissements (1 h) : %d" % c["avert"])
     titre = "Streaming AllDebrid"
-    if not lisible:
-        return ligne("alldebrid", titre, "rouge", "Le montage AllDebrid ne se lit plus : les titres en streaming ne démarrent pas.", maintenant, det)
+    rouge = lambda p: ligne("alldebrid", titre, "rouge", p + " Les titres en streaming ne démarrent pas ou se bloquent.", maintenant, det)
+    if ct is not None and ct.get("etat") != "running":
+        return rouge("Decypharr est arrêté (%s) : le montage AllDebrid n'est plus servi." % (ct.get("etat") or "?"))
+    if monte is False:
+        return rouge("Le montage AllDebrid n'est plus en place sur la station.")
+    if r == "fige":
+        return rouge("Le montage AllDebrid est figé : sa racine ne répond pas en %d s." % SONDE_DELAI_S)
+    if r == "deja-fige":
+        return rouge("Le montage AllDebrid est figé depuis %s : le contrôle précédent attend toujours sa réponse." % duree(so.get("depuis") or 0))
+    if r == "erreur":
+        return rouge("Le montage AllDebrid ne répond plus (%s)." % (so.get("erreur") or "erreur"))
+    if r == "vide":
+        return rouge("Le montage AllDebrid répond, mais il est vide : Decypharr ne présente plus la bibliothèque.")
+    raisons = []
+    if r == "lent":
+        raisons.append("sa racine a mis %s à répondre (lent au-delà de %d s)" % (_s(so.get("duree") or 0), SONDE_LENT_S))
     if c["lecture"]:
-        return ligne("alldebrid", titre, "orange", "Le montage se lit, mais Decypharr a eu %d erreur(s) de lecture en une heure." % c["lecture"]
-                     + (" Le rafraîchissement du montage échoue aussi (%d fois de suite)." % suite if suite >= RAFRAICHI_SEUIL else ""), maintenant, det)
+        raisons.append("Decypharr a eu %d erreur(s) de lecture en une heure" % c["lecture"])
     if suite >= RAFRAICHI_SEUIL:
-        return ligne("alldebrid", titre, "orange", "Le montage se lit, mais son rafraîchissement échoue %d fois de suite : les nouveautés "
-                     "peuvent tarder à apparaître." % suite, maintenant, det)
-    phrase = "Le montage se lit ; aucune erreur de lecture en une heure."
+        raisons.append("son rafraîchissement échoue %d fois de suite : les nouveautés peuvent tarder à apparaître" % suite)
+    if ct is None:
+        raisons.append("docker ne répond pas : l'état de Decypharr est inconnu")
+    elif rc_muet:
+        raisons.append("rclone ne répond pas à son API de contrôle : cache et lectures en cours non suivis")
+    if ct is not None and ct.get("sante") == "unhealthy":
+        raisons.append("Docker juge Decypharr en mauvaise santé")
+    if not rc_muet and isinstance(lm, dict) and MONTAGE_CONTENEUR not in [p.get("MountPoint") for p in (lm.get("mountPoints") or []) if isinstance(p, dict)]:
+        raisons.append("rclone ne déclare plus ce montage")
+    if isinstance(vfs, dict) and (vfs.get("diskCache") or {}).get("outOfSpace"):
+        raisons.append("le cache de rclone est plein")
+    if raisons:
+        return ligne("alldebrid", titre, "orange", "Le montage répond, mais " + " ; ".join(raisons) + ".", maintenant, det)
+    phrase = "Le montage répond" + (" (%s)" % _s(so["duree"]) if so.get("duree") is not None else "") + " ; aucune erreur de lecture en une heure."
+    if isinstance(stats, dict) and stats.get("transferring"):
+        phrase += " %d lecture(s) en cours." % len(stats["transferring"])
     if ev_h:
         phrase += " %d rafraîchissement(s) du montage en échec, sans gravité tant qu'ils ne s'enchaînent pas." % len(ev_h)
     return ligne("alldebrid", titre, "vert", phrase, maintenant, det)
+
+
+def juger_lectures_debrid(r, hier, maintenant):
+    """releve-debrid-20261228 : r = résumé des 24 dernières heures (debrid-releve.resume) ou None si le relevé n'est pas installé ;
+    hier = résumé de la veille (resume-AAAA-MM-JJ.json) ou None."""
+    titre = "Lectures AllDebrid"
+    if r is None:
+        return ligne("lectures-debrid", titre, "orange", "Le relevé des lectures AllDebrid n'est pas installé (media-debrid-releve.timer) : "
+                     "on ne sait pas qui télécharge.", maintenant)
+    det = []
+    for x in [x for x in r.get("lecteurs") or [] if x.get("octets")][:4]:
+        det.append("lecteur : %s, %s%s" % (x["qui"], go_fin(x["octets"]), (" (depuis %s)" % ", ".join(x["pairs"][:2])) if x.get("pairs") else ""))
+    for x in (r.get("fichiers") or [])[:3]:
+        det.append("fichier : %s, %s" % (nom_court(x["nom"]), go_fin(x["octets"])))
+    heures = sorted((r.get("par_heure") or {}).items(), key=lambda kv: -kv[1])
+    if heures and heures[0][1]:
+        det.append("heure la plus chargée : %s h, %s" % (heures[0][0][-2:], go_fin(heures[0][1])))
+    if r.get("relus"):
+        det.append("fichiers chassés du cache puis relus : %d (voir debrid-releve.py --resume)" % len(r["relus"]))
+    if r.get("erreurs_rc"):
+        det.append("relevés sans réponse de l'API rc de rclone : %d" % r["erreurs_rc"])
+    if hier:
+        det.append("hier : %s" % go_fin(hier.get("octets") or 0))
+    if not r.get("dernier") or maintenant - r["dernier"] > LECTURES_VIEUX_S:
+        return ligne("lectures-debrid", titre, "orange", "Le relevé des lectures AllDebrid ne tourne plus%s : le compte du jour est incomplet." % (
+            " depuis %s" % duree(maintenant - r["dernier"]) if r.get("dernier") else ""), maintenant, det)
+    qui = next(((x["qui"], x["octets"]) for x in r.get("lecteurs") or [] if x["qui"] != "non attribué" and x.get("octets")), (None, 0))
+    total = r.get("octets") or 0
+    par = (" surtout par %s (%s)" % (qui[0], go_fin(qui[1]))) if qui[0] else ""
+    if total >= LECTURES_SEUIL_O:
+        return ligne("lectures-debrid", titre, "orange", "%s téléchargés depuis AllDebrid en 24 h (au-delà de %d Go),%s." % (
+            go_fin(total), LECTURES_SEUIL_O / 1e9, par or " sans lecteur nommé"), maintenant, det)
+    if not total:
+        return ligne("lectures-debrid", titre, "vert", "Rien de téléchargé depuis AllDebrid en 24 h.", maintenant, det)
+    return ligne("lectures-debrid", titre, "vert", "%s téléchargés depuis AllDebrid en 24 h%s." % (
+        go_fin(total), ("," + par) if par else " (lecteur non nommé)"), maintenant, det)
+
+
+def go_fin(o):
+    """Go avec une décimale sous 100 Go (« 12,4 Go »), sans au-delà ; Mo sous 1 Go."""
+    o = o or 0
+    if o >= 1e12:
+        return go(o)
+    if o >= 1e11:
+        return "%d Go" % round(o / 1e9)
+    if o >= 1e9:
+        return ("%.1f Go" % (o / 1e9)).replace(".", ",")
+    return "%d Mo" % round(o / 1e6)
+
+
+def nom_court(nom, n=60):
+    """Nom de sortie lisible (points en espaces) : sans espace, un nom de 32 caractères serait masqué comme une clé par propre()."""
+    b = re.sub(r"\.(mkv|mp4|avi|m2ts|ts|iso)$", "", (nom or "").rstrip("/").split("/")[-1], flags=re.I)
+    b = re.sub(r"[._]+", " ", b).strip()
+    return b if len(b) <= n else b[:n - 1] + "…"
+
+
+MENAGE_DERNIERS = os.environ.get("BILAN_SANTE_MENAGE", "/var/lib/media-menage/derniers.json")
+
+
+def juger_menage(d, maintenant):
+    """menage-systeme-20261228 : ménage hebdomadaire du disque système (dimanche 13:00)."""
+    titre = "Ménage système"
+    if not d:
+        return ligne("menage", titre, "vert", "Le ménage du dimanche n'est pas encore passé.", maintenant)
+    quand = int(d.get("fin") or d.get("quand") or 0)
+    erreurs, total = d.get("erreurs") or [], int(d.get("total_octets") or 0)
+    det = ["%s : %s" % (k, ("%.2f Go" % (v / 1e9)).replace(".", ",")) for k, v in sorted((d.get("par_type") or {}).items())]
+    det += ["retiré : %s" % w for w in (d.get("retires") or [])[:5]] + ["erreur : %s" % e for e in erreurs[:5]]
+    if maintenant - quand > 8 * 86400:
+        return ligne("menage", titre, "orange", "Le ménage du dimanche n'est pas passé depuis %s." % heure_fr(quand, maintenant), quand, det)
+    if erreurs:
+        return ligne("menage", titre, "orange", "Ménage passé avec %d erreur(s) : %s." % (len(erreurs), str(erreurs[0])[:80]), quand, det)
+    return ligne("menage", titre, "vert", "%s libérés au dernier ménage (%d worktree(s) retiré(s))." % (
+        ("%.1f Go" % (total / 1e9)).replace(".", ","), len(d.get("retires") or [])), quand, det)
+
+
+DEMANDES_ORANGE_S, DEMANDES_ROUGE_S = 2 * 3600, 24 * 3600   # bilan-chaine-20261228 : « Demandes en route », âge du plus ancien élément bloqué
+DEMANDES_DELAI_S = 30                                       # durée maximale du relevé (d'habitude moins d'une seconde)
+
+
+def juger_demandes(r, maintenant):
+    """bilan-chaine-20261228 : ligne « Demandes en route ». r = sortie --json de scripts/demandes-en-route.py (clés etapes, bloques, lents,
+    erreurs, ligne) ou None si le relevé a échoué ou dépassé son délai. « Bloqué » : avertissement ou erreur dans la file de Radarr /
+    Sonarr, ou import en cours sans fin ; l'âge compte depuis l'entrée dans la file. Fonction autonome (fusion facile)."""
+    titre = "Demandes en route"
+    if not isinstance(r, dict) or not isinstance(r.get("etapes"), dict):
+        return ligne("demandes", titre, "orange", "Le relevé des demandes en route n'a pas pu être lu (échec ou délai dépassé) : état inconnu.", maintenant)
+    nom = lambda x: (str(x.get("nom") or "?")[:59] + "…") if len(str(x.get("nom") or "?")) > 60 else str(x.get("nom") or "?")
+    court = lambda t: re.sub(r"[\w.-]+(?:/[\w.-]+)*/([\w.-]+)", r"\1", str(t or ""))   # « scripts/x/outil.py » -> « outil.py » (sinon masqué par propre)
+    bloques = [dict(x, sorte="bloqué") for x in r.get("bloques") or []] + [dict(x, sorte="import sans fin") for x in r.get("lents") or []]
+    bloques.sort(key=lambda x: -int(x.get("age_s") or 0))
+    erreurs = [str(e) for e in r.get("erreurs") or []]
+    det = []
+    for x in bloques[:6]:
+        det.append("%s : %s [%s], depuis %s%s%s" % (x["sorte"], nom(x), x.get("app") or "?", duree(x.get("age_s") or 0),
+                                                 (" : " + str(x["raison"])) if x.get("raison") else "",
+                                                 (" ; à faire : " + court(x["quoi_faire"])) if x.get("quoi_faire") else ""))
+    det += ["%s : %d" % (mot, int((r["etapes"].get(e) or {}).get("n") or 0)) for e, mot in (
+        ("recherche", "en recherche"), ("attente", "en attente"), ("telechargement", "chez le débrideur"), ("import", "en import"))
+        if (r["etapes"].get(e) or {}).get("n")]
+    det += ["lecture incomplète : %s" % e for e in erreurs]
+    reste = str(r.get("ligne") or "").replace("Demandes en route : ", "", 1).rstrip(".")
+    age = int(bloques[0].get("age_s") or 0) if bloques else 0
+    if age > DEMANDES_ORANGE_S:
+        x, n = bloques[0], len(bloques)
+        return ligne("demandes", titre, "rouge" if age > DEMANDES_ROUGE_S else "orange", "%s depuis %s : %s%s%s." % (
+            "1 élément bloqué" if n == 1 else "%d éléments bloqués, le plus ancien" % n, duree(age), nom(x),
+            (" (%s)" % str(x["raison"]).split(" : ")[0]) if x.get("raison") else " (import sans fin)" if x["sorte"] != "bloqué" else "",
+            " ; rien n'arrivera sans intervention" if age > DEMANDES_ROUGE_S else ""), maintenant, det)
+    if erreurs:
+        return ligne("demandes", titre, "orange", "Relevé incomplet (%s) : %s." % (", ".join(erreurs), reste or "rien de lu"), maintenant, det)
+    if bloques:
+        return ligne("demandes", titre, "vert", "Rien de bloqué depuis plus de 2 h : %s." % reste, maintenant, det)
+    return ligne("demandes", titre, "vert", "Aucune demande en route." if reste in ("", "aucune") else "Rien de bloqué : %s." % reste, maintenant, det)
+
+
+def juger_taches_nuit(a, dernier_passage, maintenant):
+    """durees-taches-20261228 : ligne « Tâches de nuit ». a = durees-taches.analyser_nuit(...) ou None si le relevé n'est pas installé ;
+    dernier_passage = instant du dernier passage du relevé (etat.json) ou None. Fonction autonome (fusion facile)."""
+    titre = "Tâches de nuit"
+
+    def d_(s):
+        s = int(s or 0)
+        return "%d s" % s if s < 60 else ("%d min" % round(s / 60) if s < 3600 else "%d h %02d" % (s // 3600, s % 3600 // 60))
+
+    def h_(t):
+        return time.strftime("%H:%M", time.localtime(t))
+    if a is None:
+        return ligne("taches-nuit", titre, "orange", "Le relevé des durées n'est pas installé (media-durees-taches.timer) : "
+                     "on ne sait pas combien de temps durent les tâches de nuit.", maintenant)
+    det = []
+    for t, debut, res, code in a["echecs"][:4]:
+        det.append("échec : %s à %s (%s%s)" % (t, h_(debut), res, (", code %s" % code) if code not in (None, 0) else ""))
+    for t, du, med, debut in a["lentes"][:4]:
+        det.append("lente : %s à %s, %s au lieu de %s d'habitude" % (t, h_(debut), d_(du), d_(med)))
+    for c in a["lourdes"][:4]:
+        det.append("en même temps : %s et %s, de %s à %s (%s)" % (c["a"], c["b"], h_(c["debut"]), h_(c["fin"]), d_(c["duree"])))
+    if a.get("plus_longue"):
+        t, du, debut = a["plus_longue"]
+        det.append("la plus longue : %s, %s (à %s)" % (t, d_(du), h_(debut)))
+    det.append("exécutions relevées cette nuit : %d (scripts/durees-taches.py --resume pour 7 jours)" % a["executions"])
+    if not dernier_passage or maintenant - dernier_passage > 3600:
+        return ligne("taches-nuit", titre, "orange", "Le relevé des durées ne tourne plus%s : la nuit est peut-être incomplète." % (
+            " depuis %s" % duree(maintenant - dernier_passage) if dernier_passage else ""), maintenant, det)
+    pb = []
+    if a["echecs"]:
+        noms = sorted({x[0] for x in a["echecs"]})
+        pb.append("%s en échec" % ", ".join(noms[:3]) + (" et %d autre(s)" % (len(noms) - 3) if len(noms) > 3 else ""))
+    if a["lentes"]:
+        t, du, med, _ = a["lentes"][0]
+        pb.append("%s a duré %s au lieu de %s" % (t, d_(du), d_(med)) + (" (et %d autre(s) lente(s))" % (len(a["lentes"]) - 1) if len(a["lentes"]) > 1 else ""))
+    if a["lourdes"]:
+        c = a["lourdes"][0]
+        pb.append("%s et %s ont tourné en même temps (%s)" % (c["a"], c["b"], d_(c["duree"])))
+    if pb:
+        return ligne("taches-nuit", titre, "orange", "Cette nuit : %s." % " ; ".join(pb), maintenant, det)
+    if not a.get("plus_longue"):
+        return ligne("taches-nuit", titre, "vert", "Aucune tâche relevée cette nuit.", maintenant, det)
+    t, du, _ = a["plus_longue"]
+    return ligne("taches-nuit", titre, "vert", "Nuit normale : %d exécutions sans échec ; la plus longue : %s (%s)." % (
+        a["executions"], t, d_(du)), maintenant, det)
 
 
 def lire_couverture(sortie):
@@ -665,6 +938,36 @@ def juger_unites(posees, versionnees, classees, maintenant):
     return ligne("unites", titre, "vert", "Les %d unités installées sont toutes dans le dépôt et classées." % len(posees), maintenant, det)
 
 
+def juger_suites(s, maintenant):
+    """autonomie-locale-20261228 : relevé suites.json de garde/auto-reparation.py (rien n'est mesuré ici)."""
+    titre = "Remise en route automatique"
+    if not isinstance(s, dict) or not s.get("maj"):
+        return ligne("suites", titre, "orange", "Aucun relevé de la garde (media-garde-reparation) : reprise après une panne non surveillée.", maintenant)
+    if maintenant - s["maj"] > 30 * 60:
+        return ligne("suites", titre, "orange", "La garde ne passe plus depuis %s (media-garde-reparation)." % duree(maintenant - s["maj"]), s["maj"])
+    pile, code, eph = s.get("pile") or {}, s.get("code") or [], s.get("ephemeres") or []
+    det = ["%s : code du %s plus récent que le service ; %s" % (c["nom"], heure_fr(c["depuis"], maintenant), c["suite"]) for c in code]
+    det += ["%s : perdue au redémarrage de la station ; copie dans /var/lib/media-garde/ephemeres" % e["nom"] if e.get("perdue") else
+            "%s : surveillance éphémère, disparaîtra au prochain redémarrage" % e["nom"] for e in eph]
+    det += ["contrôle impossible : %s" % x for x in s.get("erreurs") or []]
+    if pile.get("etat") == "echec":
+        return ligne("suites", titre, "rouge", "La médiathèque n'a pas démarré : %s ; %s." % (pile.get("motif", ""), pile.get("attente", "")), s["maj"], det)
+    if pile.get("etat") == "relancee":
+        return ligne("suites", titre, "orange", "La médiathèque vient d'être relancée après un démarrage raté.", s["maj"], det)
+    vieux = [c["nom"] for c in code if maintenant - c["depuis"] > 86400]
+    points = []
+    if vieux:
+        points.append("%d service(s) tournent avec un ancien code : %s" % (len(vieux), ", ".join(vieux[:3])))
+    if eph:
+        points.append("%d surveillance(s) temporaire(s) %s : %s" % (len(eph), "perdue(s) au redémarrage" if any(e.get("perdue") for e in eph)
+                                                                 else "à rendre permanente(s) ou à laisser finir", ", ".join(e["nom"] for e in eph[:3])))
+    if s.get("erreurs"):
+        points.append("un contrôle de la garde a échoué")
+    if points:
+        return ligne("suites", titre, "orange", " ; ".join(points) + ".", s["maj"], det)
+    return ligne("suites", titre, "vert", "La pile a démarré, les services tournent avec le code à jour.", s["maj"], det)
+
+
 def juger_box(absente, reponse, hote, maintenant):
     titre = "Box du salon"
     if absente:
@@ -743,6 +1046,12 @@ def prevoir(v, maintenant):
         nom[0].upper() + nom[1:], go(v["libre"]), go(v["total"]), _texte_rythme(r7, 7), _texte_rythme(r30, 30), v["seuil_go"])
     if jours:
         det += " ; date estimée : %s (dans %d j)" % (date_fr(maintenant + jours * 86400, maintenant), round(jours))
+    pts = [t for t, f in v["points"] if t and f is not None]
+    if conso is not None and pts and (max(pts) - min(pts)) / 86400.0 < PLACE_HISTO_MIN_J:
+        det += " ; estimation sur %d jour%s seulement (moins de %d : à confirmer)" % (
+            max(1, round((max(pts) - min(pts)) / 86400.0)), "s" if round((max(pts) - min(pts)) / 86400.0) > 1 else "", PLACE_HISTO_MIN_J)
+    for x in v.get("reserves_det") or []:
+        det += " ; " + x
     palier = v.get("palier")
     if palier and conso and conso > PLACE_STABLE_GO_J and v["libre"] / 1e9 > palier[0]:
         j = (v["libre"] / 1e9 - palier[0]) / conso
@@ -878,9 +1187,79 @@ def sonde_place(maintenant, garder):
         actuel["tailles"] = {k: taille_du(ch) for k, _, ch in TAILLES_NVME}
         garder["place"] = actuel
     series = series_place(lire_jsonl(RELEVES_DISQUES), hist, actuel, _sans_transferts())
+    reserves_det = []
+    if "pool" in actuel["volumes"]:
+        rv = mesurer_reserves()
+        if nouveau:
+            actuel["reserves"] = {k: rv.get(k) for k in ("corbeille", "cache")}
+        series["pool"], reserves_det = sans_reserves(series.get("pool") or [], rv, hist, maintenant)
     volumes = [{"id": i, "nom": n, "libre": actuel["volumes"][i]["libre"], "total": actuel["volumes"][i]["total"], "seuil_go": sg,
-                "points": series.get(i) or [], "palier": pal} for i, n, _, sg, pal in vols if i in actuel["volumes"]]
+                "points": series.get(i) or [], "palier": pal, "reserves_det": reserves_det if i == "pool" else []}
+               for i, n, _, sg, pal in vols if i in actuel["volumes"]]
     return juger_place(volumes, absents + details_tailles(hist + ([actuel] if nouveau else [])), maintenant)
+
+
+def _sur_le_disque(chemin):
+    """Garde-fou : jamais sous le montage AllDebrid ni à travers un montage FUSE (mesure sur le disque lui-même)."""
+    r = os.path.realpath(chemin)
+    return os.path.isdir(r) and not r.startswith(("/srv/media/debrid", "/mnt/debrid", "/srv/media/library"))
+
+
+def mesurer_reserves(disque=None):
+    """-> {"corbeille": octets ou None, "fichiers": [(mtime, octets)], "cache": octets ou None}. Corbeille : find -P -xdev -type f (lstat
+    seulement : les liens vers AllDebrid ne sont pas suivis ; date de modification = date de mise en corbeille, comme la purge de Radarr) ;
+    cache Decypharr : du -sx (octets réellement occupés). Les deux bornés à RESERVES_DELAI_S ; None si illisible ou trop long."""
+    disque = disque or POOL_DISQUE
+    corb, cache = os.path.join(disque, ".corbeille"), os.path.join(disque, ".cache-debrid")
+    res = {"corbeille": None, "fichiers": [], "cache": None}
+    if _sur_le_disque(corb):
+        code, out = sh("find", "-P", corb, "-xdev", "-type", "f", "-printf", "%T@ %b\n", delai=RESERVES_DELAI_S)
+        if code == 0:
+            try:
+                res["fichiers"] = [(int(float(a)), int(b) * 512) for a, b in (l.split() for l in out.splitlines() if l.strip())]
+                res["corbeille"] = sum(o for _, o in res["fichiers"])
+            except ValueError:
+                res["fichiers"] = []
+    if _sur_le_disque(cache):
+        code, out = sh("du", "-sx", "--block-size=1", cache, delai=RESERVES_DELAI_S)
+        try:
+            res["cache"] = int(out.split()[0]) if code == 0 else None
+        except (IndexError, ValueError):
+            pass
+    return res
+
+
+def sans_reserves(points, rv, hist, maintenant):
+    """points [(epoch, octets libres)] du pool -> (points pour le rythme, détails). Place « durable » = libre + corbeille + cache : un
+    remplacement qui envoie l'ancien fichier en corbeille la réduit tout de suite, la purge (7 jours plus tard) ne la change plus, et le
+    cache plafonné n'y pèse pas. Seuls les points dont la corbeille a été RELEVÉE servent (relevé quotidien du bilan, place.jsonl, champ
+    reserves, apparié par jour) + le point de l'instant. Avant 2 relevés sur au moins 1,5 jour : rythme brut, dit dans le détail.
+    Pas de reconstitution par les dates de mise en corbeille : les fichiers déjà purgés manquent et la place paraîtrait se libérer
+    (constat du 28/12 : « se libère de 77 Go/j »). La date « plein » reste calculée sur la place réellement libre."""
+    det = []
+    corb, cache, fichiers = rv.get("corbeille"), rv.get("cache"), rv.get("fichiers") or []
+    if corb is not None:
+        dates = [m for m, o in fichiers if o]
+        det.append("%s en corbeille Radarr/Sonarr, rendus sous %d jours (réserve qui se libérera)%s" % (
+            go_fin(corb), CORBEILLE_JOURS, " ; entrés du %s au %s" % (time.strftime("%d/%m", time.localtime(min(dates))),
+                                                                      time.strftime("%d/%m", time.localtime(max(dates)))) if dates else ""))
+    if cache is not None:
+        det.append("cache Decypharr : %s (plafonné)" % go_fin(cache))
+    if corb is None or not points:
+        return points, det + ["corbeille non mesurée : rythme brut, corbeille comprise"]
+    notes = {h.get("date"): h.get("reserves") or {} for h in hist or [] if h.get("date")}
+    adj = []
+    for t, f in points[:-1]:
+        n = notes.get(time.strftime("%Y-%m-%d", time.localtime(t))) or {}
+        if n.get("corbeille") is not None:
+            k = n.get("cache") if n.get("cache") is not None else (cache or 0)
+            adj.append((t, f + n["corbeille"] + k))
+    t1, f1 = points[-1]
+    if adj and (t1 - adj[0][0]) / 86400.0 >= 1.5:
+        return adj + [(t1, f1 + corb + (cache or 0))], det + [
+            "rythme sans la corbeille ni le cache, sur les relevés depuis le %s" % time.strftime("%d/%m", time.localtime(adj[0][0]))]
+    return points, det + ["rythme brut, corbeille comprise, en attendant 2 jours de relevés quotidiens de la corbeille (%s)" % (
+        time.strftime("premier le %d/%m", time.localtime(adj[0][0])) if adj else "aucun pour l'instant")]
 
 
 def details_tailles(hist):
@@ -966,16 +1345,168 @@ def sonde_disques(maintenant):
             juger_ssd(lire("/var/lib/media-ssd-usure/historique.csv"), maintenant)]
 
 
+def _debrid_releve():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("debrid_releve", os.path.join(SCRIPTS, "debrid-releve.py"))
+    dr = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(dr)
+    return dr
+
+
+def commande_sonde(racine):
+    """Lecture de la RACINE seulement : -f = ni tri ni stat (un readdir, pas de lecture de fichier), aucune récursion."""
+    return ["ls", "-1", "-f", "--", racine]
+
+
+def sondes_bloquees(racine, proc="/proc"):
+    """Contrôles précédents encore bloqués sur la racine (même ligne de commande exacte) : [(pid, âge en s)]. /proc seulement (cmdline,
+    stat, uptime) : rien n'est lu sur le montage."""
+    cible = ("\0".join(commande_sonde(racine)) + "\0").encode()
+    try:
+        uptime = float(open(proc + "/uptime").read().split()[0])
+        tic = os.sysconf("SC_CLK_TCK")
+    except (OSError, ValueError, IndexError):
+        return []
+    res = []
+    for pid in os.listdir(proc):
+        if not pid.isdigit() or int(pid) == os.getpid():
+            continue
+        try:
+            if open("%s/%s/cmdline" % (proc, pid), "rb").read() != cible:
+                continue
+            champs = open("%s/%s/stat" % (proc, pid)).read().rsplit(")", 1)[1].split()
+            res.append((int(pid), max(0, int(uptime - int(champs[19]) / tic))))
+        except (OSError, ValueError, IndexError):
+            continue
+    return res
+
+
+ERREURS_MONTAGE = (("not connected", "transport coupé"), ("input/output", "erreur d'entrée-sortie"), ("permission denied", "accès refusé"),
+                   ("no such file", "dossier introuvable"), ("not a directory", "pas un dossier"), ("stale", "montage périmé"))
+
+
+def sonder_montage(racine, delai=None, proc="/proc", commande=None):
+    """« Le montage répond » : readdir de la racine dans un sous-processus à part (nouvelle session), tué (SIGKILL au groupe) au bout de
+    `delai` s ; on n'attend jamais la fin de la sortie d'un processus tué (un lecteur FUSE bloqué ne doit pas figer le bilan). Si un contrôle
+    précédent est toujours bloqué, pas de nouvel essai (les processus bloqués ne s'empilent pas)."""
+    delai = SONDE_DELAI_S if delai is None else delai
+    vieux = [a for _, a in sondes_bloquees(racine, proc) if a > 2 * delai]
+    if vieux:
+        return {"resultat": "deja-fige", "depuis": max(vieux), "n": len(vieux)}
+    t0 = time.monotonic()
+    try:
+        p = subprocess.Popen(commande or commande_sonde(racine), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             start_new_session=True, env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"})
+    except OSError:
+        return {"resultat": "erreur", "erreur": "contrôle impossible à lancer"}
+    try:
+        out, err = p.communicate(timeout=delai)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(p.pid, 9)
+        except OSError:
+            pass
+        for f in (p.stdout, p.stderr):
+            try:
+                f.close()
+            except OSError:
+                pass
+        try:
+            p.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            pass
+        return {"resultat": "fige", "duree": None}
+    d = round(time.monotonic() - t0, 2)
+    if p.returncode != 0:
+        e = err.decode("utf-8", "replace").lower()
+        return {"resultat": "erreur", "duree": d,
+                "erreur": next((t for m, t in ERREURS_MONTAGE if m in e), "code de sortie %d" % p.returncode)}
+    n = sum(1 for x in out.split(b"\n") if x and x not in (b".", b".."))
+    if not n:
+        return {"resultat": "vide", "duree": d, "entrees": 0}
+    return {"resultat": "lent" if d > SONDE_LENT_S else "ok", "duree": d, "entrees": n}
+
+
+def monte_sur(racine, mountinfo="/proc/self/mountinfo"):
+    """True si `racine` est un point de montage fuse (rclone) d'après /proc/self/mountinfo (rien lu sur le montage) ; None si illisible."""
+    t = lire(mountinfo)
+    if t is None:
+        return None
+    for l in t.splitlines():
+        av, _, ap = l.partition(" - ")
+        c = av.split()
+        if len(c) > 4 and c[4].replace("\\040", " ") == racine:
+            return (ap.split() or [""])[0].startswith("fuse")
+    return False
+
+
+def etat_conteneur(nom=CONTENEUR_DEBRID):
+    """docker inspect borné (gabarit : état, santé, démarrage, redémarrages ; ni environnement ni configuration). None si docker est muet."""
+    code, out = sh("docker", "inspect", "-f", "{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}|{{.State.StartedAt}}|{{.RestartCount}}",
+                   nom, delai=10)
+    if code is None:
+        return None
+    if code != 0:
+        return {"etat": "absent", "sante": "", "demarre": 0, "redemarrages": 0}
+    e, s, dem, n = (out.strip().split("|") + ["", "", "", ""])[:4]
+    return {"etat": e, "sante": s, "demarre": iso_epoch(dem) or 0, "redemarrages": int(n) if n.isdigit() else 0}
+
+
 def sonde_alldebrid(maintenant):
-    racine = "/srv/media/debrid/alldebrid"
-    code, out = sh("timeout", "15", "ls", "-1", racine, delai=20)   # un montage FUSE mort ne doit pas figer le bilan
+    """bilan-streaming-20261228 : état du conteneur (docker inspect), présence du montage (/proc/self/mountinfo), API rc de rclone
+    (core/stats, vfs/stats, mount/listmounts : UN docker exec, code de debrid-releve.py), racine du montage lue sans récursion avec un
+    délai strict de SONDE_DELAI_S (sous-processus tuable), journal de Decypharr (3 h). Avant : « timeout 15 ls -1 » sur la racine."""
+    racine = MONTAGE_HOTE
+    ct = etat_conteneur()
+    monte = monte_sur(racine)
+    so = sonder_montage(racine) if monte is not False else {"resultat": "non-tente"}
+    rc = None
+    if ct is not None and ct.get("etat") == "running":
+        try:
+            rc = _debrid_releve().interroger_rc(METHODES_RC, delai=10)
+        except Exception:
+            rc = None
     journal = ""
     try:   # 3 h : de quoi voir 3 échecs de rafraîchissement de suite ; les erreurs de lecture ne sont comptées que sur 1 h
-        r = subprocess.run(["docker", "logs", "--timestamps", "--since", "3h", "media-decypharr"], capture_output=True, text=True, timeout=30)
+        r = subprocess.run(["docker", "logs", "--timestamps", "--since", "3h", CONTENEUR_DEBRID], capture_output=True, text=True, timeout=20)
         journal = r.stdout + r.stderr
     except (OSError, subprocess.SubprocessError):
         pass
-    return juger_alldebrid(code == 0 and bool(out.strip()), len(out.split()), journal, maintenant)
+    return juger_alldebrid({"conteneur": ct, "monte": monte, "rc": rc, "sonde": so}, journal, maintenant)
+
+
+def sonde_lectures_debrid(maintenant):
+    """releve-debrid-20261228 : relit les relevés de debrid-releve.py (24 h glissantes, sans le journal de rclone : léger)."""
+    dr = _debrid_releve()
+    if not os.path.isdir(dr.DOSSIER) or not glob.glob(os.path.join(dr.DOSSIER, "*.jsonl*")):
+        return juger_lectures_debrid(None, None, maintenant)
+    r = dr.resume(maintenant - 86400, maintenant, dr.DOSSIER, avec_journal=False)
+    hier = lire_json(os.path.join(dr.DOSSIER, "resume-%s.json" % dr.jour_de(maintenant - 86400)))
+    return juger_lectures_debrid(r, hier, maintenant)
+
+
+def sonde_taches_nuit(maintenant):
+    """durees-taches-20261228 : relit les exécutions notées par durees-taches.py (8 jours : la nuit et la médiane de 7 jours)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("durees_taches", os.path.join(SCRIPTS, "durees-taches.py"))
+    dt = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(dt)
+    if not os.path.isdir(dt.DOSSIER) or not dt.fichiers(dt.DOSSIER):
+        return juger_taches_nuit(None, None, maintenant)
+    a = dt.analyser_nuit(dt.lire_executions(maintenant - 8 * 86400, maintenant, dt.DOSSIER), maintenant)
+    etat = lire_json(os.path.join(dt.DOSSIER, "etat.json")) or {}
+    return juger_taches_nuit(a, etat.get("dernier") if isinstance(etat, dict) else None, maintenant)
+
+
+def sonde_demandes(maintenant):
+    """bilan-chaine-20261228 : scripts/demandes-en-route.py --json dans un sous-processus tué au bout de DEMANDES_DELAI_S (code 0 : lu ;
+    1 : une application n'a pas répondu, dit dans « erreurs »). Échec, délai dépassé ou sortie illisible : ligne orange « état inconnu »."""
+    code, out = sh("/usr/bin/python3", "-I", os.path.join(SCRIPTS, "demandes-en-route.py"), "--json", delai=DEMANDES_DELAI_S)
+    try:
+        r = json.loads(out) if code in (0, 1) else None
+    except ValueError:
+        r = None
+    return juger_demandes(r, maintenant)
 
 
 def sonde_ocr(maintenant):
@@ -1128,10 +1659,15 @@ def bilan(etat=None, garder=None, maintenant=None):
     sondes = (("conteneurs", lambda: [sonde_conteneurs(maintenant)]), ("minuteries", lambda: sonde_minuteries(maintenant)),
               ("disques", lambda: sonde_disques(maintenant)), ("place", lambda: [sonde_place(maintenant, garder)]),
               ("alldebrid", lambda: [sonde_alldebrid(maintenant)]),
+              ("lectures-debrid", lambda: [sonde_lectures_debrid(maintenant)]),
               ("soustitres", lambda: [sonde_couverture(etat, maintenant, garder)]), ("lingarr", lambda: [sonde_lingarr(maintenant)]),
               ("rapatriement", lambda: [sonde_rapatriement(maintenant)]),
               ("ocr", lambda: [sonde_ocr(maintenant)]), ("notifications", lambda: [sonde_notifications(etat, maintenant)]),
               ("unites", lambda: [sonde_unites(maintenant)]),
+              ("suites", lambda: [juger_suites(lire_json("/var/lib/media-garde/suites.json"), maintenant)]),
+              ("taches-nuit", lambda: [sonde_taches_nuit(maintenant)]),
+              ("menage", lambda: [juger_menage(lire_json(MENAGE_DERNIERS), maintenant)]),
+              ("demandes", lambda: [sonde_demandes(maintenant)]),
               ("essais", lambda: [juger_tests(lire_json("/var/lib/media-tests-nuit/dernier.json"), maintenant),
                                   juger_controle(lire_json("/var/lib/media-controle/dernier.json"), maintenant)]),
               ("sauvegardes", lambda: sonde_sauvegardes(maintenant)), ("box", lambda: [sonde_box(maintenant)]))

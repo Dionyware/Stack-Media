@@ -108,9 +108,22 @@ def est_4k_hdr(x):
     return False
 
 
+_BIBLIO = None
+
+
+def bibliotheque():
+    """chaine-kodi-20261228 : films et séries lus UNE fois par passage (avant : une lecture complète par profil, soit deux fois les 1 092 films
+    avec leurs « streamdetails » et deux fois les séries pour « home » puis « enfants »)."""
+    global _BIBLIO
+    if _BIBLIO is None:
+        films = rpc("VideoLibrary.GetMovies", {"properties": ["title", "art", "genre", "rating", "votes", "dateadded", "lastplayed", "streamdetails", "year"]}, 180).get("movies", [])
+        series = rpc("VideoLibrary.GetTVShows", {"properties": ["title", "art", "genre", "rating", "dateadded", "lastplayed", "watchedepisodes", "episode", "year"]}, 120).get("tvshows", [])
+        _BIBLIO = (films, series)
+    return _BIBLIO
+
+
 def choisir(profil, nombre, graine):
-    films = rpc("VideoLibrary.GetMovies", {"properties": ["title", "art", "genre", "rating", "votes", "dateadded", "lastplayed", "streamdetails", "year"]}, 180).get("movies", [])
-    series = rpc("VideoLibrary.GetTVShows", {"properties": ["title", "art", "genre", "rating", "dateadded", "lastplayed", "watchedepisodes", "episode", "year"]}, 120).get("tvshows", [])
+    films, series = bibliotheque()
     cand = []
     for typ, lst in (("film", films), ("série", series)):
         for x in lst:
@@ -265,7 +278,7 @@ def main():
         actif = profil_actif()
     except Exception as e:
         log(f"Kodi injoignable ({type(e).__name__}) : reporté"); return 0
-    if mode != "--simuler" and rpc("Player.GetActivePlayers"):
+    if rpc("Player.GetActivePlayers"):   # chaine-kodi-20261228 : la simulation ne lit plus toute la bibliothèque pendant un film
         log("lecture en cours : rien n'est envoyé à la box, reporté au prochain passage"); return 0
     if mode != "--simuler":
         verrous.sigterm()      # reprise-20261227 : SIGTERM -> finally : le verrou est rendu

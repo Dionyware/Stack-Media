@@ -520,22 +520,34 @@ if(rech&&q){
   [...rech.children].forEach(x=>champ.appendChild(x));rech.appendChild(champ);
   q.placeholder="Film, série ou fonction";
   const an=document.createElement("button");an.type="button";an.id="d-annuler";an.textContent="Annuler";rech.appendChild(an);
-  an.addEventListener("click",fermerRecherche);
-  q.addEventListener("keydown",e=>{if(e.key==="Escape"){e.preventDefault();fermerRecherche()}});
+  an.addEventListener("click",()=>quitterRecherche());
+  q.addEventListener("keydown",e=>{if(e.key==="Escape"){e.preventDefault();quitterRecherche()}});
 }
 const panneau=document.createElement("div");panneau.id="d-panneau";
 panneau.innerHTML=`<div class="d-raccourcis"></div>`;
 $("main").insertBefore(panneau,$("main").firstChild);
 {const ab=$("#as-barre");if(ab)panneau.appendChild(ab)}
-let coucheRech=null;
+let coucheRech=null,DEPART=null;
+/* parcours-20261227 : « Annuler », Échap et le retour du téléphone rendent la page là où elle était ; « Aller à » et les onglets gardent leur propre position */
+function quitterRecherche(parRetour){
+  const d=DEPART;fermerRecherche(parRetour);if(!d)return;
+  /* 28/12 (947530fc) : la page retrouve sa hauteur en plusieurs temps (résultats effacés, rangées redessinées) : on replace jusqu'à 1,2 s,
+     tant que la place n'est pas atteinte et que la personne n'a pas fait défiler elle-même */
+  let fini=false;const stop=()=>{fini=true};addEventListener("touchstart",stop,{once:true,passive:true});addEventListener("wheel",stop,{once:true,passive:true});
+  const f=()=>{if(fini||document.body.classList.contains("d-cherche")||(document.body.dataset.vue||"accueil")!==d.vue)return;
+    if(Math.abs(scrollY-d.y)>2)scrollTo({top:d.y,behavior:"instant"});if(Math.abs(scrollY-d.y)<=2&&performance.now()-t0>300)fini=true};
+  const t0=performance.now();f();requestAnimationFrame(f);for(const ms of [80,160,300,500,800,1200])setTimeout(f,ms);setTimeout(()=>{fini=true;removeEventListener("touchstart",stop);removeEventListener("wheel",stop)},1300);
+}
 function ouvrirRecherche(){
+  if(!document.body.classList.contains("d-cherche"))DEPART={y:scrollY,vue:document.body.dataset.vue||"accueil"};
   document.body.classList.add("d-cherche");titreEcran();
   $$("nav.vues [aria-current]").forEach(x=>{x.dataset.dCour=x.getAttribute("aria-current");x.removeAttribute("aria-current")});   /* revue design n° 14 : aucun onglet allumé en recherche */
   const ab=$("#as-barre");if(ab&&ab.parentNode!==panneau)panneau.appendChild(ab);
   raccourcis();q.focus();scrollTo({top:0});
-  if(!coucheRech){coucheRech={fermer:()=>fermerRecherche(true)};pousser(coucheRech)}
+  if(!coucheRech){coucheRech={fermer:()=>quitterRecherche(true)};pousser(coucheRech)}
 }
 function fermerRecherche(parRetour){
+  DEPART=null;
   if(q.value){const ef=$("#effacer");if(ef)ef.click();else{q.value="";q.dispatchEvent(new Event("input"))}}
   document.body.classList.remove("d-cherche");titreEcran();q.blur();
   $$("nav.vues [data-d-cour]").forEach(x=>{if(!x.hasAttribute("aria-current"))x.setAttribute("aria-current",x.dataset.dCour);delete x.dataset.dCour});
@@ -552,42 +564,11 @@ const allerPlus=v=>()=>{const a=document.querySelector(`#menu-plus [data-mv="${v
 /* L3-navigation (27/12) : feuille ouverte après la fermeture de la recherche (même délai que Réglages), si son script est chargé */
 const apresRech=(nom,...a)=>()=>{fermerRecherche();setTimeout(()=>{const f=window[nom];if(typeof f==="function")f(...a);else msg("Pas encore prêt : réessaie dans un instant.")},60)};
 /* j : absent du profil Enfants (cet écran n'existe pas chez lui) ; te : nom de l'onglet chez les enfants */
-const FONCTIONS=[
-  {m:"mediatheque bibliotheque films series animes chez toi catalogue",t:"Médiathèque",s:"Tout ce qui est chez toi",i:"library",f:allerVue("mediatheque"),j:1},
-  {m:"calendrier sorties agenda episodes date bientot",t:"Sorties",te:"Bientôt",s:"Films et séries qui arrivent",i:"calendar-days",f:allerVue("calendrier")},
-  {m:"ma liste envie plus tard favoris a voir",t:"Ma liste",s:"Titres gardés pour plus tard",i:"bookmark",f:allerVue("ma-liste"),j:1},
-  {m:"demandes demande en route en cours telechargement attente",t:"Demandes",s:"Ce qui est en route",i:"inbox",f:allerPlus("demandes"),j:1},
-  {m:"notifications alertes cloche arrivees problemes nouveau",t:"Notifications",s:"Arrivées, sorties, problèmes",i:"bell",f:allerPlus("notifications"),j:1},
-  {m:"sante mediatheque liens place disque qualite langues",t:"Santé de la médiathèque",s:"Liens, place, qualité, langues",i:"list-checks",f:allerPlus("sante"),j:1},
-  {m:"nuit cette resume matin",t:"Cette nuit",s:"Ce que la station a fait pendant que tu dormais",i:"moon",f:allerPlus("nuit"),j:1},
-  {m:"gouts ecarte pas pour moi",t:"Tes goûts",s:"Ce que tu as écarté ou demandé en plus",i:"thumbs-up",f:allerPlus("gouts"),j:1},
-  {m:"notes noter note aime adore etoiles mes notes corriger",t:"Mes notes",s:"Changer ou retirer une note",i:"star",f:()=>{fermerRecherche();if(window.ouvrirMesNotes)window.ouvrirMesNotes();else location.hash="#mes-notes"}}   /* pwa-qualite-20261223 : sans entrée d'historique */,
-  {m:"telecommande tv tele pause volume langue audio sous titres lecture allumer eteindre",t:"Télécommande",s:"Pause, volume, langue, sous-titres",i:"tv",f:()=>{fermerRecherche();const b=$("#tv-pastille");if(b)b.click()}},
-  /* L3-navigation (27/12) : écrans que la loupe ne trouvait pas (« ce soir » menait à l'assistant, « salon » à la télécommande) ; j:1 = absent chez les Enfants */
-  {m:"salon tablette grand ecran plein",t:"Mode salon",s:"La télécommande en grand, pour une tablette",i:"tv",f:apresRech("ouvrirSalon")},
-  {m:"ce soir soiree quoi regarder",t:"Que regarder ce soir\u00a0?",s:"Trois idées parmi tes titres",i:"moon",f:apresRech("ceSoirOuvrir","")},
-  {m:"ensemble deux couple proposer voter",t:"À voir ensemble",s:"Les titres à regarder à deux",i:"users",f:apresRech("ensembleOuvrir"),j:1},
-  {m:"voyage vacances partir emporter",t:"Pour le voyage",s:"Trois films à télécharger avant de partir",i:"smartphone",f:apresRech("voyageOuvrir"),j:1},
-  {m:"disques disque dvd bluray blu ray copies ranger",t:"Mes disques",s:"Ranger les copies de tes disques",i:"disc-3",f:()=>{fermerRecherche();if(typeof window.disquesOuvrir==="function")window.disquesOuvrir();else msg("Pas encore prêt : réessaie dans un instant.")},j:1},
-  {m:"collections sagas realisateurs vitrines",t:"Collections",s:"Sagas, réalisateurs, vitrines",i:"layout-grid",f:allerVue("collections")},
-  {m:"telecharger telephone hors ligne train avion vlc infuse",t:"Télécharger sur ce téléphone",s:"Ouvre la fiche du titre puis « Télécharger »",i:"download",f:()=>{q.value="";q.focus();msg("Tape le titre à télécharger, puis touche « Télécharger » dans sa fiche.")},j:1},
-  {m:"demander ajouter film serie nouveau",t:"Demander un titre",s:"Tape son nom ici, puis « Demander » dans la fiche",i:"plus",f:()=>{q.value="";q.focus()},j:1},
-  {m:"gardes supprimes supprimer remettre disque",t:"Gardés",s:"Gardés sur le disque et supprimés récemment",i:"hard-drive",f:allerVue("gardes"),j:1},
-  {m:"bilan visionnage menage place statistiques retrospective",t:"Bilan",s:"Ce que tu as vu, ménage, rétrospective",i:"chart-no-axes-column",f:allerVue("bilan"),j:1},
-  {m:"enfants profil parent changer",t:"Changer de profil",s:"Qui regarde ?",i:"user-round",f:()=>{fermerRecherche();$("#d-avatar").click()}},
-  {m:"seance bandes annonces cinema semaine",t:"Séance de la semaine",s:"Bandes-annonces des sorties",i:"clapperboard",f:()=>{fermerRecherche();location.href="/w/seance"}},
-  {m:"aide comment faire nouveautes quoi de neuf",t:"Aide",s:"Comment faire… et quoi de neuf",i:"circle-help",f:()=>{fermerRecherche();if(window.ouvrirAide)window.ouvrirAide("pas")}},
-  /* remise-en-etat-20261226 : mots que la loupe ne trouvait pas (« version », « garder », « protéger », « vu », « prévenir », « streaming ») : la marche à suivre */
-  {m:"version versions choisir autre qualite 4k dolby vision prendre",t:"Choisir la version",s:"Fiche du film › Version et pistes (pas encore chez toi : Plus d'options)",i:"layers",f:()=>{q.value="";q.focus();msg("Tape le titre, puis dans sa fiche : « Plus d'options » › « Choisir la version ».")},j:1},
-  {m:"garder disque copie proteger protege menage",t:"Garder sur le disque, protéger du ménage",s:"Plus d'options et Gérer ce titre dans la fiche ; la liste : Gardés",i:"hard-drive",f:allerVue("gardes"),j:1},
-  {m:"vu non vu marquer vus deja vu",t:"Marquer vu ou non vu",s:"Fiche : la ligne sous le titre ; épisode : le rond devant son numéro",i:"circle-check",f:()=>{q.value="";q.focus();msg("Tape le titre, puis dans sa fiche touche la ligne « vu » sous le titre.")},j:1},
-  {m:"prevenir surveiller sortie pas encore sorti alerte",t:"Me prévenir à la sortie",s:"Fiche d'un titre à venir › « Me prévenir »",i:"bell",f:allerVue("calendrier"),j:1},
-  {m:"streaming regarder maintenant tout de suite",t:"Regarder en streaming",s:"Fiche › Plus d'options › Regarder en streaming ; épisode : « … »",i:"play",f:()=>{q.value="";q.focus();msg("Tape le titre, puis dans sa fiche : « Plus d'options » › « Regarder en streaming ».")},j:1},
-  {m:"assistant envie idee conseil",t:"Demander à l'assistant",s:"« un thriller court en 4K »",i:"mic",f:()=>{const i=$("#as-barre input");if(i)i.focus()}},
-];
+const FONCTIONS=[];   /* 28/12 (419d2f12) : la liste des fonctions arrive avec design_suite.js (second paquet) : FONCTIONS.pret ; les push plus bas gardent leur place (après elle) */
 const nrm=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
 function raccourcis(){
   const z=panneau.querySelector(".d-raccourcis");if(!z)return;
+  if(!FONCTIONS.pret){z.classList.add("d-vide");z.innerHTML="";if(window.bouchons)window.bouchons.attendre();return}
   const v=nrm(q&&q.value),mots=v.split(" ").filter(x=>x.length>=3);
   let L=FONCTIONS.filter(x=>!(x.j&&enfants()));
   if(v)L=L.filter(x=>mots.length&&mots.some(w=>x.m.split(" ").some(k=>k.startsWith(w))));
@@ -730,26 +711,24 @@ window.carteEnCours=function(d){
    <button type="button" class="d-ouvrir" data-dem-ouvrir="${k}" aria-label="Détail de la demande ${esc(d.titre)} : étapes, pourquoi, actions">${ico("chevron-right")}</button></article>`;
 };
 const AIDE_INTROUVABLE_FILM="Pas encore trouvé en cache : nouvel essai toutes les 12 h ; après 24 h, une version correcte est prise si elle existe, puis remplacée par une meilleure.";
-function detailDemande(k){
+function detailDemande(k,sans){
   const d=CARTES.get(k);if(!d)return;
+  const colis=window.designInterne.suiviColis;if(!colis&&!sans&&window.bouchons&&!window.bouchons.pret){window.bouchons.attendre().then(()=>detailDemande(k,1));return}
   const f=feuille("d-demande",d.titre||"Demande");
-  const E=libelleEtat(d),mauvais=d.code==="echec"||d.code==="bloque";
-  const etapes=(d.etapes||[]).map((n,i)=>{const cl=i<d.etape?"fait":(i===d.etape?"en"+(mauvais?" mauvais":""):"");
-    return `<div class="etape ${cl}">${esc((i===1&&d.code==="attente")?"Attente meilleure version":n)}</div>`}).join("");
-  const det=d.code==="telechargement"?[d.vitesse>0?d.vitesse.toFixed(1).replace(".",",")+" Mo/s":null,d.reste_s!=null?"reste "+dur(d.reste_s):null].filter(Boolean).join(" · "):"";
+  const E=libelleEtat(d);
   let pourquoi="";
   if(E.t==="À venir")pourquoi=`${esc(E.s||"")}. Le titre se télécharge tout seul à sa sortie en vidéo ; une notification arrive alors sur le téléphone.`;
   else if(d.code==="introuvable")pourquoi=d.type==="movie"?AIDE_INTROUVABLE_FILM:"Pas encore trouvé : une nouvelle recherche est faite automatiquement et régulièrement ; rien à faire de ton côté.";
   else if(d.code==="attente")pourquoi="Une version a été trouvée ; la station attend 30 min au cas où une meilleure arrive, puis la prend.";
   else if(d.code==="echec")pourquoi="Le téléchargement a échoué. « Relancer la recherche » essaie une autre version.";
-  else if(d.code==="bloque")pourquoi="Cette demande est bloquée. La station a besoin d'un coup de main : préviens l'administrateur.";
+  else if(d.code==="bloque")pourquoi=(d.blocage?"Le titre est arrivé mais n'a pas pu être rangé : "+esc(d.blocage)+". ":"Cette demande est bloquée. ")+"La station a besoin d'un coup de main : préviens l'administrateur."+(d.amelioration?" Ta copie actuelle reste en place.":"");   /* chaine-page-20261228 */
   if(d.repli)pourquoi+=(pourquoi?" ":"")+"Version de repli : une meilleure est recherchée ; elle remplacera celle-ci dès qu'elle sera trouvée.";
   let act=`<button type="button" class="ba" data-a="ba" data-k="${k}">${ico("play")} Bande-annonce</button><button type="button" data-a="fiche" data-k="${k}">${ico("info")} Fiche du titre</button>`;
   if(!d.amelioration){act+=`<button type="button" data-a="relancer" data-k="${k}">${ico("rotate-cw")} Relancer la recherche</button>`;
     if(!enfants())act+=`<button type="button" class="danger" data-a="annuler" data-k="${k}">${ico("x")} Annuler la demande</button>`}
   /* pwa-design-20261223b C3 : étapes en suivi de colis + « Et ensuite ? » (suiviColis, plus bas) à la place de la barre d'étapes */
   f.querySelector(".d-feuille-c").innerHTML=`<div class="d-dem-feuille"><p class="d-etat">${(d.code==="telechargement"||d.code==="import")?(+d.progres||0)+" % · ":""}${esc(E.t)}</p>
-    ${suiviColis(d,pourquoi)}
+    ${colis?colis(d,pourquoi):""}
     ${d.repli?`<p><span class="d-badge-repli">Version de repli : une meilleure est recherchée</span></p>`:""}
     ${d.raison?`<p class="sous">${esc(d.raison)}</p>`:""}
     <p class="detail">${typeTxt(d.type)}${d.demande_le?" · demandé le "+esc(d.demande_le):""}${d.langue_prevue?" · "+esc(d.langue_prevue):""}</p>
@@ -1152,7 +1131,7 @@ document.body.insertAdjacentHTML("afterbegin",`<svg xmlns="http://www.w3.org/200
 <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
 <symbol id="i-sun-moon" viewBox="0 0 24 24"><path d="M12 8a2.83 2.83 0 0 0 4 4 4 4 0 1 1-4-4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.9 4.9 1.4 1.4"/><path d="m17.7 17.7 1.4 1.4"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.3 17.7-1.4 1.4"/><path d="m19.1 4.9-1.4 1.4"/></symbol>
 </svg>`);
-const THEMES=[{v:"auto",l:"Automatique",i:"sun-moon"},{v:"clair",l:"Clair",i:"sun"},{v:"sombre",l:"Sombre",i:"moon"}];
+/* THEMES, STYLES et ouvrirReglages (feuille « Réglages ») : dans design_suite.js (28/12, 419d2f12) ; window.designReglages : bouchon (bouchons.js) jusqu'à son arrivée */
 function themeChoisi(){try{return localStorage.getItem("theme")||"sombre"}catch(e){return "sombre"}}
 const mqClair=matchMedia("(prefers-color-scheme: light)");
 function appliquerTheme(){
@@ -1164,39 +1143,22 @@ function appliquerTheme(){
 mqClair.addEventListener("change",()=>{if(themeChoisi()==="auto")appliquerTheme()});
 appliquerTheme();
 window.designTheme={choisir:v=>{try{localStorage.setItem("theme",v)}catch(e){}appliquerTheme()},actuel:themeChoisi};
-function ouvrirReglages(){
-  const f=feuille("d-reglages","Réglages");f.classList.add("d-reglages");
-  const c=f.querySelector(".d-feuille-c")||f;
-  const v=themeChoisi();
-  c.innerHTML=`<h3 class="d-groupe">Apparence</h3>
-    <div class="d-seg" role="radiogroup" aria-label="Apparence">${THEMES.map(x=>`<button type="button" role="radio" data-theme-v="${x.v}" aria-checked="${x.v===v}">${ico(x.i)}${x.l}</button>`).join("")}</div>
-    <p class="d-note">Automatique suit le réglage clair ou sombre de l'appareil. Le choix est gardé sur cet appareil seulement.</p>
-    ${window.lisibleSeg?window.lisibleSeg():""}
-    <h3 class="d-groupe">À la une</h3>
-    <div class="d-seg" role="radiogroup" aria-label="Défilement de « À la une »">${[["1","Défile tout seul"],["0","Fixe"]].map(([x,l])=>`<button type="button" role="radio" data-une-auto="${x}" aria-checked="${(uneAuto()?"1":"0")===x}">${l}</button>`).join("")}</div>
-    <p class="d-note">« Fixe » : les propositions ne changent qu'au doigt, avec les flèches ou les points.</p>
-    <h3 class="d-groupe">Profil</h3>
-    <div class="d-liste"><button type="button" class="d-ligne" data-d-reg="profil">${ico("user-round")}<span class="d-lib">Changer de profil<small>Qui regarde ?</small></span></button>${document.body.classList.contains("enfants")?"":`<button type="button" class="d-ligne d-chev" data-d-reg="profils">${ico("sliders-horizontal")}<span class="d-lib">Profils<small>Créer, renommer, couleur, profil enfant ; la TV</small></span></button>`}</div>
-    <h3 class="d-groupe">Aide</h3>
-    <div class="d-liste"><button type="button" class="d-ligne" data-d-reg="aide">${ico("circle-help")}<span class="d-lib">Comment faire…<small>Les tâches courantes pas à pas</small></span></button></div>`;
-  c.onclick=e=>{if(window.lisibleClic&&window.lisibleClic(e,c))return;   /* vague 3, lot 11 : taille du texte (lisible.js) */
-    const u=e.target.closest("[data-une-auto]");if(u){try{localStorage.setItem("une-auto",u.dataset.uneAuto)}catch(x){}c.querySelectorAll("[data-une-auto]").forEach(x=>x.setAttribute("aria-checked",String(x===u)));if(u.dataset.uneAuto==="1")uneSuivante();else clearTimeout(uneMin);return}
-    const b=e.target.closest("[data-theme-v]");if(b){window.designTheme.choisir(b.dataset.themeV);c.querySelectorAll("[data-theme-v]").forEach(x=>x.setAttribute("aria-checked",String(x===b)));return}
-    const r=e.target.closest("[data-d-reg]");if(!r)return;f.close();
-    setTimeout(()=>{if(r.dataset.dReg==="profil"){const a=$("#d-avatar");if(a)a.click()}else if(r.dataset.dReg==="profils"){if(window.profilsGerer)window.profilsGerer()}else{const a=$("#b-aide");if(a)a.click()}},60)};
-  if(!f.open)f.showModal();
-}
-window.designReglages=ouvrirReglages;
+/* style-verre-419d2f12 (28/12) : Réglages › Apparence › Style : Verre (par défaut) ou Classique (l'aspect d'avant), gardé sur l'appareil (localStorage « style-ui »).
+   Posé avant le premier affichage par le court script de page.html ; la feuille « Verre » (page.html, #verre-20261228) ne s'applique que sous html[data-style="verre"], jamais au profil Enfants (réglage masqué). */
+function styleChoisi(){try{return localStorage.getItem("style-ui")==="classique"?"classique":"verre"}catch(e){return "verre"}}
+function appliquerStyle(){const d=document.documentElement,s=styleChoisi();if(d.getAttribute("data-style")!==s)d.setAttribute("data-style",s)}
+appliquerStyle();
+window.designStyle={choisir:v=>{try{localStorage.setItem("style-ui",v==="classique"?"classique":"verre")}catch(e){}appliquerStyle()},actuel:styleChoisi};
 /* entrée « Réglages » dans Plus (dernier groupe, avec l'aide) */
 function entreeReglages(){
   if(!mp||mp.querySelector("[data-d-reglages]"))return;
   const g=[...mp.querySelectorAll(":scope>.d-liste")].pop();if(!g)return;
   const a=document.createElement("button");a.type="button";a.className="d-ligne d-chev";a.dataset.dReglages="1";
   a.innerHTML=`${ico("settings")}<span class="d-lib">Réglages<small>Apparence (clair, sombre, automatique), profils</small></span>`;
-  a.addEventListener("click",()=>{fermerPlus();setTimeout(ouvrirReglages,60)});g.prepend(a);
+  a.addEventListener("click",()=>{fermerPlus();setTimeout(()=>window.designReglages(),60)});g.prepend(a);
 }
 entreeReglages();if(mp)new MutationObserver(()=>entreeReglages()).observe(mp,{childList:true});
-FONCTIONS.push({m:"reglages réglages apparence theme thème mode clair sombre nuit jour automatique",t:"Réglages",s:"Apparence : clair, sombre ou automatique",i:"settings",f:()=>{fermerRecherche();setTimeout(ouvrirReglages,60)}});
+/* entrée « Réglages » de la loupe : dans design_suite.js (28/12, 419d2f12), après la liste, même ordre */
 
 /* ======================================================================================================================
    Lot D9 : tablette et ordinateur (même PWA, mise en page adaptative)
@@ -1296,7 +1258,7 @@ document.addEventListener("keydown",e=>{
 });
 /* feuille « Raccourcis clavier » : dans design_suite.js (28/12) ; « ? » tapé avant son arrivée l'ouvre dès qu'elle est là (bouchons.js). */
 function ouvrirTouches(){return window.designTouches()}
-FONCTIONS.push({m:"raccourcis clavier touches ordinateur pc mac",t:"Raccourcis clavier",s:"Sur ordinateur : /, Ctrl K, Échap, flèches",i:"keyboard",f:()=>{fermerRecherche();setTimeout(ouvrirTouches,60)}});
+/* entrée « Raccourcis clavier » de la loupe : dans design_suite.js (28/12, 419d2f12) */
 /* rangées : flèches de défilement au survol (souris) ; la molette verticale fait défiler la rangée quand Maj est tenue (comportement du navigateur) */
 function flechesRangees(){
   $$(".rangee:not([data-d-fl])").forEach(r=>{
@@ -1573,85 +1535,15 @@ function entreePlus(){
   g.insertBefore(a,g.firstChild);
 }
 setTimeout(entreePlus,50);addEventListener("load",()=>setTimeout(entreePlus,50));
-FONCTIONS.push({j:1,m:"pour toi suggestions recommandations idees gouts parce que aime interesse",t:"Pour toi",s:"Suggestions d'après tes goûts, et pourquoi",i:"heart-d",f:()=>{fermerRecherche();allerPT()}});
+/* entrée « Pour toi » de la loupe : dans design_suite.js (28/12, 419d2f12) */
 /* profil changé : on recharge la vue si elle est affichée */
 {let enf=enfants();new MutationObserver(()=>{const n=enfants();if(n===enf)return;enf=n;PT=null;if(vueCour==="pour-toi")chargerPT(true)}).observe(document.body,{attributes:true,attributeFilter:["class"]})}
 if((location.hash||"")==="#pour-toi")window.montrerVue("pour-toi");
 
-/* ---------- C2 : recherche : recherches récentes (sur cet appareil), filtres des résultats ---------- */
-const cleRec=()=>"d-recherches:"+(window.QUI&&window.QUI!=="parent"?window.QUI:profil);   /* pwa-suite-20261224 : par profil du foyer (Parent garde sa clé d'avant) */
-function recentes(){try{const l=JSON.parse(stock.get(cleRec())||"[]");return Array.isArray(l)?l.filter(x=>typeof x==="string").slice(0,8):[]}catch(e){return []}}
-/* [pur] la plus récente en tête, sans doublon (accents et casse ignorés), 8 au plus */
-function ajouterRecente(l,v){v=String(v||"").trim().slice(0,60);if(v.length<2)return l.slice(0,8);const n=nrm(v);return [v].concat(l.filter(x=>nrm(x)!==n)).slice(0,8)}
-function noterRecherche(v){stock.set(cleRec(),JSON.stringify(ajouterRecente(recentes(),v)))}
-const zRec=document.createElement("div");zRec.id="d-recentes";panneau.insertBefore(zRec,panneau.firstChild);
-function rendreRecentes(){
-  const l=recentes(),vide=!(q&&q.value.trim());
-  zRec.hidden=!vide||!l.length;if(zRec.hidden){zRec.innerHTML="";return}
-  zRec.innerHTML=`<div class="d-groupe-t"><span>Recherches récentes</span><button type="button" data-rec-effacer aria-label="Effacer les recherches récentes">Effacer</button></div>
-    <div class="d-liste">${l.slice(0,6).map(x=>`<button type="button" class="d-ligne d-chev" data-rec="${esc(x)}">${ico("history")}<span class="d-lib">${esc(x)}</span></button>`).join("")}</div>`;
-}
-zRec.addEventListener("click",e=>{
-  if(e.target.closest("[data-rec-effacer]")){stock.set(cleRec(),"[]");rendreRecentes();q.focus();return}
-  const b=e.target.closest("[data-rec]");if(!b)return;q.value=b.dataset.rec;window._immediat=true;q.dispatchEvent(new Event("input"));window._immediat=false;noterRecherche(q.value);
-});
-if(q){q.addEventListener("input",rendreRecentes);q.addEventListener("keydown",e=>{if(e.key==="Enter")noterRecherche(q.value)})}
-new MutationObserver(()=>{if(document.body.classList.contains("d-cherche"))rendreRecentes();else if(RF.type!=="all"||RF.chez||RF.epoque){RF.type="all";RF.chez=false;RF.epoque="";majRF()}}).observe(document.body,{attributes:true,attributeFilter:["class"]});
-{const prev=window.ouvrirFiche;if(typeof prev==="function")window.ouvrirFiche=function(o){try{if(document.body.classList.contains("d-cherche")&&q&&q.value.trim().length>=2)noterRecherche(q.value)}catch(e){}return prev.apply(this,arguments)}}
-const RF={type:"all",chez:false,epoque:""};
-const sR=$("#s-recherche"),lR=$("#l-recherche");
-const barreRF=document.createElement("div");barreRF.className="filtres d-rf";barreRF.setAttribute("role","group");barreRF.setAttribute("aria-label","Filtrer les résultats");
-barreRF.innerHTML=`<button type="button" class="puce" data-rf="all" aria-pressed="true">Tout</button><button type="button" class="puce" data-rf="movie" aria-pressed="false">Films</button>
-  <button type="button" class="puce" data-rf="tv" aria-pressed="false">Séries</button><button type="button" class="puce" data-rf-chez aria-pressed="false">Chez toi</button>
-  <select data-rf-ep aria-label="Époque"><option value="">Toutes les années</option><option value="recent">Moins de 3 ans</option><option value="2010">2010 à aujourd'hui</option><option value="2000">Années 2000</option><option value="classique">Avant 2000</option></select>
-  <p class="vide" data-rf-rien hidden></p>`;
-if(sR&&lR){lR.before(barreRF)}
-const rienRF=barreRF.querySelector("[data-rf-rien]");rienRF.remove();
-/* [pur] une affiche passe-t-elle les filtres ? t = {type, code, annee} */
-function passeRF(t,F,an){
-  const a=+t.annee||0,ep=!F.epoque||(a&&(F.epoque==="recent"?a>=an-2:F.epoque==="2010"?a>=2010:F.epoque==="2000"?a>=2000&&a<2010:a<2000));
-  return (F.type==="all"||t.type===F.type)&&(!F.chez||/^(bib|disponible|partiel)$/.test(t.code||""))&&!!ep}
-function majRF(){
-  barreRF.querySelectorAll("[data-rf]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.rf===RF.type)));
-  barreRF.querySelector("[data-rf-chez]").setAttribute("aria-pressed",String(RF.chez));barreRF.querySelector("[data-rf-ep]").value=RF.epoque;
-  if(!lR)return;const T=$$(":scope>.tuile",lR);let n=0;
-  const an=new Date().getFullYear();
-  T.forEach(t=>{const ok=passeRF(t.dataset,RF,an);t.classList.toggle("d-rf-non",!ok);if(ok)n++});
-  const filtre=RF.type!=="all"||RF.chez||RF.epoque;
-  barreRF.hidden=T.length<2&&!filtre;
-  if(filtre&&T.length&&!n){rienRF.textContent="Aucun résultat avec ce filtre.";if(!rienRF.isConnected)lR.appendChild(rienRF)}else if(rienRF.isConnected)rienRF.remove();
-  const c=$("#c-recherche");if(c&&T.length)c.textContent=" "+(filtre?n+" sur "+T.length:T.length);
-}
-barreRF.addEventListener("click",e=>{const b=e.target.closest("[data-rf]");if(b){RF.type=b.dataset.rf;majRF();return}if(e.target.closest("[data-rf-chez]")){RF.chez=!RF.chez;majRF()}});
-barreRF.querySelector("[data-rf-ep]").addEventListener("change",e=>{RF.epoque=e.target.value;majRF()});
-if(lR)new MutationObserver(ms=>{if(ms.some(m=>[...m.addedNodes].some(x=>x.nodeType===1&&x!==rienRF)))majRF()}).observe(lR,{childList:true});
-majRF();
+/* C2 (recherches récentes, filtres des résultats) : dans design_suite.js (28/12, 419d2f12) ; la recherche ouverte avant son arrivée la demande tout de suite */
 if((location.hash||"")==="#chercher")setTimeout(()=>{history.replaceState(null,"","#"+(vueCour||"accueil"));ouvrirRecherche()},0);   /* raccourci d'application « Rechercher » */
 
-/* ---------- C3 : suivi d'une demande, comme un colis ---------- */
-/* [pur] étapes d'une demande (objet de /w/vue) en suivi de colis ; pourquoi = explication déjà calculée par detailDemande */
-function suiviColis(d,pourquoi){
-  const code=d.code||"",E=libelleEtat(d),avenir=E.t==="À venir",mauvais=code==="echec"||code==="bloque";
-  const ici=(code==="disponible"||code==="partiel")?4:(code==="telechargement"||code==="import"||mauvais)?3:code==="attente"?2:1;
-  const dl=code==="telechargement"?[(+d.progres||0)+" %",d.vitesse>0?(+d.vitesse).toFixed(1).replace(".",",")+" Mo/s":"",d.reste_s!=null?"reste "+dur(d.reste_s):""].filter(Boolean).join(" · "):"";
-  const sortie=avenir?String(E.s||"").replace(/^Pas encore sorti\s*/,"").replace(/^\(|\)$/g,"").replace(/^le /,"sortie le "):"";
-  const E5=[
-    {t:"Demandé",s:d.demande_le?"le "+d.demande_le:""},
-    {t:avenir?"En attente de la sortie":"Recherche d'une version",s:avenir?(sortie||"date pas encore connue"):code==="introuvable"?"Pas encore trouvée":code==="pause"?"En pause":ici===1?"La station cherche la meilleure version":""},
-    {t:"Version choisie",s:code==="attente"?"Attente d'une version encore meilleure (30 min au plus)":d.repli&&ici>2?"Version de repli : une meilleure est recherchée":""},
-    {t:"Récupération",s:code==="telechargement"?dl:code==="import"?"Vérification et rangement dans la médiathèque":code==="echec"?"Échec de la récupération":code==="bloque"?"Rangement bloqué":""},
-    {t:"Prêt à regarder",s:code==="partiel"?"En partie : des épisodes manquent encore":ici===4?"Sur la TV et sur ce téléphone":""}];
-  const li=E5.map((x,i)=>{const cl=i<ici||(i===4&&ici===4)?"fait":i===ici?(mauvais?"en mauvais":"en"):"avenir";
-    return `<li class="${cl}"${i===ici?' aria-current="step"':""}><span class="d-c-t">${esc(x.t)}</span>${x.s?`<span class="d-c-s">${esc(x.s)}</span>`:""}</li>`}).join("");
-  let ensuite=pourquoi||"";
-  if(!ensuite){
-    if(code==="recherche")ensuite="La recherche prend en général quelques minutes ; une notification arrive quand le titre est prêt.";
-    else if(code==="telechargement")ensuite=d.reste_s!=null?"Prêt vers "+new Date(Date.now()+d.reste_s*1000).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})+" (estimation) ; une notification arrive alors.":"Le téléchargement avance ; une notification arrive quand le titre est prêt.";
-    else if(code==="import")ensuite="Encore quelques minutes : le fichier est vérifié puis rangé.";
-    else if(code==="pause")ensuite="Rien n'est cherché tant que la demande est en pause.";
-  }
-  return `<ol class="d-colis" aria-label="Suivi de la demande">${li}</ol>${ensuite?`<div class="d-ensuite"><b>Et ensuite ?</b><p>${ensuite}</p></div>`:""}`;
-}
+/* C3 (suivi d'une demande, comme un colis : suiviColis) : dans design_suite.js (28/12, 419d2f12) ; detailDemande l'attend s'il manque */
 
 /* ======================================================================================================================
    pwa-design-20261223b, lot F (audit produit du 23/12 : « l'écart avec Netflix est dans les fiches ») :
@@ -2214,6 +2106,8 @@ function poser(){st.textContent=CSS.join("\n");if(document.head.lastElementChild
 poser();
 new MutationObserver(()=>{if(document.head.lastElementChild!==st)document.head.appendChild(st)}).observe(document.head,{childList:true});
 window.designCSS=c=>{CSS.push(c);poser()};
+/* 28/12 (419d2f12) : fonctions de design.js dont se sert design_suite.js (second paquet) */
+Object.assign(window.designInterne,{$$,q,panneau,nrm,raccourcis,FONCTIONS,allerPT,enfants,allerVue,allerPlus,apresRech,fermerRecherche,libelleEtat,themeChoisi,styleChoisi,uneAuto,uneSuivante,uneArret:()=>clearTimeout(uneMin)});
 })();
 
 /* ---------- pwa-qualite-20261223 : styles (passe de non-régression du 23/12) ---------- */

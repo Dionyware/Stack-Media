@@ -1,0 +1,12 @@
+# chaine-import-20261228 : toutes les 30 min (à :08 et :38, hors des minutes rondes déjà chargées). Un élément n'est regardé qu'après
+# 30 min de blocage : il est donc signalé entre 30 et 60 min après l'arrivée du fichier.
+[Unit]
+Description=Imports bloqués par un nom de fichier illisible : toutes les 30 minutes
+
+[Timer]
+OnCalendar=*:08,38
+AccuracySec=30s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

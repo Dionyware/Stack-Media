@@ -11,8 +11,14 @@ ConditionPathExists=/srv/media-stack/scripts/st-ocr-pgs.py
 [Service]
 Type=oneshot
 # un fichier à la fois ; s'arrête si la box lit ou répond mal (code 3), si la station est chargée (4), à 07:00 ou au plafond ; ni écriture dans la bibliothèque, ni réseau pour l'OCR
-ExecStart=/usr/bin/python3 -I /srv/media-stack/scripts/st-ocr-pgs.py --appliquer --tout --modes complet,forcee --nuit --plafond-nuit 10
-SuccessExitStatus=3 4
+# planning-nuit-20261228 : verrou commun de nuit /run/media-nuit-gpu.lock (tâches GPU et gros lecteurs, une à la fois).
+# flock attend au plus 2400 s ; s'il n'a pas le verrou : code 75 = passage sauté sans échec (repris la nuit suivante),
+# trace « délai expiré » au journal (--verbose). ExecStartPre + : crée le fichier hors bac à sable (ProtectSystem=strict).
+# Retour : git revert du commit planning-nuit-20261228, recopie dans /etc/systemd/system, systemctl daemon-reload.
+ExecStartPre=+/usr/bin/touch /run/media-nuit-gpu.lock
+ExecStart=/usr/bin/flock -o --verbose -w 2400 -E 75 /run/media-nuit-gpu.lock /usr/bin/python3 -I /srv/media-stack/scripts/st-ocr-pgs.py --appliquer --tout --modes complet,forcee --nuit --plafond-nuit 4
+SuccessExitStatus=75
+SuccessExitStatus=2 3 4
 Nice=19
 IOSchedulingClass=idle
 CPUQuota=100%

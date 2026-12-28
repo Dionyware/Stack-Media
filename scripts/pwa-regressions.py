@@ -110,7 +110,7 @@ def comparer(ref, vu, lire=lire_route, seule=False):
 
 def en_cours(n=2):
     """Séries à reprendre du moment (bloc « Épisode suivant », absent des fiches fixes : boucle vue le 26/12)."""
-    q = urllib.request.Request("http://127.0.0.1:8480/w/accueil", headers={"X-Essai-Navigateur": "1", "X-Profil": "parent"})
+    q = urllib.request.Request(B + "/w/accueil", headers={"X-Essai-Navigateur": "1", "X-Profil": "parent"})
     d = json.loads(urllib.request.urlopen(q, timeout=60).read())
     return tuple(("%s « %s »" % (COURS, x.get("titre") or x["tmdb"]), "tv", x["tmdb"]) for x in d.get("reprendre") or []
                  if x.get("type") == "tv" and x.get("tmdb") and x["tmdb"] != SUIVIE[2])[:n]
@@ -147,7 +147,7 @@ def passe():
             nav = p.webkit.launch() if moteur == "webkit" else p.chromium.launch(args=["--no-sandbox"])
             for nom, genre, tmdb, profil in ecrans(cours):
                 cle = "%s · %s %d" % (nom, moteur, larg)
-                c, J = C.nouveau_contexte(nav, moteur, larg, "sombre", profil=profil)
+                c, J = C.nouveau_contexte(nav, moteur, larg, "sombre", profil=profil, base=B)   # chaine-page-20261228 : PWA_BASE respecté partout (essai contre une copie servie à part)
                 if profil != "parent":
                     c.add_cookies([{"name": "profil", "value": profil, "url": B}])
                 if COPIE:

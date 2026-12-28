@@ -6,8 +6,11 @@ OnFailure=media-notifier-echec@%n.service
 
 [Service]
 Type=oneshot
+# planning-nuit-20261228 : attend (30 min au plus) la fin de sauvegarder-configs.sh, qui tient /run/lock/media-sauvegarde.lock ;
+# « - » : si l'attente expire, on continue comme avant (dernière archive complète).
+ExecStartPre=-/usr/bin/flock -w 1800 /run/lock/media-sauvegarde.lock /bin/true
 ExecStart=/usr/bin/python3 -I /srv/media-stack/scripts/config-restauration-test.py --appliquer
 Nice=19
 IOSchedulingClass=idle
 PrivateTmp=true
-TimeoutStartSec=900
+TimeoutStartSec=2700

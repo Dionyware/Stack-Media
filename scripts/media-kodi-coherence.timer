@@ -1,0 +1,11 @@
+# chaine-kodi-20261228 : PRÉPARÉE, PAS INSTALLÉE (voir media-kodi-coherence.service)
+[Unit]
+Description=Cohérence station / Kodi : chaque nuit à 04:52, après le nettoyage ciblé de 04:40 (chaine-kodi-20261228)
+
+[Timer]
+OnCalendar=*-*-* 04:52:00
+RandomizedDelaySec=120
+Persistent=true
+
+[Install]
+WantedBy=timers.target

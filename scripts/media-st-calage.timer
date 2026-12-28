@@ -1,0 +1,11 @@
+# st-calage-20261228 : origine = scripts/media-st-calage.timer du dépôt, copié dans /etc/systemd/system/.
+[Unit]
+Description=Calage de nuit des sous-titres récents (06:20)
+
+[Timer]
+OnCalendar=*-*-* 06:20:00
+RandomizedDelaySec=5min
+Persistent=false
+
+[Install]
+WantedBy=timers.target

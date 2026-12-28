@@ -3,6 +3,8 @@
 RPU factices fabriqués par dovi_tool generate (CM v2.9 et v4.0) dans un dossier temporaire, sorties de sonde reconstituées,
 gardes avec de faux compteurs, inventaire écrit dans un dossier temporaire."""
 import importlib.util, json, os, subprocess, sys, tempfile
+for _v in ('NOTIFS_POLITIQUE', 'NTFY_ESSAI'):   # lectures-debrid-2-20261228 : environnement propre au départ (rien hérité d'un autre essai)
+    os.environ.pop(_v, None)
 
 TMP = tempfile.mkdtemp(prefix='dv-cm-test-')
 os.environ['DVCM_INVENTAIRE'] = TMP + '/dv-cm.json'
@@ -91,7 +93,7 @@ ok(m['mastering_max'] == 4000 and m['l6_max'] == 1000 and m['mastering_incoheren
 ok(m['l254'] == ['0 2'], 'L254 lu')
 m = M.analyser_sortie(entete(7, 6) + '\n=====RPU\nSummary:\n  Profile: 7 (MEL)\n  DM version: 1 (CM v2.9)\n  RPU mastering display: 0.0001/1000 nits\n')
 ok(not m['mastering_incoherent'] and 'sans réglage de l' in M.phrase(m), 'CM 2.9 sans L2 : « analyse seule »')
-ok("-readrate 1" in M.SCRIPT and M.SCRIPT.count('-frames:v 48') == 1 and 'D*7/10' in M.SCRIPT, 'trois positions de 48 images (10, 40, 70 %)')
+ok("-readrate 1" in M.SCRIPT and M.SCRIPT.count('NV=48') == 1 and '-frames:v $NV' in M.SCRIPT and 'D*7/10' in M.SCRIPT, 'trois positions de 48 images (10, 40, 70 %)')
 
 # 5. erreurs
 ok(M.analyser_sortie('ERREUR lecture\nNo such file')['erreur'].startswith('ERREUR'), 'fichier illisible')
@@ -261,6 +263,135 @@ L = QI.section_image(TMP + '/fiche-image.json', TMP + '/pistes.json', QDF.SIGNAL
 ch = json.load(open(TMP + '/chiffres.json'))
 ok(ch['son_appauvri']['films'] == 1 and ch['p7_sans_couche_import'] == 1 and ch['masters_nits'].get('4000') == 1, 'chiffres de la médiathèque écrits')
 ok(any('Master à 4000 nits | 1' in l for l in L) and any('« Remux » annoncé, encode réel' in l for l in L), 'section inventaire : chiffres et image douteuse (faux remux)')
+
+# 12. lectures-debrid-2-20261228 : une lecture par fenêtre. Ancienne et nouvelle sonde (SCRIPT) jouées avec de FAUX ffprobe, ffmpeg,
+# dovi_tool et de faux fichiers (aucun média, aucun conteneur) : sorties identiques, ouvertures et sauts comptés dans un journal.
+FAUX = r"""
+import hashlib, json, os, re, sys
+LOG = os.environ['FAUX_JOURNAL']
+prog, a = os.path.basename(sys.argv[0]), sys.argv[1:]
+def media(p):
+    try:
+        d = open(p).read()
+        return json.loads(d) if d.startswith('{"faux"') else None
+    except (OSError, ValueError, UnicodeDecodeError):
+        return None
+def journal(quoi, pos):
+    open(LOG, 'a').write('%s %s\n' % (quoi, pos))
+def images(m, s, pos, n):
+    v0 = m['pistes'][0][0]
+    prof = (m.get('dv') or 0) if s == v0 else int((m.get('dv_piste') or {}).get(str(s), 0))
+    h10 = int((m.get('hdr10p') or {}).get(str(pos), 0)) if s == v0 else 0
+    return ''.join('FRAME s=%d pos=%s k=%d h=%d dv=%d\n' % (s, pos, k, int(k < h10), prof) for k in range(n))
+def val(opt, defaut=None):
+    return a[a.index(opt) + 1] if opt in a else defaut
+if prog == 'ffprobe':
+    f = a[-1]; m = media(f)
+    if '-show_frames' in a:
+        iv = val('-read_intervals'); pos, n = re.match(r'([0-9]*)%\+#([0-9]+)', iv).groups()
+        if m is not None:
+            journal('OUVRE ffprobe', 'saut=' + pos); txt = images(m, m['pistes'][0][0], int(pos), int(n))
+        else:
+            txt = ''.join(open(f).readlines()[:int(n)])
+        for l in txt.splitlines():
+            print('frame|side_data_type=HDR Dynamic Metadata SMPTE2094-40 (HDR10+)' if ' h=1 ' in l else 'frame|')
+        sys.exit(0)
+    journal('OUVRE ffprobe', 'en-tete')
+    if '-of' in a and val('-of') == 'json':
+        sd = [{'side_data_type': 'DOVI configuration record', 'dv_profile': m['dv'], 'dv_bl_signal_compatibility_id': 1}] if m.get('dv') else []
+        print(json.dumps({'streams': [{'codec_name': 'hevc', 'width': 3840, 'height': 2160, 'color_transfer': m['transfert'], 'side_data_list': sd}],
+                          'format': {'duration': '%d.000000' % m['duree']}}, indent=1))
+    elif 'stream=index,codec_name' in a:
+        print('\n'.join('%d,%s' % (i, c) for i, c in m['pistes']))
+    else:
+        print(m['pistes'][0][0])
+elif prog == 'ffmpeg':
+    pos, f = int(val('-ss')), val('-i'); m = media(f)
+    journal('OUVRE ffmpeg', 'saut=%d' % pos)
+    reste = a[a.index('-i') + 2:]; s, n, i = None, None, 0
+    while i < len(reste):
+        x = reste[i]
+        if x == '-map':
+            c = reste[i + 1].split(':'); s = m['pistes'][0][0] if c[1:] == ['v', '0'] else int(c[1]); i += 2; continue
+        if x == '-frames:v':
+            n = int(reste[i + 1]); i += 2; continue
+        if x == '-f':
+            sortie = reste[i + 2]; txt = images(m, s, pos, n)
+            (sys.stdout.write(txt) if sortie == '-' else open(sortie, 'w').write(txt)); i += 3; continue
+        i += 1
+elif prog == 'dovi_tool':
+    if a[0] == 'extract-rpu':
+        src = val('-i', a[1]); txt = sys.stdin.read() if src == '-' else open(src).read()
+        rpu = [l for l in txt.splitlines(True) if not l.rstrip().endswith('dv=0')]
+        if rpu:
+            open(val('-o'), 'w').write(''.join(rpu))
+    elif a[0] == 'info':
+        lignes = open(val('-i')).read().splitlines()
+        prof = re.search(r'dv=(\d+)', lignes[0]).group(1)
+        print('Summary:\n  Frames: %d\n  Profile: %s\n  DM version: 1 (CM v2.9)\n  Empreinte: %s'
+              % (len(lignes), prof, hashlib.sha1('\n'.join(lignes).encode()).hexdigest()))
+    elif a[0] == 'export':
+        lignes = open(val('-i')).read().splitlines()
+        json.dump([{'dovi_profile': int(re.search(r'dv=(\d+)', l).group(1))} for l in lignes], open(val('-d').split('=', 1)[1], 'w'))
+elif prog == 'mediainfo':
+    pass
+"""
+BIN = TMP + '/faux-bin'
+os.makedirs(BIN)
+for prog in ('ffprobe', 'ffmpeg', 'dovi_tool', 'mediainfo'):
+    open(f'{BIN}/{prog}', 'w').write('#!' + sys.executable + ' -I\n' + FAUX)
+    os.chmod(f'{BIN}/{prog}', 0o755)
+ancien = None
+for racine in (os.path.join(ICI, '..', '..'), '/srv/media-stack'):
+    r = subprocess.run(['git', '-C', racine, 'show', '239008b:scripts/qualite/dv-cm.py'], capture_output=True, text=True)
+    if r.returncode == 0:
+        q3 = "'" * 3
+        ancien = r.stdout.split("\nSCRIPT = r" + q3, 1)[1].split(q3, 1)[0]
+        break
+ok(ancien is not None and 'read_intervals "${SS}%+#8"' in ancien, 'ancienne sonde relue dans git (239008b, avant le regroupement)')
+
+
+def jouer(script, fichier, nom):
+    d = f'{TMP}/jeu-{nom}'
+    os.makedirs(d, exist_ok=True)
+    log = d + '/journal'
+    open(log, 'w').close()
+    env = dict(os.environ, PATH=BIN + ':' + os.environ.get('PATH', '/usr/bin:/bin'), FAUX_JOURNAL=log)
+    # DVCM_ESSAI_SH : autre shell possible (ex. busybox sh, celui de l'image Alpine de la sonde)
+    p = subprocess.run([os.environ.get('DVCM_ESSAI_SH', 'sh'), '-c', script.replace('/tmp/', d + '/'), 'sh', fichier, M.AGREGE], capture_output=True, text=True, env=env, timeout=120)
+    ouv = open(log).read().splitlines()
+    sauts = [l.split('saut=')[1] for l in ouv if 'saut=' in l]
+    return p.stdout, len(ouv), sauts, sorted(os.listdir(d))
+
+
+CAS = {
+    'dv-hdr10p-2pistes': ({'duree': 6000, 'transfert': 'smpte2084', 'dv': 8, 'pistes': [[0, 'hevc'], [1, 'hevc']], 'dv_piste': {'1': 7},
+                           'hdr10p': {'600': 8, '2400': 3}}, 7),
+    'dv-p8-pq': ({'duree': 6000, 'transfert': 'smpte2084', 'dv': 8, 'pistes': [[0, 'hevc']], 'hdr10p': {'2400': 8}}, 6),
+    'hdr10p-seul': ({'duree': 7200, 'transfert': 'smpte2084', 'dv': 0, 'pistes': [[0, 'hevc']], 'hdr10p': {'720': 2, '5040': 8}}, 3),
+    'sdr': ({'duree': 5400, 'transfert': 'bt709', 'dv': 0, 'pistes': [[0, 'hevc']]}, 0),
+    'dv-court': ({'duree': 500, 'transfert': 'smpte2084', 'dv': 8, 'pistes': [[0, 'hevc']], 'hdr10p': {'60': 4}}, 4),
+    'dv-sans-pq': ({'duree': 6000, 'transfert': 'arib-std-b67', 'dv': 8, 'pistes': [[0, 'hevc']]}, 3),
+    'hdr10-2pistes': ({'duree': 6000, 'transfert': 'smpte2084', 'dv': 0, 'pistes': [[0, 'hevc'], [2, 'hevc'], [3, 'h264']], 'dv_piste': {'2': 8}}, 4),
+}
+tot_avant = tot_apres = 0
+for nom, (desc, sauts_avant) in CAS.items():
+    f = f'{TMP}/faux-{nom}.mkv'
+    json.dump(dict({'faux': 1}, **desc), open(f, 'w'))
+    if ancien is None:
+        break
+    sa, oa, xa, _ = jouer(ancien, f, nom + '-avant')
+    sn, on, xn, reste = jouer(M.SCRIPT, f, nom + '-apres')
+    tot_avant += len(xa); tot_apres += len(xn)
+    ok(sa == sn and M.analyser_sortie(sa) == M.analyser_sortie(sn) and '=====RPU' in sn,
+       f'{nom} : sortie et mesures identiques à l’ancienne sonde')
+    ok(len(xa) == sauts_avant and len(xn) <= 3 and len(set(xn)) == len(xn) and set(xn) <= set(xa),
+       f'{nom} : sauts {len(xa)} -> {len(xn)} (au plus 3, chaque fenêtre lue une fois, mêmes positions), ouvertures {oa} -> {on}')
+    ok(not [x for x in reste if x.endswith('.hevc')], f'{nom} : extraits temporaires effacés')
+m = M.analyser_sortie(jouer(M.SCRIPT, f'{TMP}/faux-dv-hdr10p-2pistes.mkv', 'controle')[0])
+ok(m['image']['hdr10plus_images'] == '11/24' and m['dv_separe'] == '7' and m['positions'] == [600, 2400, 4200] and m['images'] == 144,
+   'cas Dolby Vision : HDR10+ 11/24, 2e piste P7, 3 positions, 144 images (3 × 48)')
+print(f'   sauts sur les {len(CAS)} faux fichiers : {tot_avant} avant, {tot_apres} après')
 
 import shutil
 shutil.rmtree(TMP, ignore_errors=True)

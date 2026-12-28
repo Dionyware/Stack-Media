@@ -1249,6 +1249,11 @@ PROPRES_STATION = {
     "media-st-ocr.timer": "OCR de nuit des sous-titres français en image (pgs-ocr-20261227) : Tesseract + modèle tessdata_best posé à la main (outils/pgs-ocr), box Kodi de la maison, pas encore essayé ailleurs",
     # lingarr-20261227 (27/12/2026) : traduction locale des sous-titres (Lingarr + qwen4 de la station)
     "media-lingarr-relais.service": "relais Lingarr -> Ollama de la station d'origine (lingarr-20261227) : écoute sur la passerelle de media-net, modèle qwen4:35b-a3b et GPU de cette station, exception nftables/ufw propre à cette machine, pas encore essayé ailleurs",
+    # chaine-langues-20261228 (28/12/2026) : sous-titres à l'arrivée, OCR de jour, rapport de couverture (proposés, à poser après la fusion)
+    "media-bazarr-arrivees.timer": "recherche Bazarr ciblée des sous-titres à l'arrivée d'un fichier (chaine-langues-20261228) : états de la station d'origine (séries en cours, Ma liste), box Kodi de la maison, pas encore essayée ailleurs",
+    "media-st-ocr-jour.timer": "OCR de jour des sous-titres français en image (chaine-langues-20261228) : même chaîne que media-st-ocr.timer (Tesseract + tessdata_best posé à la main, box Kodi de la maison), pas encore essayé ailleurs",
+    "media-st-couverture.timer": "rapport de couverture des sous-titres français (chaine-langues-20261228) : relit les états des files de sous-titres de la station d'origine (traduction locale, OCR, calage), pas encore essayé ailleurs",
+    "media-st-calage.timer": "calage sur la parole des sous-titres récents (st-calage-20261228) : lit l'historique de Bazarr et les disques de la station",
     "media-st-traduire.timer": "traduction de nuit des sous-titres anglais -> français (lingarr-20261227) : va avec media-lingarr-relais (modèle local de la station d'origine), box Kodi de la maison, pas encore essayé ailleurs",
     # notifs-20261227 (27/12/2026) : bilan du matin des traductions (contrôle de qualité) et « Prêt à regarder » (séries suivies)
     "media-st-traduire-bilan.timer": "bilan de 07:05 des traductions de nuit (notifs-20261227) : suit media-st-traduire.timer, donc la traduction locale (Lingarr + qwen4) de la station d'origine, pas encore essayé ailleurs",
@@ -1273,6 +1278,7 @@ PROPRES_STATION = {
     "media-kodi-biblio.timer": "bibliothèque Kodi par événement : chemins des disques d'archives de la station",
     "media-kodi-rattrapage.timer": "rattrapage Kodi : chemins des disques d'archives de la station",
     "media-arrivee-disques.timer": "dossier d'arrivée des copies personnelles : chemins des disques de la station",
+    "media-arrivee-identifier.service": "reconnaissance et contrôle des copies personnelles (disques-numerises-20261228) : tirée par media-arrivee-disques, va avec elle",
     "media-pistes-observation.timer": "pistes audio observées : table de la station (disques d'archives), pas encore essayée ailleurs",
     "media-pistes-table.timer": "pistes audio : table de la station (disques d'archives), pas encore essayée ailleurs",
     "media-pwa-garde.timer": "garde de livraison de la page (outil du mainteneur)",
@@ -1284,7 +1290,7 @@ PROPRES_STATION = {
     "media-resume-hebdo.timer": "résumé de la semaine : disques d'archives de la station (Trident), pas encore essayé ailleurs",
     "media-seance.timer": "séance de la semaine : dossiers et démos de la station d'origine",
     "media-series-montee.timer": "montée de qualité des séries : file de la station d'origine",
-    "media-skin-suivi.timer": "suivi quotidien du skin Arctic Fuse 3 (af3-suivi, 27/12/2026) : étude par Claude avec la connexion de la station, copie du skin de la box de référence, pas encore essayé ailleurs",
+    "media-skin-suivi.timer": "suivi quotidien du skin Arctic Fuse 3 (af3-suivi, 27/12/2026) : étude par le modèle local de la station, copie du skin de la box de référence, pas encore essayé ailleurs",
     "media-ssd-usure.timer": "usure du NVMe de la station d'origine",
     "media-tests-nuit.timer": "tests de nuit du mainteneur (bancs d'essai du dépôt)",
     "media-trailarr-fermer.timer": "fenêtre de Trailarr réglée pour la station d'origine",
@@ -1332,7 +1338,23 @@ PROPRES_STATION = {
     "media-garde-canal.timer": "chien de garde du canal d'alerte (correctifs B 26/12, audit B § 2.1) : surveille le ntfy, les conteneurs et le témoin externe « homme mort » de la station d'origine, pas encore essayé ailleurs",
     "media-garde-reparation.timer": "relance bornée des conteneurs malades (auto-reparation-20261226, lot M) : liste blanche, verrous de lecture et conteneurs propres à la station d'origine, mode simulation par défaut, pas encore essayé ailleurs",
     "media-sauvegarde-github.timer": "copie hors station chiffrée des sauvegardes vers le dépôt GitHub privé du mainteneur (correctifs B 26/12) : compte et clé propres à la station d'origine",
+    # releve-debrid-20261228 (28/12/2026) : lectures AllDebrid par jour et par lecteur (installé le 28/12)
+    "media-debrid-releve.timer": "relevé des lectures AllDebrid toutes les 30 s (releve-debrid-20261228) : API rc du rclone lancé par Decypharr dans media-decypharr et /proc de la station d'origine, chemins du débrideur de cette station, pas encore essayé ailleurs",
+    # alertes-veille-20261228 (28/12/2026) : veille de purge de la corbeille, boucles de remplacement, grosses lectures AllDebrid (installé le 28/12)
+    "media-alertes-veille.timer": "alertes d'information toutes les 15 min (alertes-veille-20261228) : corbeille Radarr/Sonarr du pool WD, API des *arr et relevé AllDebrid de la station d'origine (media-debrid-releve), pas encore essayé ailleurs",
+    # chaine-import-20261228 (28/12/2026) : imports bloqués par un nom de fichier illisible (PAS ENCORE INSTALLÉE : pose à faire après relecture)
+    "media-import-noms-debrid.timer": "signalement toutes les 30 min des imports bloqués par un nom de fichier illisible (chaine-import-20261228) : file et historique de Radarr / Sonarr de la station d'origine, noms rendus par son débrideur, règle « jamais le Trident » propre à ses disques ; aucun import fait par l'unité (mode --signaler), pas encore essayé ailleurs",
+    # durees-taches-20261228 (28/12/2026) : durées réelles des tâches media-* (installé le 28/12)
+    "media-durees-taches.timer": "relevé des durées des tâches media-* toutes les 15 min (durees-taches-20261228) : systemctl show des unités de la station d'origine, tâches lourdes et horaires de nuit propres à cette station, pas encore essayé ailleurs",
+    # chaine-nuit-perf-20261228 (28/12/2026) : ligne « Chaîne complète » du bilan du matin, boucles de redémarrage (PAS ENCORE installé le 28/12)
+    "media-chaine-nuit.timer": "chaîne complète toutes les 15 min (chaine-nuit-perf-20261228) : tâches de nuit sous le verrou commun, minuteries et conteneurs de la station d'origine, relevé media-durees-taches de cette station, pas encore essayé ailleurs",
     # audits-20261227 : posée par le lot bibliotheque-reconciliation sans être classée ici, la série de nuit kit-suite était rouge (05:32)
+    # menage-systeme-20261228 (28/12/2026) : ménage hebdomadaire du disque système, après le ménage fait à la main le 28/12 au matin (15 Go)
+    "media-menage-systeme.timer": "ménage hebdomadaire du disque système, dimanche 13:00 (menage-systeme-20261228) : liste blanche propre à la station d'origine (worktrees de /srv/media-stack/.claude/worktrees, caches pip / apt / Playwright de root, journal persistant, cache de construction Docker), interdits écrits pour ses dossiers (/var/lib/autre-service, /home/parent, /opt/autre-service…) ; PAS ENCORE INSTALLÉE, jamais essayée ailleurs",
+    # chaine-kodi-20261228 (28/12/2026) : adresses d'illustrations réparées puis rapport de cohérence station / Kodi (PAS ENCORE INSTALLÉE : accord attendu)
+    "media-kodi-resumes-fr.service": "résumés d'épisodes en français repris de TMDb (kodi-resumes-fr-20261228) : box Kodi et clé TMDb de la station d'origine ; PAS ENCORE INSTALLÉE (clé TMDb absente)",
+    "media-kodi-resumes-fr.timer": "résumés d'épisodes en français chaque jour à 14:20 (kodi-resumes-fr-20261228) ; PAS ENCORE INSTALLÉE (clé TMDb absente)",
+    "media-kodi-coherence.timer": "cohérence station / Kodi chaque nuit à 04:52 (chaine-kodi-20261228) : box Kodi, partages Samba et disques d'archives de la station d'origine ; PAS ENCORE INSTALLÉE même sur la station d'origine (le premier pas écrit des adresses d'illustrations dans la bibliothèque de la box : accord attendu)",
     "media-audit-fichiers.timer": "audit hebdomadaire en lecture seule des fichiers de la bibliothèque (bibliotheque-reconciliation-20261226, reprise-20261227) : PAS ENCORE INSTALLÉE même sur la station d'origine (décision de jmorin en attente) ; bâtie sur le pool WD, les liens du Trident et les chemins du débrideur de la station, jamais essayée ailleurs",
 }
 UNITE_CONTROLE = """[Unit]

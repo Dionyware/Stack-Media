@@ -95,10 +95,25 @@ FAMILLES = [
     ("Bilan du matin : rien à faire", "Arrivé : …", "discret", "discret"),
     ("Usure SSD : seuil depasse", "Usure SSD sur parent : /dev/nvme0n1 : reserve 100 % (seuil 101)", "sonne", "sonne"),
     ("Disque Trident : disque absent (débranché ou hors tension)", "…", "appelant", "appelant"),
+    # fiabilite-suite-20261228 : import-noms-debrid.py (rangement) : au bilan, de jour comme de nuit
+    ("Import bloqué : Film Fictif (2020)", "Le fichier est arrivé (« Film.Fictif.2020.mkv ») mais Radarr ne sait pas le lire par son nom.", "bilan", "bilan"),
+    ("Import débloqué : Série Fictive - S01E02", "« x.mkv » est importé comme WEBDL-1080p (français), tel que la version prise par Sonarr.", "bilan", "bilan"),
     ("Titre jamais vu", "texte", "appelant", "appelant"),
 ]
 mal = [(t, mode(t, x), mode(t, x, NUIT)) for t, x, j, n in FAMILLES if (mode(t, x), mode(t, x, NUIT)) != (j, n)]
 verifier("classement des %d familles relevées du 17 au 23/12 (jour et nuit)%s" % (len(FAMILLES), (" : " + repr(mal)) if mal else ""), not mal)
+
+# fiabilite-suite-20261228 : « Import bloqué / débloqué » (import-noms-debrid.py) : règle import-noms, classe B, une ligne simple au bilan
+_ib, _id = "Import bloqué : Film Fictif (2020)", "Import débloqué : Série Fictive - S01E02"
+verifier("import bloqué / débloqué : règle import-noms, classe B, avant toute autre règle",
+         lc.regle_de(_ib) == ("import-noms", "B", "bilan", "bilan") and lc.regle_de(_id) == ("import-noms", "B", "bilan", "bilan")
+         and lc.decider("[essai] " + _ib, maintenant=JOUR)["mode"] == "essai")
+_lb, _ld = lc.ligne_bilan(_ib, "Radarr ne sait pas le lire"), lc.ligne_bilan(_id, "importé par Sonarr")
+verifier("import bloqué / débloqué : ligne du bilan simple, sans nom d'outil (%r ; %r)" % (_lb, _ld),
+         bool(_lb) and bool(_ld) and "Film Fictif (2020)" in _lb and "pas encore rangé" in _lb and "Série Fictive - S01E02" in _ld
+         and not OUTILS.search(_lb) and not OUTILS.search(_ld))
+verifier("import en VF seule reste dans la règle qualite ; un titre voisin inconnu reste à l'appelant",
+         lc.regle_de("Import en VF seule : X")[0] == "qualite" and lc.regle_de("Importation terminée") is None)
 
 # ------------------------------------------------------------------ 2. une vraie panne de chaque famille rendue silencieuse sonne toujours
 PREUVES = [   # (famille rendue silencieuse, titre de la vraie panne correspondante, texte)

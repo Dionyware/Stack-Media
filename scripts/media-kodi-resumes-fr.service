@@ -1,0 +1,52 @@
+# kodi-resumes-fr-20261228 : PRÉPARÉE, PAS INSTALLÉE (accord de jmorin attendu : --appliquer écrit dans les .nfo de la bibliothèque et du
+# Trident, puis dans la bibliothèque de la box).
+#   nfo-resumes-fr.py --appliquer : résumés d'épisode vides ou restés en anglais remplacés par le résumé FRANÇAIS de TMDb quand il existe
+#   (jamais de traduction), dans le .nfo puis dans la fiche Kodi (VideoLibrary.SetEpisodeDetails, plot seul, KODI-VERROU pris, rien pendant
+#   une lecture ni télécommande en main). Box absente (config/BOX-ABSENTE) : unité sautée sans échec. Box occupée : les .nfo sont écrits,
+#   les fiches Kodi attendent le passage suivant (sauvegardes/nfo-resumes-fr/kodi-file.json).
+# Préalable : une clé TMDb personnelle dans /srv/media-stack/secrets/tmdb.env (TMDB_API_KEY=…, mode 600). Sans ce fichier l'unité ne démarre
+#   pas (ConditionPathExists) : aucune clé TMDb n'existait sur la station le 28/12/2026.
+# Avant la pose : python3 -I /srv/media-stack/scripts/nfo-resumes-fr.py --simuler --detail
+# Pose : cp scripts/media-kodi-resumes-fr.{service,timer} /etc/systemd/system/ ; systemctl daemon-reload ; systemctl enable --now media-kodi-resumes-fr.timer
+# Retour : systemctl disable --now media-kodi-resumes-fr.timer ; rm /etc/systemd/system/media-kodi-resumes-fr.{service,timer} ; systemctl daemon-reload
+#          puis, pour chaque journal : python3 -I /srv/media-stack/scripts/nfo-resumes-fr.py --retour /srv/media-stack/sauvegardes/nfo-resumes-fr/resumes-<date>.jsonl
+[Unit]
+Description=Résumés d'épisode en français : .nfo puis fiches Kodi, depuis TMDb en français (kodi-resumes-fr-20261228)
+Documentation=file:///srv/media-stack/scripts/nfo-resumes-fr.py
+After=media-stack.service network-online.target
+OnFailure=media-notifier-echec@%n.service
+ConditionPathExists=/srv/media-stack/secrets/tmdb.env
+ConditionPathIsMountPoint=/srv/media/library
+
+[Service]
+Type=oneshot
+ExecCondition=/srv/media-stack/scripts/box-absence-condition.sh %N
+ExecStart=/usr/bin/python3 -I /srv/media-stack/scripts/nfo-resumes-fr.py --appliquer
+TimeoutStartSec=1800
+StateDirectory=media-resumes-fr
+Nice=19
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/media-stack -/run/media-verrous -/srv/media/library/tv -/srv/media/trident
+ProtectHome=yes
+# InaccessiblePaths= : dossiers propres à la station d'origine, retirés de la copie publique (à adapter chez soi si besoin)
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER CAP_FSETID CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH
+StandardOutput=journal
+StandardError=journal
+SyslogLevel=notice

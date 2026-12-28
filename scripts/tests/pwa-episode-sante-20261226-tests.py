@@ -40,7 +40,7 @@ def ecrire(ch, d, brut=False):
 try:
     ecrire(F + "/fiches/index.json", {"titres": [{"cle": "serie-9", "titre": "W", "enfants": False}, {"cle": "serie-8", "titre": "E", "enfants": True}]})
     import filtre_enfants as FE, sante, serie
-    sys.modules["portail"] = types.SimpleNamespace(exclu=lambda g, t, *n: False, ok_enfants=lambda g, t: False)
+    sys.modules["portail"] = types.SimpleNamespace(exclu=lambda g, t, *n: False, ok_enfants=lambda g, t: t == 8)
 
     class H:
         def __init__(s, chemin, enfant=False, web=True):

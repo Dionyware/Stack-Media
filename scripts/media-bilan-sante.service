@@ -4,10 +4,18 @@
 [Unit]
 Description=Bilan de santé de la pile média : relevé des contrôles existants, page et JSON, notification si une ligne passe au rouge
 After=docker.service
-# Pas d'OnFailure : un échec du bilan ne doit pas lui-même sonner ; la page signale un relevé de plus de 45 min.
+# Alerte d'échec : media-bilan-sante.service.d/45-alerte-echec-20261228.conf (alertes-echec-20261228). Avant, pas d'OnFailure : seul
+# le bas de la page disait un relevé de plus de 45 min, que personne ne regarde quand le bilan est planté.
 
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/python3 -I /srv/media-stack/scripts/bilan-sante.py --appliquer
 TimeoutStartSec=240
+# chaine-nuit-perf-20261228 : le 28/12 à 11:01 le contrôle « le montage répond » a laissé un « ls » bloqué sur le montage FUSE
+# (état D, insensible à SIGKILL). Le script avait fini en 21 s, mais systemd a attendu ce reste du groupe : 90 s (stop-sigterm), SIGKILL
+# sans effet, 90 s encore, puis unité en échec « timeout » à 11:06 pour un bilan pourtant écrit. KillMode=process : à la fin du programme
+# principal, systemd n'attend plus un sous-processus resté bloqué (la sonde le tue elle-même quand il peut l'être, et ne relance pas
+# de contrôle tant qu'un ancien est figé : sonder_montage / sondes_bloquees de bilan-sante.py).
+# Retour : retirer la ligne, recopier l'unité dans /etc/systemd/system, systemctl daemon-reload.
+KillMode=process
 Nice=10

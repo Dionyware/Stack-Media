@@ -1,0 +1,27 @@
+# durees-taches-20261228 : relevé léger des durées réelles des tâches media-*.service (systemctl show de la dernière exécution de chaque
+# unité), une ligne par exécution terminée dans /var/lib/media-durees/AAAA-MM.jsonl (90 jours). Ne touche ni au drop-in
+# media-.service.d/10-journal-sobre.conf, ni à journald, ni aux unités.
+# Retour : systemctl disable --now media-durees-taches.timer ; rm /etc/systemd/system/media-durees-taches.{service,timer} ;
+# systemctl daemon-reload ; scripts/durees-taches.py --retour
+[Unit]
+Description=Relevé des durées des tâches media-* (durees-taches-20261228)
+# Pas d'OnFailure : un passage toutes les 15 min ; la ligne « Tâches de nuit » du bilan de santé signale un relevé arrêté.
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /srv/media-stack/scripts/durees-taches.py --appliquer
+TimeoutStartSec=60
+Nice=10
+IOSchedulingClass=idle
+StateDirectory=media-durees
+StateDirectoryMode=0755
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+RestrictAddressFamilies=AF_UNIX
+StandardOutput=null
+StandardError=journal

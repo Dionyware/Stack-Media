@@ -1,0 +1,11 @@
+# chaine-langues-20261228 : à copier dans /etc/systemd/system/ après la fusion. Retour : systemctl disable --now media-st-couverture.timer
+[Unit]
+Description=Rapport de couverture des sous-titres francais (07:40, apres le bilan des traductions de 07:05)
+
+[Timer]
+OnCalendar=*-*-* 07:40:00
+RandomizedDelaySec=5min
+Persistent=false
+
+[Install]
+WantedBy=timers.target

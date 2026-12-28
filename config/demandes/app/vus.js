@@ -126,7 +126,7 @@ const post=async(url,corps)=>{
 };
 const ee=n=>String(n).padStart(2,"0");
 const enfants=()=>profil==="enfants";
-const dialogOuvert=()=>[...document.querySelectorAll("dialog[open]")].pop()||null;
+const dialogOuvert=()=>[...document.querySelectorAll("dialog[open]")].filter(d=>d.open).pop()||null;   /* parcours-20261227 : une feuille qui redescend (200 ms) garde l'attribut open ; design.js dit déjà d.open=false : le message ne doit pas partir avec elle */
 
 /* « Annuler » de quelques secondes : au premier plan, même au-dessus d'une fiche ouverte */
 let TOAST=null;

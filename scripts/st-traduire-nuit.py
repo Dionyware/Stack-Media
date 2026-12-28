@@ -21,7 +21,10 @@ Choix (préférences de la maison) :
     ajoutés depuis moins de FILM_RECENT_J jours ; 2. le reste (épisodes et films). Dans un palier : rang de priorite.json (reconnu par sa
     clé TMDB, pas seulement par le titre), puis le plus récent. Tout est lu, rien n'est écrit hors de l'état de ce script.
 Garde : UN par UN, au plus N par nuit (6, puis 20 si les contrôles du matin sont tous bons : rythme()), dont FILMS_MAX_NUIT (2) films au plus ;
-rien de nouveau après 06:30 (MARGE_MIN avant HEURE_FIN 07:00), aucun film commencé après 06:00 (MARGE_FILM_MIN : fini avant le bilan de 07:05) ;
+rien de nouveau après l'HEURE LIMITE (st-suite-20261228 : 02:30 par défaut, --jusqua HH:MM ; aucun film dans le quart d'heure d'avant) :
+la traduction tient le verrou commun de nuit /run/media-nuit-gpu.lock et le rend alors aux tâches suivantes (OCR de 02:10, qui l'attend
+jusqu'à 02:50, puis synchro Bazarr, remux, son, skin, DV) ; l'élément en cours se termine, le reste de la file attend la nuit suivante.
+Dans tous les cas rien de nouveau après 06:30 (MARGE_MIN avant HEURE_FIN 07:00) ni de film après 06:00 (MARGE_FILM_MIN, bilan de 07:05) ;
 arrêt dès que la station est occupée (GET /etat du relais :
 modèle réseau pro chargé, GPU occupé, images ComfyUI…) ou qu'une lecture est en cours sur la box (JSON-RPC Player.GetActivePlayers,
 LECTURE SEULE ; box en pause d'absence ou injoignable = pas de lecture). Rien n'est modifié sur la box, ni dans Sonarr ou Radarr.
@@ -29,13 +32,16 @@ Trace : /var/lib/media-st-traduire/journal.log (et la sortie standard) ; état :
 
 usage : python3 -I st-traduire-nuit.py --simuler [--n N] [--tous]
         python3 -I st-traduire-nuit.py --simuler --couverture-films
-        python3 -I st-traduire-nuit.py --appliquer [--n N] [--hors-nuit]
+        python3 -I st-traduire-nuit.py --appliquer [--n N] [--hors-nuit] [--jusqua HH:MM]
         python3 -I st-traduire-nuit.py --retour [--appliquer]
         python3 -I st-traduire-nuit.py --bilan --simuler | --bilan --appliquer
   --simuler   : liste ce qui serait traduit cette nuit (et les raisons d'écart avec --tous) ; n'envoie rien.
   --couverture-films : (avec --simuler, lecture seule) couverture française des films en VO : FR texte, FR image (OCR de st-ocr-pgs.py
                 fait ou à faire), EN seul (dans la file de nuit ou pourquoi pas), EN en image seulement, rien.
   --appliquer : traduit. Hors de la nuit (07:00 -> 01:00), refuse sauf --hors-nuit (essai à la main).
+  --jusqua HH:MM : heure limite de prise d'un nouvel élément (défaut HEURE_LIMITE 02:30, ou variable ST_TRADUIRE_JUSQUA) ; entre 01:00 et
+                06:30. « --jusqua 06:30 » rend le comportement d'avant (la traduction garde alors le verrou de nuit jusqu'au matin).
+                Sans effet avec --hors-nuit (essai à la main, hors du planning de nuit).
   --retour    : arrête la minuterie media-st-traduire.timer et liste les traductions encore en place (marque Lingarr) ;
                 avec --appliquer, les fait aussi supprimer par Bazarr (DELETE, inscrit dans son historique) ; arrête aussi
                 media-st-traduire-bilan.timer.
@@ -70,6 +76,24 @@ N_RAPIDE, PREUVES_MIN, PREUVES_J = 20, 5, 4
 FILMS_MAX_NUIT = 2              # un film est long (jusqu'à une demi-heure de traduction) : 2 au plus par nuit, dans le plafond N
 MARGE_FILM_MIN = 60             # aucun film commencé après 06:00 : fini avant 07:00, donc contrôlé par le bilan de 07:05
 FILM_RECENT_J = 30              # film « ajouté récemment » : entré sur le disque depuis moins de 30 jours
+# st-suite-20261228 : budget de temps sous le verrou commun de nuit (/run/media-nuit-gpu.lock, une tâche lourde à la fois).
+# Calcul de l'heure limite, d'après les horaires de scripts/tests/planning-nuit-test.py (HORAIRES_ATTENDUS) et les attentes « flock -w » :
+#   tâche suivante        départ   attend le verrou   le verrou doit être rendu avant
+#   media-st-ocr          02:10    2400 s             02:50   <- la plus proche : c'est elle qui fixe la limite
+#   bazarr-synchro-lot    02:50    3600 s             03:50
+#   media-remux-file      03:10    2700 s             03:55
+#   media-son-animation   03:20    1500 s             03:45
+#   media-skin-suivi      04:00    1800 s             04:30
+#   media-dv-cm           04:35    1800 s             05:05
+# Durées réelles (/var/lib/media-durees et etat.json de ce script, relevés du 27 et du 28/12) : un épisode traduit en 135 à 342 s,
+# un échec « travail introuvable » en 120 s, la nuit du 28/12 en 258 s ; aucun film mesuré encore (estimé à une demi-heure).
+# L'élément en cours se termine : on compte 20 min pour un épisode (3,5 fois le plus long mesuré) et 35 min pour un film.
+#   02:50 - 20 min = 02:30 : plus aucun nouvel élément ; 02:50 - 35 min = 02:15 : plus aucun film.
+# De 01:30 à 02:30, cela laisse passer une dizaine d'épisodes au moins (342 s chacun) ; le reste attend la nuit suivante.
+# planning-nuit-test.py refait ce calcul sur les unités du dépôt : si un horaire ou une attente bouge, il le dit.
+HEURE_LIMITE = "02:30"          # défaut ; --jusqua HH:MM ou ST_TRADUIRE_JUSQUA pour régler
+DUREE_ELEMENT_MAX_MIN = 20      # temps laissé à l'élément en cours pour finir après l'heure limite (épisode)
+MARGE_FILM_LIMITE_MIN = 15      # aucun film commencé dans le quart d'heure avant l'heure limite (un film : 35 min comptées)
 PRIO_SERIES = os.environ.get("ST_TRADUIRE_PRIO_SERIES", "/var/lib/media-bazarr-prio/etat.json")   # ancres des séries vues (lecture)
 MA_LISTE = os.environ.get("ST_TRADUIRE_MA_LISTE", RACINE + "/config/demandes/data/ma-liste.json")  # « à voir » de tous les profils (lecture)
 PALIERS = {0: "série en cours", 1: "film à voir ou récent", 2: "reste"}
@@ -91,6 +115,7 @@ let's can't won't didn't isn't aren't wasn't we're they're i've you've""".split(
 MOTS_FR = set("""le la les de des du et je tu il elle on nous vous ils elles est sont suis es pas ne que qui quoi un une ce ça cette
 ces mais pour dans avec sur au aux en mon ma mes ton ta tes son sa ses notre votre leur oui non c'est j'ai très bien fait
 faire être avoir tout tous rien plus moins où quand comment pourquoi alors donc parce merci voilà vais va allez""".split())
+CALAGE_JOURNAL = os.environ.get("ST_TRADUIRE_CALAGE", "/var/lib/media-st-calage/journal.json")   # journal de st-calage.py, LECTURE seule
 MARQUE = "Subtitles translated with Lingarr"
 CODECS_TEXTE = {"subrip", "srt", "ass", "ssa", "webvtt", "mov_text", "text"}
 HOTE_VERS_CONTENEUR = (("/srv/media/trident/Films", "/data/trident/films"), ("/srv/media/trident/Séries", "/data/trident/series"),
@@ -218,6 +243,29 @@ def avant_fin(maintenant=None, marge=None):
     """Assez de temps avant HEURE_FIN pour UNE traduction : MARGE_MIN (rien de nouveau après 06:30) ; un film demande MARGE_FILM_MIN."""
     t = datetime.datetime.fromtimestamp(maintenant or time.time()) + datetime.timedelta(minutes=MARGE_MIN if marge is None else marge)
     return HEURE_DEBUT <= t.hour < HEURE_FIN or t.hour < HEURE_DEBUT
+
+
+def lire_limite(texte):
+    """« HH:MM » -> minutes depuis minuit ; None si ce n'est pas une heure entre HEURE_DEBUT et HEURE_FIN - MARGE_MIN (01:00 à 06:30)."""
+    m = re.match(r"^(\d{1,2}):(\d{2})$", (texte or "").strip())
+    if not m or int(m.group(2)) > 59:
+        return None
+    v = int(m.group(1)) * 60 + int(m.group(2))
+    return v if HEURE_DEBUT * 60 <= v <= HEURE_FIN * 60 - MARGE_MIN else None
+
+
+LIMITE = [lire_limite(os.environ.get("ST_TRADUIRE_JUSQUA", "")) or lire_limite(HEURE_LIMITE)]   # minutes ; --jusqua le remplace
+
+
+def limite_texte(marge=0):
+    return "%02d:%02d" % divmod(LIMITE[0] - marge, 60)
+
+
+def limite_passee(maintenant=None, marge=0):
+    """st-suite-20261228 : l'heure limite de PRISE est passée (ou le sera dans `marge` minutes) : on ne commence plus rien, le verrou
+    commun de nuit est rendu dès que l'élément en cours est fini. Ne vaut que la nuit (01:00 -> 07:00, même jour)."""
+    t = datetime.datetime.fromtimestamp(maintenant or time.time())
+    return t.hour * 60 + t.minute + marge >= LIMITE[0]
 
 
 def de_nuit(maintenant=None):
@@ -520,6 +568,8 @@ def film_refuse(c, films, maintenant=None, hors_nuit=False):
         return "déjà %d film(s) cette nuit (un film est long)" % FILMS_MAX_NUIT
     if not hors_nuit and not avant_fin(maintenant, MARGE_FILM_MIN):
         return "moins de %d min avant %02d:00 : pas de film" % (MARGE_FILM_MIN, HEURE_FIN)
+    if not hors_nuit and limite_passee(maintenant, MARGE_FILM_LIMITE_MIN):   # st-suite-20261228 : le verrou de nuit doit être rendu à temps
+        return "moins de %d min avant l'heure limite %s : pas de film" % (MARGE_FILM_LIMITE_MIN, limite_texte())
     return None
 
 
@@ -668,7 +718,8 @@ def passage(n, hors_nuit):
     if n is None:
         n, pourquoi = rythme(etat, maintenant)
         log("rythme : %d par nuit (%s)" % (n, pourquoi))
-    log("début : au plus %d traduction(s), arrêt à %02d:00" % (n, HEURE_FIN))
+    log("début : au plus %d traduction(s), arrêt à %02d:00%s" % (n, HEURE_FIN, "" if hors_nuit else
+        " ; rien de nouveau après %s (aucun film après %s) : verrou de nuit rendu aux tâches suivantes" % (limite_texte(), limite_texte(MARGE_FILM_LIMITE_MIN))))
     faits, echecs, arret, films = [], [], "", 0
     libre, raison = station_libre()
     lecture, detail = lecture_en_cours()
@@ -678,11 +729,13 @@ def passage(n, hors_nuit):
         return 0
     liste, _ = candidats(bz, etat, maintenant)
     log("%d candidat(s) avant contrôle des sous-titres anglais" % len(liste))
-    for c in liste:
+    for rang_c, c in enumerate(liste):
         if len(faits) >= n:
             break
         if hors_nuit is False and not avant_fin():
             arret = "moins de %d min avant %02d:00" % (MARGE_MIN, HEURE_FIN); break
+        if hors_nuit is False and limite_passee():   # st-suite-20261228 : budget de temps sous le verrou commun de nuit
+            arret = "heure limite %s passée, %d candidat(s) laissé(s) à la nuit suivante" % (limite_texte(), len(liste) - rang_c); break
         if film_refuse(c, films, None, hors_nuit):   # st-films-20261228 : 2 films au plus, aucun après 06:00 ; les épisodes continuent
             continue
         libre, raison = station_libre()
@@ -710,8 +763,13 @@ def passage(n, hors_nuit):
                 arret = "deux échecs"; break
     log("fin : %d traduit(s), %d échec(s)%s" % (len(faits), len(echecs), (" ; arrêt : " + arret) if arret else ""))
     if os.path.exists(BILAN_TIMER):               # notifs-20261227 : le bilan de 07:05 fera UNE notification (contrôle compris)
-        etat["derniere_nuit"] = {"quand": int(maintenant), "echecs": echecs, "arret": arret}
-        sauver(etat)
+        # audit-6-7-20261228 (point 6) : seul le passage de NUIT (minuterie, sans --hors-nuit) écrit la mémoire des échecs que lit
+        # rythme() ; un essai à la main (--hors-nuit) la lit sans la modifier.
+        if hors_nuit:
+            log("essai à la main (--hors-nuit) : mémoire de la nuit (derniere_nuit) laissée telle quelle")
+        else:
+            etat["derniere_nuit"] = {"quand": int(maintenant), "echecs": echecs, "arret": arret}
+            sauver(etat)
         log("notification laissée au bilan du matin (%s)" % os.path.basename(BILAN_TIMER))
     else:
         notifier(faits, echecs, arret)
@@ -737,8 +795,9 @@ def simuler(n, tous):
         "libre" if station_libre()[0] else "occupée (%s)" % station_libre()[1], lecture_en_cours()[1]))
     print("%d candidat(s) avant contrôle des sous-titres anglais (%s)" % (len(liste), ", ".join(
         "%s : %d" % (PALIERS[k], par_palier[k]) for k in sorted(par_palier))))
-    print("Cette nuit (au plus %d, dont %d film(s) au plus, aucun film après %s, rien de nouveau après %s) :" % (
-        n, FILMS_MAX_NUIT, heure_limite(MARGE_FILM_MIN), heure_limite(MARGE_MIN)))
+    print("Cette nuit (au plus %d, dont %d film(s) au plus, aucun film après %s, rien de nouveau après %s : heure limite, verrou de nuit "
+          "rendu aux tâches suivantes) :" % (n, FILMS_MAX_NUIT, min(heure_limite(MARGE_FILM_MIN), limite_texte(MARGE_FILM_LIMITE_MIN)),
+                                             min(heure_limite(MARGE_MIN), limite_texte())))
     for c in choisis:
         print("  - %s [%s ; %s] source %s -> %s" % (c["titre"], PALIERS.get(c.get("palier"), "?"), c["raison"], c["source"],
                                                    os.path.basename(destination(c))))
@@ -826,8 +885,16 @@ def texte_nu(t):
     return re.sub(r"<[^>]*>|\{[^}]*\}", "", t).strip()
 
 
-def controle_qualite(src, dst):
-    """Compare une traduction (liste lire_srt) à sa source (liste ou None si introuvable). -> liste de défauts (vide = bonne)."""
+def recales():
+    """chaine-langues-20261228 : sous-titres dont st-calage.py a changé les horodatages (journal, LECTURE seule ; remis par --retour exclus)."""
+    j = lire_json(CALAGE_JOURNAL)
+    return {x.get("fichier") for x in j if isinstance(x, dict) and not x.get("remis")} if isinstance(j, list) else set()
+
+
+def controle_qualite(src, dst, recale=False):
+    """Compare une traduction (liste lire_srt) à sa source (liste ou None si introuvable). -> liste de défauts (vide = bonne).
+    recale (chaine-langues-20261228) : st-calage.py (06:20) a recalé la traduction ou sa source avant le bilan (07:05) ; les horodatages
+    diffèrent alors EXPRÈS : sans cela la traduction était jugée ratée, supprimée, retraduite la nuit suivante, recalée, supprimée encore."""
     d, n = [], len(dst)
     if n == 0:
         return ["traduction vide"]
@@ -836,7 +903,7 @@ def controle_qualite(src, dst):
             d.append("répliques : %d au lieu de %d" % (n, len(src)))
         else:
             ecarts = sum(1 for a, b in zip(src, dst) if (a[0], a[1]) != (b[0], b[1]))
-            if ecarts:
+            if ecarts and not recale:
                 d.append("horodatages différents (%d répliques)" % ecarts)
     vides = sum(1 for i, x in enumerate(dst) if not texte_nu(x[2]) and (src is None or len(src) != n or texte_nu(src[i][2])))
     if vides:
@@ -905,7 +972,7 @@ def verifier_fait(f):
         return ["traduction absente"], False
     t = lire_source(f)
     src = lire_srt(t) if t else None
-    return controle_qualite(src, dst), src is not None
+    return controle_qualite(src, dst, bool({f.get("fichier"), f.get("source_hote")} & recales())), src is not None
 
 
 def signaler_langue(f):
@@ -1114,6 +1181,12 @@ def main(a):
     n = None                                      # rythme() décide selon les contrôles du matin ; --n force
     if "--n" in a:
         n = max(1, min(int(a[a.index("--n") + 1]), 20))
+    if "--jusqua" in a:                           # st-suite-20261228 : heure limite de prise (budget de temps sous le verrou de nuit)
+        v = lire_limite(a[a.index("--jusqua") + 1] if a.index("--jusqua") + 1 < len(a) else "")
+        if v is None:
+            print("--jusqua : heure HH:MM entre %02d:00 et %s attendue" % (HEURE_DEBUT, heure_limite(MARGE_MIN)), file=sys.stderr)
+            return 2
+        LIMITE[0] = v
     if a[0] == "--simuler" and "--couverture-films" in a:   # st-films-20261228 : lecture seule
         return couverture_films()
     if a[0] == "--simuler":

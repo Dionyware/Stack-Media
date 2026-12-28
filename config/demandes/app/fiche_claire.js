@@ -81,4 +81,6 @@ async function episode(e){
   const av=[...p.children].find(x=>x.matches(".se-ep,.vx-entree,.tel"));if(av)av.before(s);else p.appendChild(s);
 }
 document.addEventListener("click",ev=>{const d=ev.target.closest&&ev.target.closest("[data-detail]");if(d)setTimeout(()=>episode(+d.dataset.detail).catch(()=>{}),0)});
+/* 28/12 (419d2f12) : arrive avec le second paquet : fiche (et détail d'épisode) déjà ouverts à son arrivée servis tout de suite (rien sinon) */
+film().catch(()=>{});document.querySelectorAll('#fiche[open] [id^="det-"]:not([hidden])').forEach(p=>{const e=+p.id.slice(4);if(e>0)episode(e).catch(()=>{})});
 })();

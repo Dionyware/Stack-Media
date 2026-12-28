@@ -62,7 +62,9 @@ try:
     ecrire("fiches/index.json", {"titres": INDEX})
     VIVANTS = {"movie": [{"tmdbId": i, "hasFile": i != 7} for i in range(1, 9)], "tv": [{"tmdbId": 50, "statistics": {"episodeFileCount": 3}}]}
     sys.modules["dispo"] = types.SimpleNamespace(titres_arr=lambda g: VIVANTS[g])
-    sys.modules["portail"] = types.SimpleNamespace(exclu=lambda g, t, *n: t == 4, ok_enfants=lambda g, t: False)
+    sys.modules["portail"] = types.SimpleNamespace(exclu=lambda g, t, *n: t == 4, ok_enfants=lambda g, t: t in (1, 2))
+    import filtre_enfants as FE_   # parcours-20261227 : dans l'application, ces verdicts sont préparés dès la première réponse
+    [FE_.refuse("movie", t) for t in (1, 2)]
     sys.modules["foyer"] = types.SimpleNamespace(qui=lambda: "camille", enfant=lambda p: p == "enfants", connu=lambda p: p in ("parent", "camille", "enfants"))
     sys.modules["gestes"] = types.SimpleNamespace(titres_ecartes=lambda p: {("movie", 5)} if p == "camille" else set())
     sys.modules["vues"] = types.SimpleNamespace(de=lambda p: {"films": {6: {"quand": 2000}, 3: {"quand": 500}}} if p == "parent" else None)

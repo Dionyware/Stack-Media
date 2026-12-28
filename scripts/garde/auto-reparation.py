@@ -23,8 +23,19 @@ Règles (décisions de jmorin et de l'audit, codées ici ; la configuration ne p
   - chaque relance (ou simulation de relance), report ou refus est écrit au journal (<4>/<5>) et dans actions.jsonl ; chaque relance réelle
     est notifiée (pour media-ntfy : notification réessayée le temps que ntfy redémarre).
   - montage AllDebrid (FUSE de decypharr) : hors de ce lot (décision du coordinateur du 27/12), rien ici.
+
+autonomie-locale-20261228, trois ajouts (mêmes gardes, mêmes plafonds, même journal ; relevé dans suites.json, lu par bilan-sante.py) :
+  - « reprise_pile » : media-stack.service en échec (5 essais en un quart d'heure au démarrage, puis systemd abandonne : adresse DHCP ou pool
+    arrivés trop tard), ou jamais lancé depuis plus de 15 min alors qu'il est activé (dépendance de montage en échec) : relancé quand
+    media-attendre-prerequis.sh --simuler dit docker, l'adresse et le pool présents à 2 passages de suite. Arrêté exprès (systemctl stop) :
+    jamais touché ;
+  - « code_perime » : service encore lancé avec un code plus ancien que celui du dépôt (une pose écrit les fichiers, le redémarrage restait
+    un geste de session). Signalé toujours ; redémarrage seulement pour REDEMARRABLES, 6 h après la dernière écriture, fichiers commités et
+    sans erreur de syntaxe, aucune lecture ni verrou, une fois par jour au plus ;
+  - unités éphémères (systemd-run) media-* / st-* : copiées dans ephemeres/ tant qu'elles existent ; perdues à un redémarrage = signalées 14 jours.
+  Les deux premiers valent « simulation » par défaut, réglables à « actif » séparément dans la configuration.
 Aucune requête réseau (ni indexeur, ni débrideur, ni box) : docker local, fichiers locaux, notification par lib_commun.py (ntfy local)."""
-import argparse, fcntl, json, os, re, subprocess, sys, time
+import argparse, datetime, fcntl, hashlib, json, os, re, shutil, subprocess, sys, time
 
 PILE = "/srv/media-stack"
 ETAT_DIR = "/var/lib/media-garde"
@@ -33,7 +44,7 @@ INTERDITS = re.compile(r"^media-(\w*arr|prowlarr|samba|decypharr|byparr|stream)$
 MIN_PASSAGES, MIN_DUREE_S = 2, 600                               # planchers codés
 MAX_HEURE, MAX_JOUR = 1, 3                                       # plafonds codés
 # reprise-20261227 : liste par défaut du lot (trailers, porte, mobile-flux, homepage, ntfy) ; stream et byparr retirés (interdits)
-DEFAUT = {"mode": "simulation",
+DEFAUT = {"mode": "simulation", "reprise_pile": "simulation", "code_perime": "simulation",
           "conteneurs_autorises": ["media-trailers", "media-porte", "media-mobile-flux", "media-homepage", "media-ntfy"],
           "conteneurs_lecture": ["media-mobile-flux", "media-porte"],
           "passages_malade": 3, "duree_malade_min": 10, "relances_par_heure": 1, "relances_par_jour": 3}
@@ -41,6 +52,21 @@ NTFY = "media-ntfy"
 TROU_S = 900                                                     # reprise-20261227 : écart entre deux passages au-delà duquel on recompte
 LECTURE_FRAICHE_S = 3 * 3600                                     # état de visionnage plus vieux : on ne sait plus (comme integrite-biblio.py)
 HLS_ACTIF_S = 600                                                # dossier HLS de « Regarder ici » écrit depuis moins de 10 min = lecture
+
+
+# autonomie-locale-20261228
+PILE_UNITE = "media-stack.service"
+PILE_DEMARRAGE_S = 900                                           # au-delà : jamais lancée depuis le démarrage = oubliée
+CODE_REPOS_S = 6 * 3600                                          # fichiers inchangés depuis 6 h : la session qui pose a eu le temps
+CODE = {"media-mobile-flux": "scripts/mobile", "media-trailers": "config/trailers/app", "media-porte": "config/porte/app",   # *.py seulement :
+        "media-stream": "config/stream/app", "media-demandes": "config/demandes/app",                                          # le reste est relu
+        "media-disques-veille.service": "scripts/disques-veille.py", "media-bilan-sante-page.service": "scripts/bilan-sante.py"}
+COPIES = {"media-assistant.service": ("/usr/local/lib/media-assistant/media-assistant-relais.py", "scripts/media-assistant-relais.py"),
+          "media-lingarr-relais.service": ("/usr/local/lib/media-lingarr-relais/media-lingarr-relais.py", "scripts/media-lingarr-relais.py")}
+REDEMARRABLES = {"media-mobile-flux", "media-trailers", "media-bilan-sante-page.service"}
+EPHEMERES = re.compile(r"^(media|st)-[\w.@-]+\.(timer|path)$")
+EPHEMERES_VOULUES = {"media-tv-lg-programme.timer"}               # extinction de la télé demandée par la page : ne vaut que pour la soirée
+EPHEMERE_GARDE_S = 14 * 86400
 
 
 # ----------------------------------------------------------------------------------------------------------------- réglages
@@ -56,8 +82,9 @@ def charger_config(chemin):
     for k, v in lu.items():
         if not k.startswith("_") and k in DEFAUT:
             c[k] = v
-    if c.get("mode") != "actif":
-        c["mode"] = "simulation"
+    for k in ("mode", "reprise_pile", "code_perime"):
+        if c.get(k) != "actif":
+            c[k] = "simulation"
     ent = lambda v, d: int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else d
     c["passages_malade"] = max(MIN_PASSAGES, ent(c.get("passages_malade"), 3))
     c["duree_malade_s"] = max(MIN_DUREE_S, ent(c.get("duree_malade_min"), 10) * 60)
@@ -140,12 +167,57 @@ def restauration_en_cours(verrou):
         os.close(fd)
 
 
+def systemd(unite, *proprietes):
+    """-> {propriété: valeur} ; {} si systemd ne répond pas."""
+    rc, out = lancer(["systemctl", "show", "--timestamp=unix", unite] + ["-p" + p for p in proprietes], 20)
+    return dict(l.split("=", 1) for l in out.decode(errors="replace").splitlines() if "=" in l) if rc == 0 else {}
+
+
+def epoch(v):
+    m = re.match(r"@(\d+)", v or "")
+    return int(m.group(1)) if m else 0
+
+
+def demarre(nom):
+    """Heure de lancement du service (epoch), 0 s'il ne tourne pas ou si elle est inconnue."""
+    if nom.endswith(".service"):
+        d = systemd(nom, "ActiveState", "ExecMainStartTimestamp")
+        return epoch(d.get("ExecMainStartTimestamp")) if d.get("ActiveState") == "active" else 0
+    rc, out = lancer(["docker", "inspect", "--format", "{{.State.Running}} {{.State.StartedAt}}", nom], 20)
+    p = out.decode(errors="replace").split()
+    if rc != 0 or len(p) != 2 or p[0] != "true":
+        return 0
+    try:
+        return datetime.datetime.fromisoformat(p[1][:19] + "+00:00").timestamp()
+    except ValueError:
+        return 0
+
+
+def fichiers_code(chemin):
+    if os.path.isfile(chemin):
+        return [chemin]
+    return sorted(os.path.join(d, f) for d, _, fs in os.walk(chemin) if "__pycache__" not in d for f in fs if f.endswith(".py"))
+
+
+def empreinte(fichiers):
+    h = hashlib.sha256()
+    for f in fichiers:
+        with open(f, "rb") as x:
+            h.update(f.encode() + b"\0" + hashlib.sha256(x.read()).digest())
+    return h.hexdigest()
+
+
 # ----------------------------------------------------------------------------------------------------------------- passage
 class Passage:
     def __init__(self, o, cfg, etat):
         self.o, self.cfg, self.etat, self.simuler = o, cfg, etat, o.simuler
         self.maintenant = o.maintenant or time.time()
         self.actions, self.lignes = [], []
+        try:
+            self.boot = o.boot or self.maintenant - float(open("/proc/uptime").read().split()[0])
+            self.boot_id = o.boot_id or open("/proc/sys/kernel/random/boot_id").read().strip()
+        except (OSError, ValueError, IndexError):
+            self.boot, self.boot_id = 0, "inconnu"
 
     def dire(self, niveau, texte):
         """niveau : 4 (avertissement), 5 (notice : gardé par le journal), 6 (info : écarté par 10-journal-sobre.conf)."""
@@ -293,6 +365,180 @@ class Passage:
                 e.pop("premier", None)
                 e["passages"] = 0
 
+    # --- 2. autonomie-locale-20261228 : la pile restée à terre après un démarrage raté
+    def pile_arretee(self, infos):
+        e = self.etat.setdefault("pile", {})
+        d = systemd(PILE_UNITE, "ActiveState", "Result", "UnitFileState", "ActiveEnterTimestamp", "InactiveEnterTimestamp", "ExecMainStartTimestamp")
+        if not d:
+            return {"etat": "inconnu"}
+        jamais = not any(epoch(d.get(k)) for k in ("ActiveEnterTimestamp", "InactiveEnterTimestamp", "ExecMainStartTimestamp"))
+        oubliee = d.get("ActiveState") == "inactive" and jamais and d.get("UnitFileState") == "enabled" and self.maintenant - self.boot > PILE_DEMARRAGE_S
+        if d.get("ActiveState") != "failed" and not oubliee:
+            if e.get("relance_incident") and d.get("ActiveState") == "active":
+                self.dire(5, "pile : démarrée")
+                self.notifier("Revenu : la médiathèque a démarré", "La pile a été relancée automatiquement après un démarrage raté.", 3, "repare")
+                self.etat["pile"] = {"relances": e.get("relances", [])}
+            elif d.get("ActiveState") == "active":
+                self.etat["pile"] = {"relances": e.get("relances", [])}
+            return {"etat": d.get("ActiveState", "inconnu")}
+        motif = "démarrage en échec (%s)" % d.get("Result") if not oubliee else "jamais lancée depuis le démarrage de la station"
+        rc, out = lancer(["/bin/bash", os.path.join(self.o.pile, "scripts", "media-attendre-prerequis.sh"), "--simuler"], 60)
+        t = out.decode(errors="replace")
+        manque = re.findall(r"prérequis (\w+) : ABSENT", t)
+        if rc != 0 or manque or t.count(": OK") < 3:
+            e["prets"] = 0
+            attente = "il manque : " + ", ".join(manque) if manque else "prérequis illisibles"
+            self.dire(5, "pile : %s ; on attend (%s)" % (motif, attente))
+            return {"etat": "echec", "motif": motif, "attente": attente}
+        e["prets"] = e.get("prets", 0) + 1
+        if e["prets"] < 2:
+            self.dire(5, "pile : %s ; prérequis présents, relance au prochain passage" % motif)
+            return {"etat": "echec", "motif": motif, "attente": "prochain passage"}
+        # samba arrêté = personne ne lit depuis la station : un état de lecture ou un KODI-VERROU d'avant la coupure ne doit pas bloquer la reprise
+        g = ""
+        if (infos or {}).get("media-samba", {}).get("statut") == "running":
+            g = lecture_en_cours(self.o.pile, self.o.vision, self.o.hls, self.maintenant)[1]
+        g = g or self.verrou_page() or ("essai de restauration en cours" if restauration_en_cours(self.o.verrou_restauration) else "")
+        actif = self.cfg["mode"] == self.cfg["reprise_pile"] == "actif"
+        lim = self.limites(e, "relances" if actif else "simulees")
+        if g or lim:
+            self.dire(5, "pile : %s ; pas de relance (%s)" % (motif, g or lim))
+            if lim and actif and not e.get("note_limite"):
+                e["note_limite"] = True
+                self.noter(action="limite", unite=PILE_UNITE, detail=lim)
+                self.notifier("Problème : la médiathèque ne démarre pas", "Relance automatique déjà essayée, sans succès (%s). À regarder." % motif, 5, "probleme")
+            return {"etat": "echec", "motif": motif, "attente": g or lim}
+        if self.simuler or not actif:
+            self.dire(5, "[simulation] relancerait la pile (%s)" % motif)
+            if not self.simuler:
+                e["simulees"].append(self.maintenant)
+            self.noter(action="relance-simulee", unite=PILE_UNITE, detail=motif)
+            return {"etat": "echec", "motif": motif, "attente": "relance automatique non activée"}
+        lancer(["systemctl", "reset-failed", PILE_UNITE], 20)
+        rc, _ = lancer(["systemctl", "start", "--no-block", PILE_UNITE], 30)
+        e["relances"].append(self.maintenant)
+        e["relance_incident"] = True
+        self.noter(action="relance", unite=PILE_UNITE, detail=motif, resultat="ok" if rc == 0 else "code %d" % rc)
+        self.dire(4, "pile relancée automatiquement (%s)" % motif)
+        return {"etat": "relancee" if rc == 0 else "echec", "motif": motif, "attente": "relance demandée" if rc == 0 else "systemctl start : code %d" % rc}
+
+    def verrou_page(self):
+        """DEMANDES-VERROU posé depuis le démarrage de la station (un verrou plus vieux a perdu son propriétaire à l'arrêt)."""
+        try:
+            return "DEMANDES-VERROU posé" if os.path.getmtime(os.path.join(self.o.pile, "DEMANDES-VERROU")) >= self.boot else ""
+        except OSError:
+            return ""
+
+    # --- 3. autonomie-locale-20261228 : services lancés avec un code plus ancien que celui du dépôt
+    def code(self, infos):
+        ec, res = self.etat.setdefault("code", {}), []
+        for nom, rel in sorted(CODE.items()):
+            e = ec.setdefault(nom, {})
+            try:
+                t0, fs = demarre(nom), fichiers_code(os.path.join(self.o.pile, rel))
+                emp = empreinte(fs) if fs else ""
+                recent = max((os.path.getmtime(f) for f in fs), default=0)
+            except OSError:                                          # fichier remplacé pendant la lecture : au prochain passage
+                continue
+            if not t0 or not emp:
+                continue
+            if e.get("demarre") != t0:                               # nouveau lancement : le code chargé est celui du disque, sauf écriture depuis
+                e.clear()
+                e.update(demarre=t0, charge=emp if recent <= t0 else "")
+            if e.get("vu") != emp:
+                e.update(vu=emp, vu_depuis=max(recent, t0) if not e.get("vu") else self.maintenant)
+            if e["charge"] == emp:
+                for k in ("ecart", "note_garde"):
+                    e.pop(k, None)
+                continue
+            e.setdefault("ecart", e["vu_depuis"])
+            suite = self.code_suite(nom, rel, fs, e, infos)
+            self.dire(6, "%s : code plus récent que le service (%s)" % (nom, suite))
+            res.append({"nom": nom, "depuis": int(e["ecart"]), "suite": suite, "auto": nom in REDEMARRABLES})
+        for nom, (pose, rel) in sorted(COPIES.items()):
+            try:
+                if os.path.exists(pose) and open(pose, "rb").read() != open(os.path.join(self.o.pile, rel), "rb").read():
+                    res.append({"nom": nom, "depuis": int(os.path.getmtime(os.path.join(self.o.pile, rel))), "suite": "copie installée différente du dépôt : à reposer", "auto": False})
+            except OSError:
+                pass
+        return res
+
+    def code_suite(self, nom, rel, fs, e, infos):
+        """Redémarre si tout le permet ; -> phrase courte pour le bilan."""
+        for f in fs:
+            try:
+                compile(open(f, "rb").read(), f, "exec")
+            except (SyntaxError, ValueError, OSError):
+                return "erreur de syntaxe dans %s" % os.path.basename(f)
+        if nom not in REDEMARRABLES:
+            return "à redémarrer par la session qui l'a posé"
+        if self.maintenant - e["vu_depuis"] < CODE_REPOS_S:
+            return "redémarrage automatique %d h après la dernière écriture" % (CODE_REPOS_S // 3600)
+        rc, out = lancer(["git", "--no-optional-locks", "-C", self.o.pile, "status", "--porcelain", "--", rel], 30)
+        if rc != 0 or out.strip():
+            return "fichiers non commités : travail en cours"
+        if not nom.endswith(".service") and (infos or {}).get(nom, {}).get("sante") != "healthy":
+            return "conteneur pas en bonne santé"
+        g = self.verrou_page() or lecture_en_cours(self.o.pile, self.o.vision, self.o.hls, self.maintenant)[1] or (
+            "essai de restauration en cours" if restauration_en_cours(self.o.verrou_restauration) else "")
+        if g:
+            return "redémarrage différé : " + g
+        actif = self.cfg["mode"] == self.cfg["code_perime"] == "actif"
+        cle = "code_relances" if actif else "code_simulees"
+        rel_ = self.etat.setdefault(cle, {})
+        if self.maintenant - rel_.get(nom, 0) < 86400:
+            return "déjà redémarré il y a moins de 24 h" if actif else "redémarrage automatique non activé"
+        if not self.simuler:
+            rel_[nom] = self.maintenant
+        if self.simuler or not actif:
+            self.dire(5, "[simulation] redémarrerait %s (code plus récent)" % nom)
+            self.noter(action="redemarrage-simule", service=nom)
+            return "redémarrage automatique non activé"
+        ok, det = self.relancer(nom) if not nom.endswith(".service") else (lancer(["systemctl", "restart", nom], 60)[0] == 0, "systemctl")
+        self.noter(action="redemarrage-code", service=nom, resultat="ok" if ok else det)
+        self.dire(4, "%s redémarré : code plus récent %s" % (nom, "pris en compte" if ok else "NON pris en compte (%s)" % det))
+        if not ok:
+            self.notifier("Problème : redémarrage de %s impossible" % nom, "Le code a été mis à jour, le redémarrage automatique a échoué (%s)." % det, 4, "probleme")
+        return "redémarré à l'instant" if ok else "redémarrage en échec"
+
+    # --- 4. autonomie-locale-20261228 : surveillances posées par systemd-run, effacées par un redémarrage de la station
+    def ephemeres(self):
+        ec, ici = self.etat.setdefault("ephemeres", {}), self.o.transitoires
+        try:
+            vues = {u for u in os.listdir(ici) if EPHEMERES.match(u) and u not in EPHEMERES_VOULUES}
+        except OSError:
+            vues = set()
+        for u in vues:
+            nouveau = u not in ec
+            e = ec.setdefault(u, {"vue": int(self.maintenant)})
+            if e.pop("perdue", None) or nouveau or e.get("boot") != self.boot_id:
+                e["boot"] = self.boot_id
+                if not self.simuler:                                 # copie : de quoi la reposer en unité permanente
+                    d = os.path.join(self.o.etat, "ephemeres")
+                    os.makedirs(d, mode=0o700, exist_ok=True)
+                    for f in (u, u.rsplit(".", 1)[0] + ".service"):
+                        try:
+                            shutil.copyfile(os.path.join(ici, f), os.path.join(d, f))
+                        except OSError:
+                            pass
+        for u in [u for u in ec if u not in vues]:
+            if ec[u].get("boot") == self.boot_id:                    # finie ou arrêtée pendant que la station tournait : normal
+                del ec[u]
+            elif self.maintenant - ec[u].setdefault("perdue", int(self.maintenant)) > EPHEMERE_GARDE_S:
+                del ec[u]
+        return [{"nom": u, "vue": e["vue"], "perdue": e.get("perdue", 0)} for u, e in sorted(ec.items())]
+
+    def suites(self, infos):
+        """Relevé lu par bilan-sante.py. Une partie qui plante n'empêche ni les autres ni la garde des conteneurs."""
+        s = {"maj": int(self.maintenant), "erreurs": []}
+        for k, f in (("pile", lambda: self.pile_arretee(infos)), ("code", lambda: self.code(infos)), ("ephemeres", self.ephemeres)):
+            try:
+                s[k] = f()
+            except Exception as x:
+                s["erreurs"].append("%s : %s" % (k, type(x).__name__))
+                self.dire(4, "%s : contrôle impossible (%s)" % (k, type(x).__name__))
+        return s
+
     def tout(self):
         if self.cfg.get("_erreur"):
             self.dire(4, self.cfg["_erreur"])
@@ -301,6 +547,7 @@ class Passage:
             self.dire(4, "docker ne répond pas : aucune relance possible à ce passage")
         else:
             self.conteneurs(infos)
+        self.releve = self.suites(infos)
 
 
 # ----------------------------------------------------------------------------------------------------------------- état
@@ -309,6 +556,13 @@ def lire_etat(d):
         return json.load(open(os.path.join(d, "reparation.json"), encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+
+
+def ecrire_suites(d, releve):
+    f = os.path.join(d, "suites.json")
+    with open(f + ".tmp", "w", encoding="utf-8") as x:
+        json.dump(releve, x, ensure_ascii=False, indent=1)
+    os.replace(f + ".tmp", f)
 
 
 def ecrire(d, etat, actions):
@@ -344,19 +598,30 @@ def principal(argv=None):
     p.add_argument("--vision")
     p.add_argument("--verrou-restauration", default="/run/lock/media-restauration-essai.lock")
     p.add_argument("--maintenant", type=float)
+    p.add_argument("--boot", type=float)
+    p.add_argument("--boot-id")
+    p.add_argument("--transitoires", default="/run/systemd/transient")
     p.add_argument("--pause-ntfy", type=float, default=15.0)
     o = p.parse_args(argv)
     o.config = o.config or os.path.join(o.pile, "config", "garde", "auto-reparation.json")
     o.vision = o.vision or os.path.join(o.pile, "config", "demandes", "data", "visionnage", "etat.json")
     if o.retour:
         ts = time.strftime("%Y%m%d-%H%M%S")
-        for n in ("reparation.json", "actions.jsonl"):
+        for n in ("reparation.json", "actions.jsonl", "suites.json"):
             f = os.path.join(o.etat, n)
             if os.path.exists(f):
                 os.replace(f, f + ".retour-" + ts)
                 print("mis de côté : %s.retour-%s" % (f, ts))
         return 0
     cfg = charger_config(o.config)
+    if not o.simuler:                                                # autonomie-locale-20261228 : un passage à la main ne croise pas la minuterie
+        os.makedirs(o.etat, mode=0o700, exist_ok=True)
+        verrou = open(os.path.join(o.etat, ".verrou"), "w")
+        try:
+            fcntl.flock(verrou, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            print("<5>un autre passage est en cours : rien fait", flush=True)
+            return 0
     etat = lire_etat(o.etat)
     ps = Passage(o, cfg, etat)
     if o.simuler:
@@ -365,6 +630,7 @@ def principal(argv=None):
     ps.tout()
     if not o.simuler:
         ecrire(o.etat, etat, ps.actions)
+        ecrire_suites(o.etat, ps.releve)
     return 0
 
 

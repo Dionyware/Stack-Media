@@ -56,12 +56,31 @@
   .tm-aff button{flex:none;width:96px;height:144px;padding:0;border:0;border-radius:var(--r-s,8px);overflow:hidden;background:var(--s2,var(--card2));cursor:pointer}
   .tm-aff img{width:100%;height:100%;object-fit:cover;display:block}.tm-aff button:focus-visible{outline:2px solid var(--laiton,#D4A54A);outline-offset:2px}
   .tm-gros{margin:0 0 4px;font-size:16px;color:var(--t2,var(--dim))}.tm-gros b{font-size:28px;font-weight:800;color:var(--t1,var(--txt));font-variant-numeric:tabular-nums;margin-right:6px}
-  .tm-l{margin:4px 0 0;font-size:16px;line-height:1.45;color:var(--t1,var(--txt))}.tm-l span{color:var(--t2,var(--dim))}`;
+  .tm-l{margin:4px 0 0;font-size:16px;line-height:1.45;color:var(--t1,var(--txt))}.tm-l span{color:var(--t2,var(--dim))}
+  /* moonlight-page-20261228 (idées W1 à W3 du skin Moonlight, réécrites) : étagères « Vu en entier » / « En cours », barres mois et années, part des genres */
+  #s-vus[hidden]{display:none}#s-vus .d-seg{margin:4px 0 10px;max-width:420px}
+  .mv-et{display:flex;gap:12px;overflow-x:auto;scrollbar-width:none;padding:2px 0 6px}
+  .mv-et button{flex:none;width:104px;padding:0;border:0;background:none;color:inherit;text-align:left;font:inherit;cursor:pointer}
+  .mv-et .mv-a{position:relative;width:104px;height:156px;border-radius:var(--r-s,8px);overflow:hidden;background:var(--s2,var(--card2))}
+  .mv-et img{width:100%;height:100%;object-fit:cover;display:block}
+  .mv-et .mv-a .vide-a{width:100%;height:100%;display:flex;align-items:flex-end;padding:6px;box-sizing:border-box;background:hsl(var(--h) 22% 13%);color:#F2EEE6;font-size:12px;font-weight:600}
+  html[data-theme="clair"] .mv-et .mv-a .vide-a{background:hsl(var(--h) 24% 82%);color:#15100A}
+  .mv-et .mv-p{position:absolute;left:0;right:0;bottom:0;height:5px;background:rgba(0,0,0,.45)}.mv-et .mv-p b{display:block;height:100%;background:var(--laiton,#D4A54A)}
+  .mv-et .mv-t{display:block;margin-top:4px;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mv-et .mv-s{display:block;font-size:12px;color:var(--t2,var(--dim));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mv-et button:focus-visible .mv-a{outline:2px solid var(--laiton,#D4A54A);outline-offset:2px}
+  .mv-pied{font-size:14px;color:var(--t2,var(--dim));margin:2px 0 0}
+  .wr-c .barres{height:96px}.wr-c .barres button{flex:1;min-width:0;padding:0;border:0;border-radius:4px 4px 0 0;background:var(--info);min-height:2px;cursor:pointer}
+  .wr-c .barres button.auj{background:var(--accent)}.wr-c .barres i{flex:1;min-width:0}.wr-c .barres button:disabled{cursor:default;opacity:.55}
+  .wr-c .mv-gi{font-size:14px;color:var(--t2,var(--dim));margin:6px 0 0}`;
   const st=document.createElement("style");st.textContent=css;document.head.appendChild(st);
 
   const s1=document.createElement("section");s1.id="s-retro";
   s1.innerHTML=`<h2>Ta rétrospective</h2><div class="wr-barre"><div class="d-seg wr-qui" role="radiogroup" aria-label="Bilan de"><button type="button" role="radio" data-wr-vue="profil" aria-checked="true">Moi</button><button type="button" role="radio" data-wr-vue="foyer" aria-checked="false">Foyer</button></div><select id="wr-per" aria-label="Période"></select><button type="button" id="wr-part" class="puce">Partager en image</button><button type="button" id="wr-lb" class="puce" hidden>Exporter pour Letterboxd</button></div><div id="wr-corps"><p class="vide">Chargement…</p></div>`;
   bilan.insertBefore(s1,bilan.firstElementChild);
+  const s3=document.createElement("section");s3.id="s-vus";s3.hidden=true;   /* moonlight-page (W1) : après la rétrospective, avant « Ton visionnage » */
+  s3.innerHTML=`<h2>Vu en entier, en cours</h2><div class="d-seg" role="radiogroup" aria-label="Étagère"><button type="button" role="radio" data-mv="entiers" aria-checked="true">Vu en entier</button><button type="button" role="radio" data-mv="en_cours" aria-checked="false">En cours</button></div><div id="mv-corps"></div><p class="mv-pied" id="mv-pied"></p>`;
+  bilan.insertBefore(s3,s1.nextSibling);
   const s0=document.createElement("section");s0.id="s-mois";s0.hidden=true;s0.innerHTML=`<h2>Ton mois</h2><div id="tm-corps"></div>`;
   bilan.insertBefore(s0,s1);
   const s2=document.createElement("section");s2.id="s-sante-f";
@@ -93,6 +112,46 @@
     return "";
   }
   const quand=()=>quandTxt(W.type,W.periode,W.libelle,new Date().getFullYear());
+  /* moonlight-page (W2) [pur] : 12 barres de hauteur proportionnelle ; mois à venir (heures null) : ni barre ni libellé ; un appui choisit la période */
+  function barresHTML(L,type,cour){
+    L=(Array.isArray(L)?L:[]).filter(x=>x&&typeof x==="object");if(!L.some(x=>+x.heures>0))return "";
+    const mx=Math.max(...L.map(x=>+x.heures||0)),hh=v=>String(v).replace(".",",")+" h";
+    const nom=x=>type==="mois"?String(x.nom||""):String(x.annee||x.cle||"");
+    const court=x=>type==="mois"?nom(x).slice(0,1).toUpperCase():String(x.annee||"").slice(2);
+    const b=L.map(x=>x.heures==null?`<i></i>`:`<button type="button" data-wr-p="${esc(x.cle)}" class="${String(x.cle)===String(cour)?"auj":""}" style="height:${Math.max(2,Math.round(100*(+x.heures||0)/mx))}%" ${+x.heures>0?"":"disabled"} aria-label="${esc(nom(x))} : ${esc(hh(+x.heures||0))}" title="${esc(nom(x))} : ${esc(hh(+x.heures||0))}"></button>`).join("");
+    const l=L.map(x=>`<span>${x.heures==null?"":esc(court(x))}</span>`).join("");
+    return `<div class="barres" role="group" aria-label="${type==="mois"?"Heures par mois":"Heures par année"}">${b}</div><div class="barres-l" aria-hidden="true">${l}</div>`;
+  }
+  /* moonlight-page (W3) [pur] : part des genres en 4 lignes ; « n titres sans genre connu » (non comptés dans les parts) */
+  function genresHTML(G,inconnus){
+    G=(Array.isArray(G)?G:[]).filter(g=>g&&g.nom).slice(0,4);const n=+inconnus||0;if(!G.length&&!n)return "";
+    return (G.length?`<div class="jauges">${G.map(g=>`<div class="jauge"><span>${esc(g.nom)}</span><i><b style="width:${Math.max(0,Math.min(100,+g.pct||0))}%"></b></i><em>${+g.pct||0} %</em></div>`).join("")}</div>`:"")
+      +(n?`<p class="mv-gi">${n>1?n+" titres sans genre connu":"1 titre sans genre connu"}${G.length?", hors de ces parts":""}.</p>`:"");
+  }
+  /* moonlight-page (W1) [pur] : une étagère (« entiers » ou « en_cours ») de GET /w/retro/vus ; règle du « vu en entier » : bilan_box (station) */
+  const MOIS_C=["janv.","févr.","mars","avr.","mai","juin","juil.","août","sept.","oct.","nov.","déc."];
+  function vusHTML(V,et,maintenant){
+    const L=(V&&Array.isArray(V[et])?V[et]:[]).filter(x=>x&&x.titre&&(x.genre==="movie"||x.genre==="tv")&&+x.tmdb>0);
+    if(!L.length)return `<p class="vide">${et==="entiers"?"Aucun titre vu en entier pour l'instant.":"Rien en cours."}</p>`;
+    const jour=t=>{if(!+t)return "";const d=new Date(t*1000),a=new Date(maintenant||Date.now()).getFullYear();return "vu le "+d.getDate()+" "+MOIS_C[d.getMonth()]+(d.getFullYear()!==a?" "+d.getFullYear():"")};
+    const sous=x=>et==="en_cours"?[x.genre==="tv"&&x.s!=null&&x.e!=null?"S"+x.s+" · É"+x.e:"",x.pct?x.pct+" %":"",x.reste_min?(x.reste_min<60?"reste "+x.reste_min+" min":"reste "+Math.floor(x.reste_min/60)+" h "+String(x.reste_min%60).padStart(2,"0")):""].filter(Boolean).join(" · ")
+      :x.genre==="tv"?(+x.episodes>1?x.episodes+" épisodes":"1 épisode")+(x.dernier&&+x.dernier.quand?" · "+jour(x.dernier.quand):""):(+x.fois>1?x.fois+" fois · ":"")+jour(x.quand);
+    return `<div class="mv-et">${L.map(x=>{const p=et==="en_cours"&&+x.pct>0?Math.min(100,+x.pct):0,s=sous(x);
+      return `<button type="button" data-a="fiche" data-k="${esc(typeof garder==="function"?garder({type:x.genre,tmdb:+x.tmdb,titre:x.titre,poster:x.affiche,_m:"bilan-vus"}):"")}" aria-label="Fiche de ${esc(x.titre)}${s?", "+esc(s):""}"><span class="mv-a">${urlOk(x.affiche)?`<img src="${esc(x.affiche)}" alt="" loading="lazy" decoding="async">`:`<span class="vide-a" style="--h:${teinteT(x.titre)}">${esc(x.titre)}</span>`}${p?`<span class="mv-p" aria-hidden="true"><b style="width:${p}%"></b></span>`:""}</span><span class="mv-t">${esc(x.titre)}</span>${s?`<span class="mv-s">${esc(s)}</span>`:""}</button>`}).join("")}</div>`;
+  }
+  let VUS=null,ET=(()=>{try{return localStorage.getItem("bilan-etagere")==="en_cours"?"en_cours":"entiers"}catch(e){return "entiers"}})();
+  function rendreVus(){
+    if(!VUS||VUS.absent||VUS.ok!==true||profil==="enfants"){s3.hidden=true;return}
+    const T=VUS.totaux||{},nE=(+T.films||0)+(+T.series||0),nC=+T.en_cours||0;
+    s3.querySelectorAll("[data-mv]").forEach(b=>{b.setAttribute("aria-checked",String(b.dataset.mv===ET));b.textContent=(b.dataset.mv==="entiers"?"Vu en entier":"En cours")+((b.dataset.mv==="entiers"?nE:nC)?" ("+(b.dataset.mv==="entiers"?nE:nC)+")":"")});
+    const h=vusHTML(VUS,ET),c=$("#mv-corps");if(c._mvH!==h){c._mvH=h;c.innerHTML=h}
+    const d=+VUS.depuis?new Date(VUS.depuis*1000):null;
+    $("#mv-pied").textContent=ET==="entiers"?"Vu en entier : fin atteinte et au moins 70 % du titre vraiment regardé ; sauter à la fin ne compte pas."+(d?" Mesuré depuis le "+d.getDate()+" "+MOIS_C[d.getMonth()]+" "+d.getFullYear()+".":""):"La même liste que « Reprendre » sur l'accueil. Toucher un titre ouvre sa fiche.";
+    s3.hidden=false;
+  }
+  s3.querySelector(".d-seg").addEventListener("click",e=>{const b=e.target.closest("[data-mv]");if(!b||b.dataset.mv===ET)return;ET=b.dataset.mv;try{localStorage.setItem("bilan-etagere",ET)}catch(x){}rendreVus()});
+  async function chargerVus(){try{VUS=await j("/w/retro/vus?profil="+profil)}catch(e){VUS=null}rendreVus()}
+  document.addEventListener("click",e=>{const b=e.target.closest("[data-wr-p]");if(!b||b.disabled||!s1.contains(b))return;PER=b.dataset.wrP;chargerW()});   /* W2 : un appui sur une barre */
   document.addEventListener("click",e=>{const a=e.target.closest("[data-wr-aide]");if(!a)return;const b=document.getElementById("wr-src-b");if(b){b.hidden=!b.hidden;a.setAttribute("aria-expanded",String(!b.hidden))}});   /* lot 14 : (i) du pied */
   function hero(){
     const t=compte(vueTele()),m=compte(marques()),mes=+W.heures>0,g=W.genres&&W.genres[0]?" · surtout "+W.genres[0].nom:"",j=t?" · "+pl(+W.jours_actifs||1,"jour"):"";
@@ -116,7 +175,9 @@
       ["Marqués vus, sans temps compté",L(marques().titres,l=>affiches(l,x=>x.type==="tv"?x.marques+" ép.":"Film"))],
       ["Réalisateurs les plus vus",L(W.realisateurs,l=>liste(l,x=>String(x.heures).replace(".",",")+" h"))],
       ["Acteurs les plus vus",L(W.acteurs,l=>liste(l,x=>String(x.heures).replace(".",",")+" h"))],
-      ["Genres dominants",L(W.genres,l=>`<div class="jauges">${l.map(g=>`<div class="jauge"><span>${esc(g.nom)}</span><i><b style="width:${+g.pct}%"></b></i><em>${+g.pct} %</em></div>`).join("")}</div>`)],
+      [W.type==="annee"?"Mois par mois":"Mois par mois · "+String(W.periode||"").slice(0,4),barresHTML(W.par_mois,"mois",W.periode)],   /* moonlight-page (W2) */
+      ["Année par année",(W.par_annee||[]).length>1?barresHTML(W.par_annee,"annee",W.periode):""],
+      ["Genres dominants",genresHTML(W.genres,W.genres_inconnus)],   /* moonlight-page (W3) : part des genres en 4 lignes, et les titres sans genre connu */
       ["Image et son (part du temps)",[P.k4,P.dv,P.atmos].every(v=>v==null)?"":`<div class="jauges">${[["4K",P.k4],["Dolby Vision",P.dv],["Atmos",P.atmos]].map(([n,v])=>`<div class="jauge"><span>${n}</span><i><b style="width:${+v||0}%"></b></i><em>${pct(v)}</em></div>`).join("")}</div>`],
       ["Plus longue soirée",so?`<div class="wr-gros">${esc(so.duree)}</div><div>${esc(so.date_txt)}${so.horaire?" · "+esc(so.horaire):""}</div><div class="detail">${esc((so.titres||[]).join(" · "))}</div><div class="detail">${so.mesure?"Mesurée (journal de la station)":"Reconstituée : additionne les titres vus ce jour-là (heure inconnue)"}</div>`:""],
       ["Sagas",L(W.sagas,l=>`<ol>${l.map(s=>`<li>${esc(s.nom)} <small>${s.titres.length} film${s.titres.length>1?"s":""} : ${esc(s.titres.join(", "))}</small></li>`).join("")}</ol>`)],
@@ -333,6 +394,6 @@
 
   /* accroche : chargerBilan est appelée par la page à l'ouverture de l'onglet Bilan */
   const origine=window.chargerBilan;
-  window.chargerBilan=async function(){const r=origine.apply(this,arguments);if(profil!=="enfants"){chargerMois();chargerW();chargerSF()}return r};
-  if(typeof vueCour!=="undefined"&&vueCour==="bilan"&&profil!=="enfants"){chargerMois();chargerW();chargerSF()}
+  window.chargerBilan=async function(){const r=origine.apply(this,arguments);if(profil!=="enfants"){chargerMois();chargerW();chargerVus();chargerSF()}else s3.hidden=true;return r};
+  if(typeof vueCour!=="undefined"&&vueCour==="bilan"&&profil!=="enfants"){chargerMois();chargerW();chargerVus();chargerSF()}
 })();

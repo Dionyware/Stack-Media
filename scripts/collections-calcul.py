@@ -157,7 +157,8 @@ def radarr(chemin):
 def credits(films, simuler):
     """Réalisateurs et 6 premiers rôles par film (Radarr /credit, base locale de Radarr). Incrémental, CREDITS_MAX par passage."""
     cache = lire_json(CREDITS, {})
-    manquants = [f for f in films if str(f["tmdbId"]) not in cache]
+    vide = lambda c: not c or not (c.get("r") or c.get("a"))       # fiches-completes-20261228 : un vide est relu à chaque passage (lecture locale)
+    manquants = sorted((f for f in films if vide(cache.get(str(f["tmdbId"])))), key=lambda f: str(f["tmdbId"]) in cache)
     n = 0
     for f in manquants[:CREDITS_MAX]:
         try:

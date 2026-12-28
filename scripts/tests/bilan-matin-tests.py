@@ -220,5 +220,74 @@ with tempfile.TemporaryDirectory() as t:
     verifier("erreurs des unités : journal de plus de 30 h -> rien", ej([g("non corrigé")], quand=now - 31 * 3600) is None)
     verifier("erreurs des unités : journal absent -> rien", B.erreurs_unites(now, os.path.join(t, "absent.json")) is None)
 
+# bilan-chaine-20261228 : paragraphe « Chaîne » (délai médian rangé / sous-titres français sur 7 jours, semaine précédente, couverture)
+import subprocess as _sp
+CV = {"film": {"conforme": 775, "repli": 114, "manque": 4}, "episode": {"conforme": 3036, "repli": 1392, "manque": 71}}
+l_ = B.ligne_chaine({"delais": {"mediane_s": 77381, "n": 24, "avant": None}, "couverture": CV})
+verifier("chaîne : une ligne, délai médian et couverture, sans comparaison tant qu'il n'y a pas de trace",
+         l_ == "Chaîne : sous-titres français 21 h après l'arrivée (médiane de 24 titres sur 7 jours) ; couverture : films 775 conformes, "
+               "114 en repli, 4 en manque ; épisodes 3036 conformes, 1392 en repli, 71 en manque." and "\n" not in l_)
+l_ = B.ligne_chaine({"delais": {"mediane_s": 77381, "n": 24, "avant": {"mediane_s": 30 * 3600, "n": 12, "jour": "20261221"}}, "couverture": None})
+verifier("chaîne : semaine précédente dite quand la trace existe ; couverture absente -> délai seul",
+         l_ == "Chaîne : sous-titres français 21 h après l'arrivée (médiane de 24 titres sur 7 jours ; 30 h la semaine précédente).")
+verifier("chaîne : aucun sous-titre mesuré -> couverture seule", B.ligne_chaine({"delais": {"mediane_s": None, "n": 0, "avant": None}, "couverture": CV})
+         .startswith("Chaîne : couverture : films 775 conformes"))
+verifier("chaîne : rien de lisible -> pas de ligne", B.ligne_chaine(None) is None and B.ligne_chaine({"delais": None, "couverture": None}) is None)
+verifier("chaîne : ni émoji ni flèche, ni nom d'outil", not any(ord(c) >= 0x2190 and c not in "…•" for c in l_) and not re.search(r"\.py|media-|Bazarr", l_))
+verifier("chaîne : durées lisibles", [B.duree_chaine(x) for x in (40, 2700, 5400, 77381, 3 * 86400)] == ["1 min", "45 min", "2 h", "21 h", "3 j"])
+with tempfile.TemporaryDirectory() as t:
+    faux = os.path.join(t, "faux-delais.py")           # faux delais-chaine.py : mêmes options, même sortie, --ecrire écrit DELAIS_CHAINE_SORTIE
+    open(faux, "w").write("import json, os, sys, time\n"
+                          "if os.environ.get('FAUX_LENT'): time.sleep(5)\n"
+                          "r = {'fenetre_j': 7, 'erreurs': json.loads(os.environ.get('FAUX_ERREURS', '[]')),\n"
+                          "     'resume': {'arrivee_st_s': {'n': 24, 'mediane': 77381, 'max': 385025}}}\n"
+                          "assert sys.argv[1:4] == ['--jours', '7', '--json']\n"
+                          "if '--ecrire' in sys.argv: json.dump(r, open(os.environ['DELAIS_CHAINE_SORTIE'], 'w'))\n"
+                          "print(json.dumps(r)); sys.exit(1 if r['erreurs'] else 0)\n")
+    cmd, dos, T = [sys.executable, faux], os.path.join(t, "chaine"), datetime.datetime(2026, 12, 28, 7, 30).timestamp()
+    os.makedirs(dos)
+    r_ = B.chaine_delais(T, False, dos, cmd)
+    verifier("délais : médiane et nombre lus ; sans écriture, rien n'est posé (simulation)", r_ == {"mediane_s": 77381, "n": 24, "avant": None} and not os.listdir(dos))
+    ecr = lambda jour, n=12, med=108000, err=(), fen=7: _json.dump(
+        {"fenetre_j": fen, "erreurs": list(err), "resume": {"arrivee_st_s": {"n": n, "mediane": med}}}, open(os.path.join(dos, "delais-%s.json" % jour), "w"))
+    ecr("20261221"); ecr("20261101")
+    r_ = B.chaine_delais(T, True, dos, cmd)
+    verifier("délais : à l'envoi, trace du jour posée (pour la semaine suivante) et mesure d'il y a 7 jours relue",
+             r_["avant"] == {"mediane_s": 108000, "n": 12, "jour": "20261221"} and B.chaine_trace("20261228", dos) == {"mediane_s": 77381, "n": 24, "jour": "20261228"})
+    verifier("délais : traces de plus de 40 jours retirées, les autres gardées", sorted(os.listdir(dos)) == ["delais-20261221.json", "delais-20261228.json"])
+    os.remove(dos + "/delais-20261221.json"); ecr("20261219")
+    verifier("délais : matin manqué il y a 7 jours -> mesure d'il y a 9 jours", B.chaine_delais(T, False, dos, cmd)["avant"]["jour"] == "20261219")
+    ecr("20261221", err=["Bazarr illisible (URLError)"]); ecr("20261220", n=0, med=None); os.remove(dos + "/delais-20261219.json")
+    verifier("délais : trace incomplète ou sans mesure ignorée", B.chaine_delais(T, False, dos, cmd)["avant"] is None)
+    os.environ["FAUX_ERREURS"] = '["Bazarr illisible (URLError)"]'
+    verifier("délais : une source muette -> pas de médiane dite", B.chaine_delais(T, False, dos, cmd) is None)
+    del os.environ["FAUX_ERREURS"]
+    verifier("délais : script absent -> None, sans exception", B.chaine_delais(T, False, dos, [sys.executable, t + "/absent.py"]) is None
+             and B.chaine_delais(T, False, dos, [t + "/pas-un-programme"]) is None)
+    os.environ["FAUX_LENT"], _delai = "1", B.CHAINE_DELAI_S
+    B.CHAINE_DELAI_S = 1
+    verifier("délais : relevé trop long -> None (sous-processus borné)", B.chaine_delais(T, False, dos, cmd) is None)
+    B.CHAINE_DELAI_S = _delai
+    del os.environ["FAUX_LENT"]
+    fc = os.path.join(t, "couverture.json")
+    _json.dump({"date": "x", "lignes": [{"genre": "film", "niveau": "conforme"}, {"genre": "film", "niveau": "manque"}, {"genre": "episode", "niveau": "repli"},
+                                        {"genre": "autre", "niveau": "conforme"}, {"genre": "film", "niveau": "?"}, "x"]}, open(fc, "w"))
+    verifier("couverture : comptes par genre et par niveau", B.chaine_couverture(_time.time(), fc) == {
+        "film": {"conforme": 1, "repli": 0, "manque": 1}, "episode": {"conforme": 0, "repli": 1, "manque": 0}})
+    verifier("couverture : rapport de plus de 36 h, absent ou illisible -> None", B.chaine_couverture(_time.time() + 37 * 3600, fc) is None
+             and B.chaine_couverture(_time.time(), t + "/absent.json") is None
+             and (open(fc, "w").write("pas du JSON"), B.chaine_couverture(_time.time(), fc))[1] is None)
+    # composition par profil : la ligne ne va qu'à l'administrateur, et un jeu figé sans la clé « chaine » ne change pas
+    jour_ = datetime.date(2026, 12, 23)
+    La, *_ = B.partie_admin(faits(chaine={"delais": {"mediane_s": 77381, "n": 24, "avant": None}, "couverture": CV}), "2026-12-22", str(jour_))
+    Lb, *_ = B.partie_admin(faits(), "2026-12-22", str(jour_))
+    verifier("bilan de l'administrateur : une ligne « Chaîne », une seule ; au-delà de 10 lignes elle part après « Déjà signalé » (8) et avant « Aussi » (7)", [l for l, _ in La if l.startswith("Chaîne : ")]
+             and sum(l.startswith("Chaîne") for l, _ in La) == 1 and 7 < dict(La)[next(l for l, _ in La if l.startswith("Chaîne"))] < 8)
+    verifier("bilan sans faits « chaine » (jeux figés d'avant) : inchangé", not any(l.startswith("Chaîne") for l, _ in Lb)
+             and [x for x in La if not x[0].startswith("Chaîne")] == Lb)
+    verifier("bilan unique d'avant : inchangé (pas de ligne « Chaîne »)", "Chaîne" not in B.composer(faits(chaine={"delais": None, "couverture": CV}))["texte"])
+    verifier("simulation : la trace n'est demandée qu'à un vrai envoi", 'CHAINE_ECRIRE[0] = a[0] == "--envoyer" and "--essai" not in a'
+             in open(SCRIPTS + "/bilan-matin.py", encoding="utf-8").read() and B.CHAINE_ECRIRE == [False])
+
 print("=> %d vérifications, %d échec(s)" % (N[0], len(ECHECS)))
 sys.exit(1 if ECHECS else 0)

@@ -1,0 +1,11 @@
+# menage-systeme-20261228 (28/12/2026) : dimanche 13:00, hors de la nuit (pas de Persistent : une station éteinte à 13:00 attend le dimanche suivant)
+[Unit]
+Description=Ménage hebdomadaire du disque système : dimanche 13:00
+
+[Timer]
+OnCalendar=Sun *-*-* 13:00:00
+RandomizedDelaySec=10min
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

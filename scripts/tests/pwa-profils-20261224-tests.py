@@ -3,6 +3,8 @@
 profil actif de la TV (retour à Parent), attribution des séances, vus par profil, profil de données d'une requête.
 Aucun réseau, aucune écriture hors d'un dossier temporaire. Usage : python3 -I pwa-profils-20261224-tests.py [DOSSIER_APP]"""
 import importlib, json, os, sys, tempfile, types
+import os as _os_choix, tempfile as _tmp_choix
+_os_choix.environ["NOTIF_CHOIX_ETAT"] = _os_choix.path.join(_tmp_choix.mkdtemp(prefix="notif-choix-"), "choix.json")     # jamais /data de la station : le second passage de l'essai se taisait
 
 APP = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "config", "demandes", "app")
 TMP = tempfile.mkdtemp(prefix="profils-essai-")

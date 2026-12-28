@@ -151,6 +151,20 @@ SUJETS = [
     ("Halloween", r"halloween", r"halloween.*", r"halloween"),
     ("LGBT", r"lgbt|lgbtq|gays?|lesbiennes?|homosexuel(?:le|s|les)?|queers?", r"lgbt.*|gay .*|lesbian.*", r"\bgay\b|\blesbian|\bqueer\b"),
     ("amnésie", r"amnesies?|amnesiques?|perte de memoire", r"amnesia|memory loss|short-term memory loss", r"amnesia|memory loss"),
+    ("gore", r"gores?|sanglante?s?|sanguinolente?s?", r"gore|gory|splatter.*|blood(?:y|bath| splatter)?", None),
+    ("Rome", r"rome", r"rome, italy|ancient rome|roman empire", r"\bRome\b"),
+    ("mafia", r"mafias?|mafieux|mafieuses?|parrains?|yakuzas?", r"(?:.* )?mafia.*|.*mobsters?|yakuza|organized crime", r"\bmafia\b|\bmob\b|organized crime|\byakuza"),
+    ("cape et épée", r"capes? et (?:d )?epees?|duels? a l epee", r"swashbuckler|sword ?fight.*|sword duel|swordsman", None),
+    ("écologie", r"ecologie|ecologiques?|environnement|climat|rechauffement climatique", r"environmental.*|ecology|climate change|global warming|pollution", None),
+    ("adolescence", r"adolescents?|adolescentes?|adolescence|ados?|teen ?movies?", r"teenage.*|teen .*|coming of age", r"\bteen(?:age|ager)?s?\b"),
+    ("amitié", r"amities?", r"friendship.*|best friends?|male friendship|female friendship", None),
+    ("Paris", r"paris|parisiens?|parisiennes?", r"paris, france", r"\bParis\b"),
+    ("New York", r"new york|manhattan|brooklyn", r"new york city|manhattan, new york city|brooklyn, new york city", r"\bNew York\b|\bManhattan\b|\bBrooklyn\b"),
+    ("Londres", r"londres", r"london, england", r"\bLondon\b"),
+    ("Tokyo", r"tokyo", r"tokyo, japan", r"\bTokyo\b"),
+    ("cinéma muet", r"muets?", r"silent (?:film|movie|cinema)", None),
+    ("histoire vraie", r"(?:histoires?|faits) (?:vraies?|vrais?|reels?|reelles?)", r"based on (?:a )?true (?:story|stories|events?)|based on real (?:story|events?)|true story", r"based on (?:a |the )?true|true story|real[- ]life events"),
+    ("psychologique", r"psychologiques?", r"psychological(?: .*)?", None),
     ("racisme", r"racismes?|racistes?|segregation", r"racis.*|segregation", r"\bracis"),
     ("orphelins", r"orphelins?|orphelines?|orphelinats?", r"orphan.*", r"\borphan"),
 ]
@@ -199,11 +213,12 @@ SCHEMA_CRITERES = {
         # -- extension sujets libres : « film de braquage », « avec des dinosaures » (mots-clés déjà présents en local)
         "sujets": {"type": "array", "items": {"enum": NOMS_SUJETS}, "maxItems": 3},
         "exclure_sujets": {"type": "array", "items": {"enum": NOMS_SUJETS}, "maxItems": 3},
+        "exclure_sagas": {"type": "array", "items": {"type": "string", "maxLength": 80}, "maxItems": 2},     # pertinence-20261228 : « autre que james bond », « sauf les star wars »
     },
     "required": ["intention", "type", "source", "genres", "exclure_genres", "ambiances", "duree_max_min", "saisons_max", "decennie", "vu",
                  "qualite", "langue", "titre_reference", "note", "personnes", "duree_min_min", "annee_min", "annee_max", "note_min", "action",
                  "sorte", "public", "audio", "sous_titres", "vu_qui", "studios", "exclure_studios", "saga", "tri", "limite", "exclure_qualite",
-                 "exclure_langues", "couleur", "sujets", "exclure_sujets"]}
+                 "exclure_langues", "couleur", "sujets", "exclure_sujets", "exclure_sagas"]}
 
 
 def defaut():
@@ -211,7 +226,8 @@ def defaut():
             "saisons_max": 0, "decennie": 0, "vu": "indifferent", "qualite": [], "langue": "indifferent", "titre_reference": "", "note": "",
             "personnes": [], "duree_min_min": 0, "annee_min": 0, "annee_max": 0, "note_min": 0, "action": "aucune", "sorte": "toutes",
             "public": "tous", "audio": "indifferent", "sous_titres": "indifferent", "vu_qui": "moi", "studios": [], "exclure_studios": [], "saga": "",
-            "tri": "", "limite": 0, "exclure_qualite": [], "exclure_langues": [], "couleur": "indifferent", "sujets": [], "exclure_sujets": []}
+            "tri": "", "limite": 0, "exclure_qualite": [], "exclure_langues": [], "couleur": "indifferent", "sujets": [], "exclure_sujets": [],
+            "exclure_sagas": []}
 
 
 def valider_criteres(d):
@@ -264,16 +280,17 @@ NOMBRES = {"un": 1, "une": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "di
            "cinquante": 50, "soixante": 60, "quatre vingt": 80, "quatre vingt dix": 90, "cent": 100}
 GENRES_MOTS = [
     (r"sciencefiction|anticipation|space opera", "Science-Fiction"), (r"comedies?|comique", "Comédie"), (r"horreurs?|horrifiques?|epouvante|gore", "Horreur"),
-    (r"thrillers?|suspense", "Thriller"), (r"drames?|dramatiques?", "Drame"), (r"romances?|histoire d amour|comedie romantique", "Romance"),
+    (r"thrillers?|suspense", "Thriller"), (r"drames?|dramatiques?|tristes?|emouvante?s?|bouleversante?s?|touchante?s?|(?:qui (?:fait|font) |a )?pleurer|poignante?s?|melos?|melodrames?", "Drame"), (r"romances?|histoire d amour|comedie romantique", "Romance"),
     (r"guerres?", "Guerre"), (r"westerns?", "Western"), (r"aventures?", "Aventure"), (r"action", "Action"), (r"polars?|policiers?|policieres?|criminels?|crimes?|mafia|gangsters?", "Crime"),
     (r"animation|dessins? animes?", "Animation"), (r"fantastiques?|fantasy", "Fantastique"), (r"familial|familiaux|famille", "Familial"),
     (r"historiques?|histoire vraie|d epoque", "Histoire"), (r"musicals?|musicaux|comedie musicale|musique", "Musique"), (r"mysteres?|enquetes?", "Mystère"),
     (r"documentaires?|docus?", "Documentaire"),
 ]
-AMBIANCES_MOTS = [(r"feelgood|qui fait du bien|leger|legere|detente", "feel-good"), (r"drole|droles|rigoler|rire|marrant", "drole"),
-                  (r"spectaculaire|plein les yeux|pour mon oled|pour l oled|grand spectacle", "spectaculaire"),
-                  (r"qui fait reflechir|reflechi|intelligent|cerebral", "reflechi"), (r"sombre|noir", "sombre"),
-                  (r"qui fait peur|angoissant|flippant", "angoissant"), (r"intense|haletant", "intense"), (r"romantique", "romantique")]
+AMBIANCES_MOTS = [(r"feelgood|qui (?:fait|font) du bien|leger|legere|detente|detendre|detendant|relaxante?|vider la tete|changer les idees|"
+                   r"remonter? le moral|motivante?|inspirante?|optimiste|positif|positive|rafraichissante?|(?:fin|fins) heureuses?|qui finit bien|happy end", "feel-good"), (r"drole|droles|rigoler|rire|marrante?s?|hilarante?s?|amusante?s?|loufoques?|delirante?s?|deconner", "drole"),
+                  (r"spectaculaire|blockbusters?|grosses? productions?|pop ?corn|plein les yeux|pour mon oled|pour l oled|grand spectacle", "spectaculaire"),
+                  (r"qui fait reflechir|reflechi|intelligent|cerebral", "reflechi"), (r"sombres?|noir|glauques?", "sombre"),
+                  (r"qui fait peur|angoissante?s?|flippante?s?|flipper|terrifiante?s?|stressante?s?|cauchemars?|effrayante?s?|faire peur", "angoissant"), (r"intenses?|haletante?s?|palpitante?s?|prenante?s?|captivante?s?|addicti(?:f|fs|ve|ves)|a couper le souffle", "intense"), (r"romantiques?|en amoureux|saint valentin", "romantique")]
 LANGUES_MOTS = [(r"francais|francaise|franco", "fr"), (r"japonais|japonaise|nippon", "ja"), (r"coreen|coreenne", "ko"),
                 (r"americain|americaine|anglais|anglaise|britannique|hollywood", "en"), (r"espagnol|espagnole", "es"), (r"italien|italienne", "it"),
                 (r"allemand|allemande", "de"), (r"chinois|chinoise|hong kong", "zh"), (r"russe", "ru"),
@@ -297,7 +314,13 @@ def _duree(txt):
 STUDIOS = {w for m in MARQUES for alt in m[1].split("|") for w in re.sub(r"[^a-z0-9 ]", "", alt).split()} - {"studio", "walt", "bro", "bros", "video", "century", "sky", "blue", "dream", "works"}
 MARQUES_RX = "|".join("(?P<m%d>%s)" % (i, m[1]) for i, m in enumerate(MARQUES))
 GENRES_COMPOSES = [(r"comedies? musicales?|films? musical|films? musicaux", ["Musique"]), (r"comedies? romantiques?", ["Comédie", "Romance"]),
-                   (r"comedies? dramatiques?", ["Comédie", "Drame"])]
+                   (r"comedies? dramatiques?", ["Comédie", "Drame"]), (r"thrillers? psychologiques?", ["Thriller"])]
+LIBELLES_COMPOSES = {("Musique",): "comédie musicale", ("Thriller",): "thriller (psychologique : pas vérifiable ici)"}
+# Mots de remplissage des demandes parlées : ignorés seulement quand au moins un critère est compris (seuls, ils peuvent être un titre)
+REMPLISSAGE = set("""tous tout toute toutes petit petite petits petites sympa sympas chouette super vraiment vrai vraie genial geniale idee idees conseille conseiller
+conseil recommande suggestion binge watch watcher watching devorer enchainer dimanche samedi vendredi weekend week end soirees aprem matin nuit copains copines amis
+amoureux deux seul seule tranquille canape popcorn disponible dispo possible base inspire inspiree inspires tire tiree tires parle passe question quoi realise realisee realises signe
+tourne filmographie absolument fait""".split())
 QUALITES_RX = [("4K", r"4k|uhd|ultra hd"), ("Dolby Vision", r"dolbyvision|dv"), ("HDR", r"hdr(?:10)?"), ("Atmos", r"atmos"), ("DTS:X", r"dtsx"), ("Remux", r"remux")]
 NB_RX = r"(?:(\d+|deux|trois|quatre|cinq|dix) )?"
 TRIS_RX = [("recent", r" (?:le |la |les )?%s(?:tout |toute |tous )?(?:derniers?|dernieres?)(?: sortie?s?| en date)?(?= )" % NB_RX),
@@ -326,7 +349,7 @@ def _litteraux(tables):
     return v
 
 
-VOCABULAIRE = _litteraux([GENRES_MOTS, AMBIANCES_MOTS, LANGUES_MOTS]) | {"film", "films", "serie", "series"}
+VOCABULAIRE = _litteraux([GENRES_MOTS, AMBIANCES_MOTS, LANGUES_MOTS]) | {"film", "films", "serie", "series", "musicale", "musicales", "psychologique", "psychologiques"}
 _CIBLES = sorted(w for w in VOCABULAIRE if len(w) >= 4 and w not in ("noir", "rire", "docu", "docus", "gore", "crime", "crimes"))
 _CACHE_LEX = {}
 MOTS_SUJETS = _litteraux([[(x[1], x[0]) for x in SUJETS]]) | {"heros", "superheros", "samourai", "samourais"}
@@ -377,7 +400,7 @@ def _mots_lexique(lex):
             for w in ws if len(ws) >= 2 else ():
                 if w in MOTS_SUJETS:
                     noms_multi.setdefault(w, []).append(" %s " % nom)
-        _CACHE_LEX[cle] = {"noms_multi": noms_multi, "titres": set(lex.get("titres") or ()), "mots": mots | set(dans_titres), "dans_titres": dans_titres, "par_long": par_long, "fam_long": fam_long, "titres_multi": multi}
+        _CACHE_LEX[cle] = {"prenoms": {nom.split()[0] for nom in lex.get("personnes") or () if " " in nom}, "noms_multi": noms_multi, "titres": set(lex.get("titres") or ()), "mots": mots | set(dans_titres), "dans_titres": dans_titres, "par_long": par_long, "fam_long": fam_long, "titres_multi": multi}
     return _CACHE_LEX[cle]
 
 
@@ -404,7 +427,7 @@ def _telephone(t, lex):
     return " ".join(mots)
 
 
-DUREE_RX = r"((?:\d+|une?|deux|trois|quatre|cent|quatre vingt dix|quatre vingt|soixante) (?:h|heures?|min|minutes?)(?: et demie| \d+(?: min(?:utes?)?)?)?)"
+DUREE_RX = r"((?:\d+|une?|deux|trois|quatre|cent|quatre vingt dix|quatre vingt|soixante) (?:heures?|h|minutes?|min)(?![a-z])(?: et demie| \d+(?: min(?:utes?)?)?)?)"
 
 
 # ------------------------------------------------------------------------------------------------------------------- compréhension
@@ -425,6 +448,13 @@ def comprendre(texte, lexique=None, maintenant=None):
 
     def ote(m):
         return " " + " ".join(["_"] * len(m.group(0).split())) + " "
+
+    # pertinence-20261228 : un titre connu écrit en entier est ce titre, pas des critères (« Garfield, le film », « Les Aventures de Porcinet »)
+    entier = norm(brut)
+    if len(entier.split()) >= 2 and not re.match(r"(?:un |une |des |les |le |la )?(?:films?|series?|documentaires?|animes?) ", entier) \
+            and entier in _mots_lexique(lex)["titres"] and entier not in (lex.get("sagas") or ()) and entier not in (lex.get("personnes") or ()):
+        c["titre_reference"] = brut[:80]
+        return {"criteres": c, "compris": [], "non_compris": [], "repli_titre": brut}
 
     # 1. actions et intentions à titre (le reste de la phrase est le titre)
     actions = [
@@ -460,7 +490,8 @@ def comprendre(texte, lexique=None, maintenant=None):
         t = t[:g.start()] + " "
 
     # 2. vu / pas vu (avant la négation générale)
-    for rx, val, qui in ((r" (?:que |qu )?(?:on|nous) (?:n )?(?:a|avons) (?:pas|jamais) (?:encore )?(?:vus?|vue|regardee?s?)", "non_vu", "foyer"),
+    for rx, val, qui in ((r" (?:que |qu )?(?:personne|aucun de nous) (?:n )?(?:a |ait )?(?:jamais |encore |pas )*(?:vus?|vue|regardee?s?)(?= )", "non_vu", "foyer"),
+                         (r" (?:que |qu )?(?:on|nous) (?:n )?(?:a|avons) (?:pas|jamais) (?:encore )?(?:vus?|vue|regardee?s?)", "non_vu", "foyer"),
                          (r" (?:que |qu )?(?:je |j )?(?:n )?(?:ai )?(?:pas|jamais) (?:encore )?(?:vus?|vue|vues|regardee?s?|commencee?s?)", "non_vu", "moi"),
                          (r" (?:jamais|pas encore|pas|non) vus?e?s?", "non_vu", "moi"),
                          (r" (?:que |qu )?(?:j ai|on a) deja vus?e?s?(?: et que j aimerais revoir)?| revoir| a revoir| deja vus?", "vu", "moi")):
@@ -492,25 +523,39 @@ def comprendre(texte, lexique=None, maintenant=None):
             prendre(g, ("les %d %s" % (c["limite"], LIBELLES_TRI_PL[tri][4:]) if c["limite"] > 1 else LIBELLES_TRI_PL[tri] if not c["limite"] else LIBELLES_TRI[tri]), "tri")
             t = t[:g.start()] + ote(g) + t[g.end():]
 
+    g = re.search(r" (?:dans l |par )ordre(?: (?:de sortie|chronologique))?(?= )", t)
+    if g and not c["tri"]:
+        c["tri"] = "ancien"
+        prendre(g, "dans l'ordre de sortie", "tri")
+        t = t[:g.start()] + ote(g) + t[g.end():]
+
     # 3. durées
     g = re.search(r" entre %s et %s" % (DUREE_RX, DUREE_RX), t)
     if g and _duree(g.group(1)) and _duree(g.group(2)):
         c["duree_min_min"], c["duree_max_min"] = _duree(g.group(1)), _duree(g.group(2))
         prendre(g, "entre %s et %s" % (h(c["duree_min_min"]), h(c["duree_max_min"])), "duree")
         t = t[:g.start()] + ote(g) + t[g.end():]
-    for rx, champ in ((r" (?:de |d )?(?:moins de|moins d|pas plus de|pas plus d|maximum|au plus|max) %s" % DUREE_RX, "duree_max_min"),
+    for rx, champ in ((r" (?:qui dure |dure |de |d )?(?:moins de|moins d|pas plus de|pas plus d|maximum|au plus|max) %s" % DUREE_RX, "duree_max_min"),
                       (r" (?:de |d )?%s (?:max|maximum|au plus|au maximum|grand maximum)" % DUREE_RX, "duree_max_min"),
-                      (r" (?:de |d )?(?:plus de|plus d|au moins|minimum|au minimum) %s" % DUREE_RX, "duree_min_min"),
+                      (r" (?:qui dure |dure |de |d )?(?:plus de|plus d|au moins|minimum|au minimum) %s" % DUREE_RX, "duree_min_min"),
                       (r" (?:de |d )?%s (?:minimum|mini|au moins|au minimum|ou plus)(?= )" % DUREE_RX, "duree_min_min")):
         g = re.search(rx, t)
         if g and _duree(g.group(1)) and not c[champ]:
             c[champ] = _duree(g.group(1))
             prendre(g, ("moins de " if champ == "duree_max_min" else "plus de ") + h(c[champ]), "duree")
             t = t[:g.start()] + ote(g) + t[g.end():]
-    serie_mot = re.search(r" (?:series?|feuilletons?|saisons?) ", t)
-    g = re.search(r" (?:pas trop longs?u?e?s?|courte?s?|pas long(?:ue)?)(?= )", t)
+    g = re.search(r" (?:(?:avec |en |d |de )?(?:une seule|seulement une|1) saison|(?:une |des )?mini ?series?|(?:moins de|maximum|max|au plus|pas plus de) (\d|deux|trois|quatre|cinq) saisons|(\d|deux|trois|quatre|cinq) saisons? (?:max|maximum|au plus))(?= )", t)
     if g:
-        if serie_mot:
+        nb = g.group(1) or g.group(2) or "1"
+        c["saisons_max"], c["type"] = (int(nb) if nb.isdigit() else NOMBRES[nb]), "tv"
+        prendre(g, "%d saison%s au plus" % (c["saisons_max"], "s" if c["saisons_max"] > 1 else ""), "saisons_max")
+        t = t[:g.start()] + ote(g) + t[g.end():]
+    serie_mot = re.search(r" (?:series?|feuilletons?|saisons?) ", t)
+    g = re.search(r" (?:pas trop longs?u?e?s?|courte?s?|rapides?|pas long(?:ue)?)(?= )", t)
+    if g:
+        if serie_mot and c["saisons_max"]:
+            prendre(g)
+        elif serie_mot:
             c["saisons_max"] = 3
             prendre(g, "3 saisons au plus", "saisons_max")
         elif not c["duree_max_min"]:
@@ -521,6 +566,13 @@ def comprendre(texte, lexique=None, maintenant=None):
     if g and not serie_mot and not c["duree_min_min"]:
         c["duree_min_min"] = 150
         prendre(g, "long (plus de 2 h 30)", "duree")
+        t = t[:g.start()] + ote(g) + t[g.end():]
+
+    g = re.search(r" (?:qui dure |dure |environ |a peu pres |d environ |d |de )%s(?= )" % DUREE_RX, t)      # « d'une heure et demie » : à un quart d'heure près
+    if g and not c["duree_max_min"] and not c["duree_min_min"] and 20 <= (_duree(g.group(1)) or 0) <= 240 and not dans_un_titre(g):
+        d = _duree(g.group(1))
+        c["duree_min_min"], c["duree_max_min"] = max(1, d - 15), d + 15
+        prendre(g, "environ " + h(d), "duree")
         t = t[:g.start()] + ote(g) + t[g.end():]
 
     # 4. années
@@ -539,6 +591,12 @@ def comprendre(texte, lexique=None, maintenant=None):
         c["annee_max"] = int(g.group(1)) - 1
         prendre(g, "avant %s" % g.group(1), "annee")
         t = t[:g.start()] + ote(g) + t[g.end():]
+    g = re.search(r" (?:des |les )?annees (\d{2}|\d{4}) (?:ou|et|a) (?:des |les )?(?:annees )?(\d{2}|\d{4})(?= )", t)      # « années 80 ou 90 »
+    if g:
+        an = sorted(x if x > 1000 else 1900 + x if x >= 20 else 2000 + x for x in (int(g.group(1)), int(g.group(2))))
+        c["annee_min"], c["annee_max"] = an[0], an[1] + (9 if an[1] % 10 == 0 else 0)
+        prendre(g, "de %d à %d" % (c["annee_min"], c["annee_max"]), "annee")
+        t = t[:g.start()] + ote(g) + t[g.end():]
     g = re.search(r" (?:des |les )?annees (\d{2,4})| (\d{2})s ", t)
     if g:
         a = int(g.group(1) or g.group(2))
@@ -550,6 +608,19 @@ def comprendre(texte, lexique=None, maintenant=None):
         c["annee_min"] = c["annee_max"] = int(g.group(1))
         prendre(g, "de %s" % g.group(1), "annee")
         t = t[:g.start()] + ote(g) + t[g.end():]
+    g = re.search(r" (?:des |les )?annees (quatre vingt dix|quatre vingts?|soixante dix|soixante|cinquante|quarante|trente)(?= )", t)      # décennie écrite en lettres
+    if g:
+        c["decennie"] = {"quatre vingt dix": 1990, "quatre vingt": 1980, "quatre vingts": 1980, "soixante dix": 1970, "soixante": 1960, "cinquante": 1950, "quarante": 1940, "trente": 1930}[g.group(1)]
+        prendre(g, "années %d" % c["decennie"], "decennie")
+        t = t[:g.start()] + ote(g) + t[g.end():]
+    g = re.search(r" (?:sortie?s? )?(?:de )?(cette annee|l an(?:nee)? (?:dernier|derniere|passee?))(?= )", " " + t0.strip() + " ")
+    if g and not c["annee_min"] and not c["decennie"]:
+        c["annee_min"] = c["annee_max"] = annee_ref - (0 if g.group(1) == "cette annee" else 1)
+        prendre(g, "de %d" % c["annee_min"], "annee")
+        if c["tri"] == "recent" and "dernier" in g.group(1):      # « l'an dernier » n'est pas « le dernier »
+            c["tri"], c["limite"] = "", 0
+            compris[:] = [x for x in compris if x["champ"] != "tri"]
+        t = re.sub(r" (?:sortie?s? )?(?:de )?(?:cette annee|l an(?:nee)?(?: (?:dernier|derniere|passee?|_))?)(?= )", " _ ", t)
     g = re.search(r" pas (?:trop |tres |si |forcement )?(?:vieux|vieille|ancien|ancienne)s?(?= )", t)      # un âge nié n'est jamais lu à l'envers
     if g and not c["annee_min"]:
         c["annee_min"] = 1990
@@ -572,7 +643,7 @@ def comprendre(texte, lexique=None, maintenant=None):
         t = t[:g.start()] + ote(g) + t[g.end():]
 
     # 5. note publique
-    g = re.search(r" (?:tres bien|bien|mieux) notee?s?| (?:chef d oeuvre|culte)s?| (?:note|notee?) (?:plus de|au moins) (\d+(?:[.,]\d)?)", t)
+    g = re.search(r" (?:tres bien|bien|mieux) notee?s?| (?:avec )?(?:une |de )?(?:tres )?bonnes? notes?| incontournables?| (?:chef d oeuvre|culte)s?| (?:note|notee?) (?:plus de|au moins) (\d+(?:[.,]\d)?)", t)
     if g:
         c["note_min"] = float(g.group(1).replace(",", ".")) if g.group(1) else (8.0 if re.search(r"tres bien|chef|culte", g.group(0)) else 7.0)
         prendre(g, "bien noté (%s/10 au moins)" % ("%g" % c["note_min"]), "note_min")
@@ -581,7 +652,7 @@ def comprendre(texte, lexique=None, maintenant=None):
     # 5 bis. négation d'un critère que le schéma ne sait pas exclure (qualité, langue, sous-titres) : DITE, jamais appliquée à l'envers ;
     #         « pas pour les enfants » exclut le genre familial
     langues_rx = "|".join(r for r, _ in LANGUES_MOTS)
-    g = re.search(r" (?:mais |et |surtout )?pas (?:forcement |specialement )?pour (?:les |des |mes )?(?:enfants|petits|gamins|gosses)(?= )", t)
+    g = re.search(r" (?:mais |et |surtout )?(?:pas (?:forcement |specialement )?pour (?:les |des |mes )?(?:enfants|petits|gamins|gosses)|pour (?:les |des )?(?:adultes|grands))(?= )", t)
     if g:
         if "Familial" not in c["exclure_genres"]:
             c["exclure_genres"].append("Familial")
@@ -674,10 +745,22 @@ def comprendre(texte, lexique=None, maintenant=None):
             break
 
     # 7. public
-    g = re.search(r" (?:a regarder |a voir )?(?:avec|pour) (?:les |mes |des )?(?:enfants|petits|gamins|gosses)| pour enfants| en famille", t)
+    g = re.search(r" (?:a regarder |a voir )?(?:avec|pour) (?:les |mes |des |nos |tes |un |une |mon |ma |notre |l )?(?:petite?s? )?(?:enfants?|petits|petite?|gamine?s?|gosses?|fils|fille|filles|neveux?|niece|bambins?|tout petits)"
+                  r"(?: de (?:\d+|deux|trois|quatre|cinq|six|sept|huit|neuf|dix)(?: ans)?)?(?= )| pour enfants| en famille| (?:pour|avec) (?:toute )?(?:la |ma |notre )?famille(?= )", t)
     if g:
         c["public"] = "enfants"
         prendre(g, "pour les enfants", "public")
+        t = t[:g.start()] + ote(g) + t[g.end():]
+
+    g = re.search(r" (?:pas|sans) (?:de )?prise? de tete(?= )", t)      # avant les négations : « pas prise de tête » est une envie, pas un refus
+    if g:
+        c["ambiances"].append("feel-good")
+        prendre(g, "qui fait du bien", "ambiances")
+        t = t[:g.start()] + ote(g) + t[g.end():]
+
+    g = re.search(r" (?:mais )?(?:pas|sans) (?:trop |tres |de )?gores?(?= )", t)      # « film d'horreur pas gore » : l'horreur reste voulue ; « gore » non vérifiable ici : dit
+    if g and re.search(r" (?:horreurs?|horrifiques?|epouvante)(?= )", t):
+        dits.append("pas gore")
         t = t[:g.start()] + ote(g) + t[g.end():]
 
     # 8. négations (genres exclus) : « pas d horreur », « sans guerre ni horreur », « tout sauf un film d animation », « mais pas une comedie »
@@ -739,7 +822,7 @@ def comprendre(texte, lexique=None, maintenant=None):
             for gn in gns:
                 if gn not in c["genres"] and gn not in c["exclure_genres"] and len(c["genres"]) < 3:
                     c["genres"].append(gn)
-            prendre(g, " + ".join(x.lower() for x in gns) if len(gns) > 1 else "comédie musicale", "genres")
+            prendre(g, LIBELLES_COMPOSES.get(tuple(gns)) or " + ".join(x.lower() for x in gns), "genres")
             t = t[:g.start()] + ote(g) + t[g.end():]
     for rx, gn in GENRES_MOTS:
         g = re.search(r" (?:d |de |du )?(?:%s)(?= )" % rx, t)
@@ -755,7 +838,11 @@ def comprendre(texte, lexique=None, maintenant=None):
             t = t[:g.start()] + ote(g) + t[g.end():]
     for rx, amb in AMBIANCES_MOTS:
         g = re.search(r" (?:quelque chose de |un truc |de |d )?(?:%s)(?= )" % rx, t)
-        if g and len(c["ambiances"]) < 2:
+        if g and (len(c["ambiances"]) < 2 or amb in c["ambiances"]):
+            if amb in c["ambiances"]:
+                prendre(g)
+                t = t[:g.start()] + ote(g) + t[g.end():]
+                continue
             c["ambiances"].append(amb)
             prendre(g, {"feel-good": "qui fait du bien", "drole": "drôle", "reflechi": "qui fait réfléchir"}.get(amb, amb), "ambiances")
             t = t[:g.start()] + ote(g) + t[g.end():]
@@ -766,7 +853,7 @@ def comprendre(texte, lexique=None, maintenant=None):
         ms = t.split()
         for n in (6, 5, 4, 3, 2, 1):
             for i in range(0, len(ms) - n + 1):
-                seg = " ".join(ms[i:i + n])
+                seg = " ".join(ms[i:i + n]).replace(" :", "").replace(":", "")
                 if seg not in sagas or (n == 1 and len(seg) < 4) or c["saga"]:
                     continue
                 j = i - 1 if i and ms[i - 1] in ("le", "la", "les", "l", "du", "des", "de", "d") else i
@@ -774,6 +861,17 @@ def comprendre(texte, lexique=None, maintenant=None):
                 # correctif 28/12 : « un james bond », « un star wars » : un nom de saga de 2 mots au moins précédé de « un » / « une » désigne
                 # un film de la saga. Sans cela, « james » était pris pour l'acteur Fraser James quand aucun acteur « Bond » n'est connu.
                 un_de = n >= 2 and i and ms[i - 1] in ("un", "une") and j == i
+                k = j                                     # « autre que james bond », « sauf les star wars » : la saga est refusée
+                while k and ms[k - 1] in ("le", "la", "les", "un", "une", "des", "du", "de", "que", "film", "films", "saga"):
+                    k -= 1
+                nie = [x for x in (("autre",), ("autres",), ("sauf",), ("hors",), ("excepte",), ("a", "part"), ("sans",), ("¤",)) if tuple(ms[max(0, k - len(x)):k]) == x]
+                if nie and (nie[0][0] not in ("autre", "autres") or "que" in ms[k:i]) and len(c["exclure_sagas"]) < 2:
+                    nom = (lex.get("sagas_affichage") or {}).get(seg) or seg.title()
+                    c["exclure_sagas"].append(nom)
+                    compris.append({"champ": "exclure_sagas", "libelle": "sans la saga " + nom})
+                    pris.append(seg)
+                    ms[k - len(nie[0]):i + n] = ["_"] * (i + n - k + len(nie[0]))
+                    continue
                 if c["tri"] or annonce or un_de:
                     c["saga"] = (lex.get("sagas_affichage") or {}).get(seg) or seg.title()
                     compris.append({"champ": "saga", "libelle": "saga " + c["saga"]})
@@ -814,8 +912,11 @@ def comprendre(texte, lexique=None, maintenant=None):
                 if nom and n == 1:
                     # un nom de famille seul ne vaut une personne que s'il est sûr : pas collé à un autre nom de famille d'une AUTRE personne
                     # (« james bond » n'est pas deux personnes), et pas un mot courant des titres porté par un inconnu (« noël », « blanc »)
+                    # (« james » d'un « james bond » inconnu) : un nom de famille qui est aussi un prénom et que suit un mot inconnu n'est pas sûr
                     voisin = [famille.get(mots_t[k]) for k in (i - 1, i + 1) if seul(k)]
-                    if any(v != nom for v in voisin) or (len(noms.get(nom) or ()) < 2 and ml["dans_titres"].get(seg, 0) >= 2):
+                    if seg in ml["prenoms"] and i + 1 < len(mots_t) and libre(mots_t[i + 1]) and mots_t[i + 1] not in REMPLISSAGE:
+                        nom = None
+                    if nom and any(v != nom for v in voisin) or nom and (len(noms.get(nom) or ()) < 2 and ml["dans_titres"].get(seg, 0) >= 2):
                         nom = None
             if not nom and n == 2 and all(libre(w) for w in mots_t[i:i + 2]):
                 colle = "".join(mots_t[i:i + 2])     # « di caprio » -> dicaprio ; puis faute d'une lettre sur un nom complet (« scarlett johanson »)
@@ -879,6 +980,8 @@ def comprendre(texte, lexique=None, maintenant=None):
     restants = [w for w in t.split() if w not in VIDES and w not in ("_", "¤") and not w.isdigit() and len(w) > 1]
     restants = [w for w in restants if w not in ("film", "films", "serie", "series", "quelque", "chose", "soir", "regarder", "voir", "aimerais", "revoir",
                                                   "sorti", "sortie", "sortis", "pas", "jamais", "encore", "notre", "ensemble", "maximum", "max")]
+    if compris:
+        restants = [w for w in restants if w not in REMPLISSAGE]
     if c["sujets"] or c["exclure_sujets"]:
         restants = [w for w in restants if w not in SUJETS_LIAISON]
         if restants and {x["champ"] for x in compris} == {"sujets"} and not re.search(
@@ -890,7 +993,7 @@ def comprendre(texte, lexique=None, maintenant=None):
     if not compris and not restants:
         return {"criteres": c, "compris": [], "non_compris": [], "repli_titre": None}
     if not compris:
-        if re.search(r"\b(quelle?s?|quel|qui|combien|pourquoi|comment|ou est)\b", norm(brut)) and not re.search(r"\b(film|serie|regarder|voir|episode|saison)\b", norm(brut)):
+        if re.search(r"\b(quelle?s?|quel|qui|combien|pourquoi|comment|ou est)\b", norm(brut)) and not re.search(r"\b(films?|series?|regarder|voir|episode|saison|trucs?|chose|qqch)\b", norm(brut)):
             c["intention"] = "hors_sujet"
             return {"criteres": c, "compris": [{"champ": "intention", "libelle": "hors sujet"}], "non_compris": [], "repli_titre": None}
         c["titre_reference"] = brut[:80]
@@ -1011,6 +1114,9 @@ def tests(c, profil, adultes, lex=None):
     if c.get("saga"):
         cs = set((lex or {}).get("sagas", {}).get(norm(c["saga"])) or [])
         L.append(("saga", "saga " + c["saga"], lambda it: it["cle"] in cs or norm(it.get("saga") or "") == norm(c["saga"])))
+    for sg in c.get("exclure_sagas") or []:
+        cs = set((lex or {}).get("sagas", {}).get(norm(sg)) or [])
+        L.append(("sans_saga", "sans la saga " + sg, lambda it, sg=sg, cs=cs: it["cle"] not in cs and norm(it.get("saga") or "") != norm(sg)))
     for lg in c.get("exclure_langues") or []:           # langue d'origine inconnue : gardé (on n'écarte pas ce qu'on ne sait pas)
         L.append(("sans_langue", "pas " + LIBELLES_LANGUE.get(lg, lg), lambda it, lg=lg: not ((it.get("langue_orig") in NORDIQUE) if lg == "nordique" else it.get("langue_orig") == lg)))
     for x in c.get("sujets") or []:
@@ -1079,7 +1185,8 @@ def filtrer(c, catalogue, profil="parent", adultes=None, lex=None, n_max=20, gou
     ok = [it for it in catalogue if all(f(it) for _, _, f in L)]
     tri = TRI_CLES.get(c.get("tri") or "")
     ok.sort(key=(lambda it: (it["ou"] != "mediatheque", tri(it), -(it.get("note") or 0), it["titre"])) if tri else
-            (lambda it: (it["ou"] != "mediatheque", -(it.get("note") or 0), -(it.get("annee") or 0), it["titre"])))
+            # pertinence-20261228 : chez toi et pas encore vus d'abord ; ce que le profil a déjà vu reste dans la liste, après
+            (lambda it: (it["ou"] != "mediatheque", _vu(it, profil, "moi", adultes), -(it.get("note") or 0), -(it.get("annee") or 0), it["titre"])))
     bloc = None
     if gouts:
         titres = set(_gouts_ecartes(gouts, "titres", "cle"))
@@ -1270,9 +1377,10 @@ def construire_catalogue(racine=RACINE):
             par_saga.setdefault(it["saga"], []).append(it)
     for nom, membres in par_saga.items():
         cles = sorted(m["cle"] for m in membres)
-        noms = {re.sub(r"^(?:the|le|la|les|l) ", "", norm(nom))}
+        plat = lambda x: " ".join(norm(x).replace(":", " ").split())      # « Mission : Impossible » s'écrit « mission impossible »
+        noms = {re.sub(r"^(?:the|le|la|les|l) ", "", plat(nom))}
         if len(membres) >= 2:
-            ts = [norm(m["titre"] or "").split() for m in membres]
+            ts = [norm(m["titre"] or "").replace(":", " ").split() for m in membres]
             for a in ts:                             # début commun à au moins deux titres (« le seigneur des anneaux : … »)
                 for b in ts:
                     if a is b:
@@ -1284,7 +1392,7 @@ def construire_catalogue(racine=RACINE):
                     pre = re.sub(r"(?: \d+| et| :| le| la| les| de| du| des)+$", "", pre)
                     if len(pre) >= 5 and pre not in VIDES:
                         noms.add(pre)
-        propre = re.sub(r"^(?:the|le|la|les|l) ", "", norm(nom))
+        propre = re.sub(r"^(?:the|le|la|les|l) ", "", plat(nom))
         for n in noms:
             if n and (n not in sagas or len(cles) > len(sagas[n])):
                 sagas[n], sagas_aff[n] = cles, (nom if n == propre else n.title())      # nom français : celui des titres (« Seigneur Des Anneaux »)

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """skin-suivi-test.py : essais HORS LIGNE du suivi du skin (skin-suivi.py) et de sa pose (skin-candidate-box.sh).
-Faux dépôt en file://, faux « claude », fausse box (dossier local, faux systemctl et JSON-RPC). Aucun réseau, aucune box, aucune notification."""
-import contextlib, importlib.util, io, json, os, shutil, stat, subprocess, sys, tempfile, time, zipfile
+Faux dépôt en file://, faux modèle local et faux relais (127.0.0.1), fausse box (dossier local, faux systemctl et JSON-RPC). Aucun réseau, aucune box, aucune notification."""
+import contextlib, http.server, importlib.util, io, json, os, shutil, stat, subprocess, sys, tempfile, threading, time, zipfile
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 SC = os.path.dirname(ICI)
 T = tempfile.mkdtemp(prefix="skin-suivi-test-")
-os.environ.update(SKIN_SUIVI_ESSAI="1", SKIN_SUIVI_CONFIG=T + "/skins.json", SKIN_SUIVI_DIR=T + "/etat", SKIN_SUIVI_CLAUDE=T + "/claude")
+os.environ.update(SKIN_SUIVI_ESSAI="1", SKIN_SUIVI_CONFIG=T + "/skins.json", SKIN_SUIVI_DIR=T + "/etat", SKIN_SUIVI_VISION=T + "/vision.json")
 sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("skin_suivi", SC + "/skin-suivi.py")
 S = importlib.util.module_from_spec(spec)
@@ -44,16 +44,44 @@ def skin(version, home, **k):
     faire_zip(T + "/depot/skin.essai-%s.zip" % version, "skin.essai", version, {"skin.essai/xml/Home.xml": home, "skin.essai/1080i/x.xml": "<window/>", "skin.essai/xml/Inc.xml": '<includes><include name="Un"/></includes>'}, **k)
 
 
-def passer(appliquer=True, agent=True, envoi=True):
+def passer(appliquer=True, lecture=True, envoi=True):
     msgs, s = [], io.StringIO()
     with contextlib.redirect_stdout(s):
-        S.passage(appliquer, agent, lambda t, c: msgs.append((t, c)) or envoi)
+        S.passage(appliquer, lecture, lambda t, c: msgs.append((t, c)) or envoi)
     return msgs, s.getvalue()
 
 
-def claude(corps):
-    open(T + "/claude", "w").write("#!/bin/sh\nprintf '%s\\n' \"$@\" > " + T + "/args; pwd > " + T + "/cwd\n" + corps)
-    os.chmod(T + "/claude", 0o755)
+FAUX = {"appels": []}
+BILAN = "**À REPRENDRE**\n- Home.xml : mieux\n- Fantome.xml : inventé\nSANS INTÉRÊT\n- rien\nRISQUÉ :\n- rien"
+
+
+def faux(etat=None, code=200, bilan=BILAN, vision=False):
+    FAUX.update(etat=etat or {"pret": True, "raison": ""}, code=code, bilan=bilan)
+    json.dump({"lecture": {"en_cours": vision, "maj": time.time()}}, open(T + "/vision.json", "w"))
+
+
+class Serveur(http.server.BaseHTTPRequestHandler):
+    def repondre(self, code, d):
+        self.send_response(code)
+        self.end_headers()
+        self.wfile.write(json.dumps(d).encode())
+
+    def do_GET(self):
+        self.repondre(200, FAUX["etat"])
+
+    def do_POST(self):
+        a = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        FAUX["appels"].append(a)
+        self.repondre(FAUX["code"], {"message": {"content": FAUX["bilan"] if "NOTES DE VERSION" in a["messages"][1]["content"] else "Home.xml : la page change"}})
+
+    def log_message(self, *a):
+        pass
+
+
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Serveur)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+S.OLLAMA = S.RELAIS = "http://127.0.0.1:%d" % srv.server_port
+S.ATTENTE = 0
 
 
 def config(actif=True, chaines=()):
@@ -101,7 +129,7 @@ def essais_passage():
     print("== passages")
     skin("1.0.0", "<window/>")
     config()
-    claude('echo \'{"is_error":false,"result":"À REPRENDRE : rien","total_cost_usd":0.1}\'')
+    faux()
     m, s = passer()
     ok("version de référence : rien à étudier", not m and "déjà étudiée" in s, s)
     ok("skin inactif jamais interrogé", "Dormant : suivi inactif" in s)
@@ -113,36 +141,54 @@ def essais_passage():
     ok("envoi en échec : pas noté comme annoncé", len(m) == 1 and "retentée demain" in s, s)
     r = T + "/etat/skin.essai/1.0.10/"
     t = open(r + "rapport.txt").read()
-    ok("rapport : agent, réglage, dépendance", "À REPRENDRE" in t and "ajoutés : Neuf" in t and "script.dep : demande 2.0.0, box 1.0.0, À METTRE À JOUR" in t, t)
+    ok("rapport : lecture, réglage, dépendance", "À REPRENDRE" in t and "ajoutés : Neuf" in t and "script.dep : demande 2.0.0, box 1.0.0, À METTRE À JOUR" in t, t)
     man = json.load(open(r + "candidate.json"))
     ok("manifeste : dépendance avec empreinte, candidate prête", len(man["dependances_a_mettre_a_jour"]["script.dep"]["sha256"]) == 64 and man["prete"], man)
-    a = open(T + "/args").read().split("\n")
-    ok("agent : lecture seule, plafonné", all(x in a for x in ("--restricted", "--safe-mode", "--strict-mcp-config", "--max-budget-usd")) and a[a.index("--tools") + 1] == "Read,Grep,Glob"
-       and not any("dangerously" in x or "Bash" == x for x in a), a[-25:])
-    ok("agent : enfermé dans le dossier d'étude", open(T + "/cwd").read().strip().endswith("/etude"))
+    ok("lecture : modèle local seul, réglages de Lingarr, aucun outil", FAUX["appels"] and all(a["model"] == S.MODELE and a["options"]["num_ctx"] == 8192 and "tools" not in a for a in FAUX["appels"]), FAUX["appels"][-1:])
+    ok("lecture : plus aucun appel à Claude dans le script", "/usr/bin/claude" not in open(SC + "/skin-suivi.py").read() and "CLAUDE" not in open(SC + "/skin-suivi.py").read())
+    ok("lecture : ligne qui cite un fichier inconnu retirée, les autres gardées", "Fantome.xml" not in t and "- Home.xml : mieux" in t and "1 ligne(s) retirée(s)" in t, t[-600:])
     m, s = passer()
     ok("annonce refaite le lendemain, sans nouvelle étude", len(m) == 1 and "déjà étudiée" in s and m[0][0].startswith("Box : "), (m, s))
     m, s = passer()
     ok("une seule annonce par version", not m, m)
-    print("== agent en panne : le rapport automatique suffit")
-    for i, (nom, corps) in enumerate((("limite d'usage (success + is_error)", 'echo \'{"subtype":"success","is_error":true,"result":"À REPRENDRE : limite atteinte"}\'; exit 1'),
-                                      ("sortie illisible", "echo bonjour"), ("réponse hors sujet", 'echo \'{"is_error":false,"result":"ok"}\''), ("trop long", "exec sleep 30"))):
-        claude(corps)
-        garde, S.AGENT_DUREE = S.AGENT_DUREE, 1 if nom == "trop long" else 20
+    print("== lecture impossible : le rapport automatique suffit, relecture au passage suivant")
+    lit = lambda v: open(T + "/etat/skin.essai/%s/rapport.txt" % v).read()
+    for i, (nom, reglage) in enumerate((("station occupée", {"etat": {"pret": False, "raison": "GPU occupé"}}), ("modèle en panne (500)", {"code": 500}),
+                                        ("réponse hors sujet", {"bilan": "bonjour"}), ("lecture sur la box", {"vision": True}))):
         v = "1.1.%d" % i
-        skin(v, "<window/>")
+        skin(v, "<window><a%d/></window>" % i)
+        faux(**reglage)
+        n = len(FAUX["appels"])
         m, s = passer()
-        S.AGENT_DUREE = garde
-        ok(nom, len(m) == 1 and "l'étude automatique ci-dessus suffit" in open(T + "/etat/skin.essai/%s/rapport.txt" % v).read(), s)
+        ok(nom + " : annonce quand même, rapport sans lecture", len(m) == 1 and "l'étude automatique ci-dessus suffit" in lit(v), s)
+        ok(nom + " : modèle appelé seulement si la station est libre", (len(FAUX["appels"]) == n) == (i in (0, 3)), len(FAUX["appels"]) - n)
+    faux()
+    m, s = passer()
+    ok("relecture au passage suivant : rapport complété, pas de nouvelle annonce", not m and "- Home.xml : mieux" in lit("1.1.3") and lit("1.1.3").count("LECTURE PAR LE MODÈLE LOCAL") == 1, s)
+    n = len(FAUX["appels"])
+    passer()
+    ok("relecture faite une seule fois", len(FAUX["appels"]) == n)
+    skin("1.1.4", "<window><b/></window>")
+    faux(etat={"pret": False, "raison": "GPU occupé"})
+    for _ in range(S.LECTURE_JOURS + 1):
+        passer()
+    ok("relecture abandonnée après %d passages" % S.LECTURE_JOURS, "a_lire" not in json.load(open(T + "/etat/etat.json"))["skin.essai"])
+    faux()
+    os.makedirs(T + "/coupe/diff")
+    open(T + "/coupe/diff/xml__Gros.xml.diff", "w").write("--- a\n+++ b\n" + "".join("-ote%d %s\n" % (k, "x" * 80) for k in range(300)) + "-meme\n+  meme\n" + "".join("+mis%d %s\n" % (k, "y" * 80) for k in range(300)))
+    b, lus, laisses = S.morceaux(T + "/coupe")
+    ok("écart trop long : coupé, dit, ajouts ET retraits gardés, ligne déplacée ignorée", len(b) == 1 and "(COUPÉ)" in b[0] and "+mis0" in b[0] and "-ote0" in b[0] and "meme" not in b[0] and (lus, laisses) == (1, 0), b[0][:200])
+    skin("1.1.5", "<window/>")
+    passer(lecture=False)
     ok("anciennes études retirées", len(os.listdir(T + "/etat/skin.essai")) == S.GARDER, os.listdir(T + "/etat/skin.essai"))
     skin("1.2.0", "<window><cassé></window>")
-    r3 = [passer(agent=False)[0] for _ in range(4)]
+    r3 = [passer(lecture=False)[0] for _ in range(4)]
     ok("XML amont cassé : pas d'étude, panne dite une seule fois au 3e jour", [len(x) for x in r3] == [0, 0, 1, 0] and "en panne" in r3[2][0][0], r3)
     skin("1.3.0", "<window/>")
     ch = T + "/chaine.txt"
     open(ch, "w").write("fantome|fichiers|af3-patchs/patch-fond-noir.py|Absent.xml\n")
     config(chaines=[ch])
-    m, _ = passer(agent=False)
+    m, _ = passer(lecture=False)
     man = json.load(open(T + "/etat/skin.essai/1.3.0/candidate.json"))
     ok("correctif en échec : candidate déclarée incomplète", not man["prete"] and "0 correctifs sur" in m[0][1], (man, m))
     am, ca = T + "/mq/amont", T + "/mq/cand"

@@ -1,0 +1,42 @@
+# chaine-nuit-perf-20261228 : ligne « Chaîne complète » du bilan du matin et détection des boucles de redémarrage.
+# LECTURE SEULE de systemd (systemctl show) et de docker (ps, inspect par gabarit) ; n'écrit que son état.
+# Retour : systemctl disable --now media-chaine-nuit.timer ; rm /etc/systemd/system/media-chaine-nuit.{service,timer} ;
+# systemctl daemon-reload ; python3 -I /srv/media-stack/scripts/chaine-nuit.py --retour
+[Unit]
+Description=Chaîne complète de la pile média : tâches de nuit passées, sautées ou pas lancées, boucles de redémarrage (chaine-nuit-perf-20261228)
+Documentation=file:///srv/media-stack/plan/GUIDE-EXPLOITATION.md
+After=docker.service
+# Pas d'OnFailure : un échec de ce relevé ne doit pas sonner ; bilan-matin.py ignore un relevé de plus d'une heure.
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /srv/media-stack/scripts/chaine-nuit.py --appliquer
+TimeoutStartSec=90
+Nice=10
+IOSchedulingClass=idle
+StateDirectory=media-chaine-nuit
+StateDirectoryMode=0755
+# Bac à sable (comme media-durees-taches.service). Le réseau privé laisse passer les sockets Unix de systemd et de Docker.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateNetwork=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# InaccessiblePaths= : dossiers propres à la station d'origine, retirés de la copie publique (à adapter chez soi si besoin)
+StandardOutput=null
+StandardError=journal

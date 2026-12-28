@@ -37,6 +37,24 @@ def _ignores():
     return out
 
 
+def _titres_page():
+    """{"tv:<tmdb>": titre} : titres français gardés par la page (dispo.db), lettres latines seulement."""
+    out = {}
+    try:
+        c = F.sqlite_ro(os.path.join(F.DATA, "dispo.db"))
+        for r in c.execute("select cle, json from meta where cle like 'tv:%'"):
+            try:
+                t = json.loads(r["json"]).get("titre")
+            except (ValueError, AttributeError):
+                continue
+            if isinstance(t, str) and re.search(r"[A-Za-zÀ-ÿ]", t):
+                out[r["cle"]] = t.strip()
+        c.close()
+    except Exception:
+        pass
+    return out
+
+
 def _notes():
     out = {}
     try:
@@ -69,6 +87,9 @@ class Donnees:
         col = F.lire_json(os.path.join(F.DATA, "collections/collections.json"), {}) or {}
         self.col = {int(k): v for k, v in (col.get("films") or {}).items()}
         self.groupes = col.get("collections") or []
+        # fiches-completes-20261228 : collections.json ne garde que les films d'au moins une collection ; la distribution de TOUS est dans credits.json
+        self.credits = {int(k): v for k, v in (F.lire_json(os.path.join(F.DATA, "collections/credits.json"), {}) or {}).items() if str(k).isdigit() and isinstance(v, dict)}
+        self.titres_page = _titres_page()
         self.fiches = _fiches()
         self.ignores = _ignores()
         self.notes = _notes()
@@ -128,16 +149,17 @@ class Donnees:
         tmdb = int(tmdb)
         c, r, fi = self.col.get(tmdb) or {}, self.radarr.get(tmdb) or {}, self.fiches.get("movie:%d" % tmdb) or {}
         cd, mo = self.cache_dates.get(tmdb) or {}, self.monde.get(tmdb) or {}
+        cr = self.credits.get(tmdb) or {}
         titre = c.get("t") or fi.get("titre") or r.get("titre") or cd.get("titre") or mo.get("titre")
         genres = F.genres_fr(c.get("g") or fi.get("genres") or r.get("genres") or cd.get("genres") or mo.get("genres"))   # chantiers-fond-20261225
         cert = c.get("cert") or fi.get("certification") or r.get("cert") or self.certif(tmdb)
         langue = c.get("l") or fi.get("langue") or {"English": "en", "French": "fr", "Japanese": "ja"}.get(r.get("langue") or "", "")
         return {"tmdb": tmdb, "titre": titre, "annee": c.get("a") or fi.get("annee") or r.get("annee") or cd.get("annee") or mo.get("annee"),
-                "duree_min": c.get("d") or r.get("duree") or fi.get("duree") or None, "genres": genres[:3], "cert": cert or None,
+                "duree_min": r.get("duree_fichier") or c.get("d") or r.get("duree") or fi.get("duree") or None, "genres": genres[:3], "cert": cert or None,
                 "affiche": F.affiche(c.get("p") or fi.get("poster") or r.get("affiche")), "note": c.get("note") or fi.get("note"),
                 "votes": c.get("votes") or fi.get("votes") or 0, "langue": langue, "sortie": c.get("sortie") or fi.get("sortie"),
-                "ajout": c.get("ajout") or r.get("ajoute"), "realisateurs": c.get("r") or fi.get("realisateurs") or [],
-                "acteurs": c.get("ac") or fi.get("acteurs") or [],
+                "ajout": c.get("ajout") or r.get("ajoute"), "realisateurs": c.get("r") or cr.get("r") or fi.get("realisateurs") or [],
+                "acteurs": c.get("ac") or cr.get("a") or fi.get("acteurs") or [],
                 "saga": (c.get("s") or fi.get("saga")) if isinstance(c.get("s") or fi.get("saga"), dict) else None,
                 "possede": self.possede_film(tmdb),
                 "enfants": F.pour_enfants("movie", tmdb, titre, genres, cert, langue, self.EX)}
@@ -234,13 +256,16 @@ class Donnees:
         tmdb = int(tmdb)
         s = self.series_tmdb.get(tmdb) or {}
         fi = self.fiches.get("tv:%d" % tmdb) or {}
-        # titre français : fiche en cache, puis la télé, puis Sonarr ; l'année n'est pas collée au titre (elle a son champ)
-        titre = F.sans_annee(fi.get("titre") or self.titres_tele.get(tmdb) or s.get("titre"), s.get("annee") or fi.get("annee"))
+        # titre français : fiche en cache, puis la page (dispo.db), puis la télé, puis Sonarr ; l'année n'est pas collée au titre (elle a son champ)
+        titre = F.sans_annee(fi.get("titre") or self.titres_page.get("tv:%d" % tmdb) or self.titres_tele.get(tmdb) or s.get("titre"), s.get("annee") or fi.get("annee"))
         genres = F.genres_fr(fi.get("genres") or s.get("genres"))
         cert = s.get("cert") or fi.get("certification")
+        ac = fi.get("acteurs") or []
+        if s.get("acteurs") and (not ac or any(re.search(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]", str(x)) for x in ac)):    # noms absents ou en japonais : ceux de Sonarr
+            ac = [x[0] for x in s["acteurs"][:6]]
         langue = fi.get("langue") or {"English": "en", "French": "fr", "Japanese": "ja"}.get(s.get("langue") or "", "")
         return {"tmdb": tmdb, "titre": titre, "annee": s.get("annee") or fi.get("annee"), "duree_min": s.get("duree") or None,
                 "genres": genres[:3], "cert": cert, "affiche": F.affiche(fi.get("poster") or s.get("affiche")), "reseau": s.get("reseau"),
-                "realisateurs": fi.get("realisateurs") or [], "acteurs": fi.get("acteurs") or [], "note": fi.get("note"),
+                "realisateurs": fi.get("realisateurs") or [], "acteurs": ac, "note": fi.get("note"),
                 "possede": bool(s.get("episodes_fichiers")), "suivie": bool(s.get("suivi")),
                 "enfants": F.pour_enfants("tv", tmdb, titre, genres, cert, langue, self.EX)}

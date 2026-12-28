@@ -1,5 +1,7 @@
 # Add-ons MAISON (code du mainteneur, dans le dépôt) : copiés depuis le kit de la box du dépôt (plan/am6b/kit/, ou box/kit/ dans la copie publique), sans caches Python. Format : id|dossier relatif au kit[|opt:OPTION (posé seulement si OPTION n'est pas à « non » dans box.env)]
 plugin.video.mes.demandes|plugin.video.mes.demandes
+plugin.video.mes.disques|plugin.video.mes.disques
+plugin.video.mon.bilan|plugin.video.mon.bilan
 plugin.video.mes.suggestions|plugin.video.mes.suggestions
 plugin.video.stream.alldebrid|plugin.video.stream.alldebrid
 plugin.video.bandes.annonces|plugin.video.bandes.annonces

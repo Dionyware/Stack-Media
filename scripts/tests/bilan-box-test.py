@@ -116,7 +116,7 @@ ecrire("fonctions/reprises.json", {"maj": MAINT, "profils": {"parent": [carte("m
 os.environ.update(DEMANDES_ETAT=T + "/data/etat.db", VUS_DB=T + "/data/vus.db")
 sys.path[:0] = [APP, PROP]
 import foyer, accueil, vues, retro, filtre_enfants, bilan_box as B   # noqa: E401,E402
-filtre_enfants.sys.modules["portail"] = types.SimpleNamespace(exclu=lambda *a: False)      # filtre commun : la marque de la fiche décide
+filtre_enfants.sys.modules["portail"] = types.SimpleNamespace(exclu=lambda *a: False, ok_enfants=lambda g, t: t in (20, 22))      # filtre commun : la marque de la fiche et la règle de la fiche
 
 # ---------------------------------------------------------------- station
 d = B.calculer("parent"); F = {x["tmdb"]: x for x in d["entiers"] if x["genre"] == "movie"}

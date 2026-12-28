@@ -8,7 +8,7 @@
  "pool": {
   "marge_go": 200,
   "alerte_libre_pct": 16,
-  "_note": "socle-coherence-20261224 : UNE échelle pour le WD (Go libres), lue par scripts/seuils_espace.py ; ce qui est facultatif s'arrête en premier. alerte_libre_pct 16 % (≈ 960 Go sur 6 To) : le bilan du matin et le contrôle de la nuit le disent AVANT tout arrêt. arret_facultatif_go 800 : ARTE et montées de qualité (file-remux, qualite-audit, son-animation). arret_remplacements_go 600 : remplacements de correction automatiques (fichier tronqué, langue, son). garde_office_go 500 : « Ma liste » gardée d'office après un lien périmé. arret_essentiel_go 300 : rapatriement demandé par jmorin (marge_go 200 + minfreespace mergerfs 100) et relance d'un lien mort : en dernier. Corbeille Radarr/Sonarr sur le WD : 30 jours.",
+  "_note": "socle-coherence-20261224 : UNE échelle pour le WD (Go libres), lue par scripts/seuils_espace.py ; ce qui est facultatif s'arrête en premier. alerte_libre_pct 16 % (≈ 960 Go sur 6 To) : le bilan du matin et le contrôle de la nuit le disent AVANT tout arrêt. arret_facultatif_go 800 : ARTE et montées de qualité (file-remux, qualite-audit, son-animation). arret_remplacements_go 600 : remplacements de correction automatiques (fichier tronqué, langue, son). garde_office_go 500 : « Ma liste » gardée d'office après un lien périmé. arret_essentiel_go 300 : rapatriement demandé par jmorin (marge_go 200 + minfreespace mergerfs 100) et relance d'un lien mort : en dernier. Corbeille Radarr/Sonarr sur le WD : 7 jours (recycleBinCleanupDays, depuis le 26/12, commit 95bf261).",
   "arret_remplacements_go": 600,
   "arret_facultatif_go": 800,
   "garde_office_go": 500,

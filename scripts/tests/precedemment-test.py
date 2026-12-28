@@ -73,6 +73,7 @@ w("etat/releve.json", {"sonarr": {"series": [{"id": 7, "tmdb": 100}]}})
 SERIE = {"tmdb": 100, "titre": "Série Test", "finie": False, "vus": 2, "dernier_vu": {"s": 1, "e": 2}, "episodes": [{"s": 1, "e": 1}, {"s": 1, "e": 2}]}
 w("sortie/vus/parent.json", {"series": [SERIE]})
 w("sortie/vus/enfants.json", {"series": [dict(SERIE, tmdb=100)]})
+VRAI_EPISODES_SONARR = P.episodes_sonarr     # audit-6-7-20261228 : gardé pour les essais « Sonarr muet ou en erreur » (faux Sonarr local)
 P.episodes_sonarr = sonarr
 CLE = lambda: hashlib.sha256(open(os.path.join(TMP, "etat/releve.json"), "rb").read()).hexdigest()
 
@@ -246,6 +247,89 @@ class Essais(unittest.TestCase):
             self.assertEqual(P.mots_douteux("la prochaine move du facility"), ([], []))
         finally:
             P._DICOS = ancien
+
+
+SONARR_MODE = {"mode": "liste"}
+
+
+class FauxSonarr(BaseHTTPRequestHandler):
+    """audit-6-7-20261228 (point 7) : faux Sonarr local. liste = épisodes normaux ; erreur = HTTP 500 ; objet = réponse qui n'est pas une liste."""
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        m = SONARR_MODE["mode"]
+        if m == "erreur":
+            self.send_response(500)
+            self.end_headers()
+            return
+        d = {"message": "erreur"} if m == "objet" else [{"seasonNumber": k[0], "episodeNumber": k[1], "title": "T", "overview": v,
+                                                       "airDate": "2020-01-01"} for k, v in EPS.items()]
+        b = json.dumps(d).encode()
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b)
+
+
+srv_sonarr = HTTPServer(("127.0.0.1", 0), FauxSonarr)
+threading.Thread(target=srv_sonarr.serve_forever, daemon=True).start()
+_s = __import__("socket").socket()
+_s.bind(("127.0.0.1", 0))
+PORT_MUET = _s.getsockname()[1]
+_s.close()                                   # port fermé : Sonarr « muet » (connexion refusée), aucune vraie panne provoquée
+
+
+class SonarrEnPanne(unittest.TestCase):
+    """audit-6-7-20261228 (point 7) : Sonarr muet ou en erreur au passage de 03:00 = precedemment.json gardé tel quel, panne au journal,
+    code de sortie non nul (comme le refus de --purger) ; aucun appel au modèle, cache intact."""
+    ANCIEN = {"series": {"100": {"titre": "Série Test", "profils": {"parent": {"jusqu_a": "S01E02", "rappel": BON, "maj": 1}}, "synopsis": {}}}}
+
+    def setUp(self):
+        P.episodes_sonarr = VRAI_EPISODES_SONARR
+        w("sortie/precedemment.json", self.ANCIEN)
+        self.avant = open(P.SORTIE, "rb").read()
+        if os.path.exists(P.CACHE):
+            os.remove(P.CACHE)
+        VUS_PAR_LE_MODELE.clear()
+        ETAT_RELAIS.update(pret=True, raison="")
+        REPONSE.update(texte=BON, suite=[])
+
+    def tearDown(self):
+        P.episodes_sonarr = sonarr
+        P.SONARR = "http://127.0.0.1:1/api/v3/"
+
+    def panne(self, url):
+        P.SONARR = url
+        with self.assertRaises(SystemExit) as e:
+            P.main(["--appliquer"])
+        self.assertNotIn(e.exception.code, (0, None))
+        self.assertEqual(open(P.SORTIE, "rb").read(), self.avant, "precedemment.json réécrit malgré la panne de Sonarr")
+        self.assertEqual(VUS_PAR_LE_MODELE, [], "modèle appelé malgré la panne de Sonarr")
+        self.assertFalse(os.path.exists(P.CACHE))
+        self.assertIn("Sonarr muet ou en erreur", open(P.JOURNAL, encoding="utf-8").read().splitlines()[-1])
+
+    def test_sonarr_muet_fichier_garde(self):
+        self.panne("http://127.0.0.1:%d/api/v3/" % PORT_MUET)
+
+    def test_sonarr_erreur_http_fichier_garde(self):
+        SONARR_MODE["mode"] = "erreur"
+        self.panne("http://127.0.0.1:%d/api/v3/" % srv_sonarr.server_address[1])
+
+    def test_sonarr_reponse_inattendue_fichier_garde(self):
+        SONARR_MODE["mode"] = "objet"
+        self.panne("http://127.0.0.1:%d/api/v3/" % srv_sonarr.server_address[1])
+
+    def test_sonarr_muet_simulation_code_0(self):
+        P.SONARR = "http://127.0.0.1:%d/api/v3/" % PORT_MUET
+        self.assertEqual(P.main([]), 0)
+        self.assertEqual(open(P.SORTIE, "rb").read(), self.avant)
+
+    def test_sonarr_revenu_passage_normal(self):
+        SONARR_MODE["mode"] = "liste"
+        P.SONARR = "http://127.0.0.1:%d/api/v3/" % srv_sonarr.server_address[1]
+        self.assertEqual(P.main(["--appliquer"]), 0)
+        out = json.load(open(P.SORTIE, encoding="utf-8"))
+        self.assertIn("parent", out["series"]["100"]["profils"])
 
 
 if __name__ == "__main__":

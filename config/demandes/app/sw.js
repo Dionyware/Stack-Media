@@ -1,3 +1,4 @@
+// chaine-page-20261228 : cache demandes-v94 (rangement bloqué dit avec sa raison : demandes.js v3, design.js v39 ; « La chaîne » dans le Bilan : chaine.js v1, /w/chaine)
 // 27/12 (intégration 947530fc, branche pwa/vague34 : vague 3, vague 4 « Prochains épisodes » et « Ton fichier », « Précédemment dans… », correctifs « Plus tard », garder, bande-annonce, Sintel, remédiations titre d'origine et « Ne plus attendre ») : cache demandes-v90 (un seul cran au-dessus de main, déjà en v89)
 // 27/12 (vague 3 : corrections de l'audit, épisodes et sagas en français, « Choisir ensemble » notifié, « Où en es-tu ? », taille du texte, « Pas prêt pour ce soir », hors ligne de la fiche et de la médiathèque, second paquet et minuteur commun, suppression sans verrou de la box) : cache demandes-v89
 // 26/12 (agents 947530fc, vague 2 : progression disque et téléphone, signaler, notifications, voix, Salon, Ce soir, sagas complètes, soirée à deux, Ton mois, heures des enfants) : cache demandes-v88
@@ -36,7 +37,10 @@
 // affiches TMDb gardées (200 au plus) pour une ouverture instantanée et hors ligne. Aucune donnée (API /w/*, /api/*, /a/*) n'est jamais mise en cache ici
 // (la page garde elle-même le dernier état lisible dans localStorage, pour le mode « hors ligne »).
 // vague 3, lot 5 (26/12) : le cache « donnees-v1 » (copies des listes et des fiches, rempli par la page) survit aux poses
-const CACHE = "demandes-v90", IMG = "demandes-img-v1", MAX_IMG = 400, IMG_T = "demandes-img-tiers-v1", MAX_TIERS = 200;   // audits-20261227 : images locales et tierces, chacune son cache et son plafond
+// 28/12 (947530fc) : correctifs du parcours (3562506) — « Pas pour moi », recherche, profil Enfants ; design v38, garder v9, gestes v2, vus v11
+// 28/12 (pertinence-20261228) : cache demandes-v93 (page.html : mots laissés de côté dits sous une recherche par phrase)
+// 28/12 (419d2f12, poids du premier paquet) : cache demandes-v95 (design.js v40, design_suite.js v2, bouchons.js v2 ; prochains.js, precedemment.js, fiche_claire.js v2 au second paquet ; page.html : pastille « Époque » et choix du mois du Bilan ronds en WebKit)
+const CACHE = "demandes-v95", IMG = "demandes-img-v1", MAX_IMG = 400, IMG_T = "demandes-img-tiers-v1", MAX_TIERS = 200;   // audits-20261227 : images locales et tierces, chacune son cache et son plafond
 // pwa-suite-20261224 lot À voir ensemble : ensemble.js (proposer un titre à l'autre adulte, réponse, liste commune, « Ce soir » à deux)
 // pwa-suite-20261224 lot Ce soir : ce_soir.js (« Ce soir », équipe et même réalisateur sur la fiche), collec.js (rayons montés au défilement, retour)
 // pwa-suite-20261224 lot Demandes : demandes.js (groupes, frise d'étapes, état vide)

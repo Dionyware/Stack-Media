@@ -8,13 +8,17 @@ le profil (sauf reprise), refusé (« Pas pour moi », note « Je n'aime pas »)
 classification est connue et adaptée.
 Prêt pour ce soir : état vérifié SANS RIEN LANCER, à partir de ce qui est déjà mesuré : veille des liens (data/liens/etat.json), pistes
 mesurées (pistes-audio.json) et sous-titres relevés (mediatheque-filtres.json, series-releve.json), selon la règle de langue du titre."""
-import datetime, itertools
+import datetime, itertools, re
 
 import fonctions_commun as F
+import pertinence as Q
 
 CRENEAUX = [("episode", "Un épisode", 0, 60), ("court", "Moins de 1 h 30", 60, 90), ("deux_heures", "2 h", 90, 125),
             ("soiree", "Toute la soirée", 125, 400)]
 PAR_LISTE = 10
+MAX_GRAINE = 4             # pertinence-20261228 : au plus 4 titres sur 10 proposés pour la même raison (« Parce que tu as vu X »)
+SEUL = 88                  # à deux : rang d'un titre commencé par un seul des deux (200 et 150 quand il est commun)
+ECART_JOUR = 5             # points de classement qui changent chaque jour : la liste se renouvelle
 VO_REGLES = ("vo-stfr", "anime")
 LANGUE_NOM = {"eng": "anglaise", "fre": "française", "jpn": "japonaise", "kor": "coréenne", "spa": "espagnole", "ger": "allemande",
               "ita": "italienne", "dan": "danoise", "swe": "suédoise", "nor": "norvégienne"}
@@ -94,6 +98,13 @@ def _verdict(controles):
 
 
 # ------------------------------------------------------------------------------------------------ ce soir
+def nommer(raison, nom):
+    """Raison d'une personne dite au groupe : « Parce que tu as vu X » -> « Camille a vu X » ; jamais « tu » quand on est plusieurs. [pur]"""
+    r = re.sub(r"\b([Pp])arce que tu as mis dans Ma liste\b", lambda m: "%s a mis dans sa liste" % nom, raison or "")
+    r = re.sub(r"\b[Pp]arce que tu as\b", "%s a" % nom, r)
+    return re.sub(r"^Tu l'as commencé", "%s l'a commencé" % nom, r).replace("il te reste", "il reste")
+
+
 def groupes(D):
     out = [{"id": p["id"], "libelle": "%s seul%s" % (p["nom"], ""), "profils": [p["id"]], "enfants": False} for p in D.adultes]
     for a, b in itertools.combinations(D.adultes, 2):
@@ -125,6 +136,7 @@ def calculer(D, sagas_res=None, reprises_res=None, ensemble_res=None):
     infos = {t: D.film(t) for t in films}
     out, pret = {}, {}
     G = groupes(D)
+    volets, noms_p = Q.Volets(sagas_res), {p["id"]: p["nom"] for p in D.profils}
     for g in G:
         pids = g["profils"] if not g["enfants"] else [D.enfant["id"]]
         adultes = [p for p in g["profils"] if p != (D.enfant or {}).get("id")]
@@ -153,16 +165,21 @@ def calculer(D, sagas_res=None, reprises_res=None, ensemble_res=None):
                                             "source": "ensemble"}))
             for pid in g["profils"]:
                 for r in rep.get(pid) or []:
+                    # à deux : commencé par un seul -> dit avec son nom, et sous les titres choisis pour les deux (3 au plus par liste)
+                    seul = len(adultes) > 1 and not g["enfants"] and not any(
+                        (y["genre"], y["tmdb"]) == (r["genre"], r["tmdb"]) for p in adultes if p != pid for y in rep.get(p) or [])
+                    dire = (lambda x, pid=pid: nommer(x, noms_p[pid])) if len(adultes) > 1 else (lambda x: x)
                     if g["enfants"] and not r.get("enfants"):
                         continue
-                    if r["type"] == "reprendre" and r.get("reste_min") and (r["reste_min"] <= dmax or cid == "soiree"):
-                        cands.append((200, {"genre": r["genre"], "tmdb": r["tmdb"], "titre": r["titre"], "affiche": r["affiche"], "duree_min": r["reste_min"],
-                                            "episode": r.get("episode"), "raison": "Tu l'as commencé %s : il te reste %s." % (r["quand_txt"], F.duree_txt(r["reste_min"])),
+                    if r["type"] == "reprendre" and r.get("reste_min") and dmin - 30 < r["reste_min"] <= dmax:      # vingt minutes à finir ne font pas « Toute la soirée »
+                        cands.append((SEUL if seul else 200, {"genre": r["genre"], "tmdb": r["tmdb"], "titre": r["titre"], "affiche": r["affiche"], "duree_min": r["reste_min"],
+                                            "episode": r.get("episode"), "raison": dire("Tu l'as commencé %s : il te reste %s." % (r["quand_txt"], F.duree_txt(r["reste_min"]))),
                                             "source": "reprendre"}))
                     elif r["type"] == "suite" and r.get("pret") and cid in ("episode", "court"):
                         d = (D.series_tmdb.get(r["tmdb"]) or {}).get("duree") or None
-                        cands.append((150, {"genre": "tv", "tmdb": r["tmdb"], "titre": r["titre"], "affiche": r["affiche"], "duree_min": d,
-                                            "episode": r["episode"], "raison": "%s%s" % (r["phrase"], " (%s)" % F.duree_txt(d) if d else ""),
+                        cands.append((SEUL - 1 if seul else 150, {"genre": "tv", "tmdb": r["tmdb"], "titre": r["titre"], "affiche": r["affiche"], "duree_min": d,
+                                            "episode": r["episode"], "raison": "%s%s%s" % ("Suivie par %s : " % noms_p[pid] if seul else "", r["phrase"][:1].lower() + r["phrase"][1:] if seul else r["phrase"],
+                                                                " (%s)" % F.duree_txt(d) if d else ""),
                                             "source": "suite"}))
             if cid != "episode":
                 for t, f in infos.items():
@@ -175,12 +192,16 @@ def calculer(D, sagas_res=None, reprises_res=None, ensemble_res=None):
                         continue
                     if any("movie:%d" % t in D.ignores.get(p, set()) or D.notes.get((p, "movie", t), 9) < 3 for p in g["profils"]):
                         continue
+                    if volets.tardif(t, lambda i: any(D.vus.vu(p, "movie", i) for p in pids)):      # la suite d'un film que personne ici n'a vu
+                        continue
                     scores = [(D.scores.get(p, {}).get("film-%d" % t) or {}) for p in adultes]
                     base = (f["note"] or 5) * 6 if (f["votes"] or 0) >= 50 else 30
                     if g["enfants"]:
                         sc, rai = base + (10 if "Familial" in f["genres"] else 0), None
                     elif len(adultes) == 1:
                         sc, rai = (scores[0].get("score") or base * 0.8), scores[0].get("raison")
+                        if (rai or "").startswith("Moins pour toi"):
+                            rai = None
                     else:
                         vals = [x.get("score") for x in scores if x.get("score")]
                         sc = (sum(vals) / len(vals)) if vals else base * 0.8
@@ -190,15 +211,17 @@ def calculer(D, sagas_res=None, reprises_res=None, ensemble_res=None):
                         if vals:
                             i_ = max(range(len(scores)), key=lambda i: scores[i].get("score") or 0)
                             nom = next(p["nom"] for p in D.profils if p["id"] == adultes[i_])
-                            r_ = (scores[i_].get("raison") or "").replace("Parce que tu as aimé", "%s a aimé" % nom).replace(
-                                "Parce que tu as vu", "%s a vu" % nom).replace("Parce que tu as noté", "%s a noté" % nom)
+                            r_ = nommer(scores[i_].get("raison"), nom)
+                            if r_.startswith("Moins pour toi"):
+                                r_ = ""
                             rai += (" ; " + r_) if r_ else "."
                         else:
                             rai += "."
                     src = "gouts"
                     if any(D.dans_ma_liste(p, "movie", t) for p in g["profils"]):
                         sc += 12
-                        rai, src = "Dans ta liste" + (" ; " + rai[0].lower() + rai[1:] if rai else "."), "ma_liste"
+                        rai, src = ("Dans ta liste" if len(g["profils"]) == 1 else "Dans la liste de " + next(
+                            noms_p[p] for p in g["profils"] if D.dans_ma_liste(p, "movie", t))) + (" ; " + (rai[0].lower() + rai[1:] if rai.startswith(("Parce", "Aucun")) else rai) if rai else "."), "ma_liste"
                     if g["id"] == groupe_ens and ("movie", t) in ens:
                         sc += 25
                         rai, src = "Sur votre liste à voir ensemble, proposé par %s : vous ne l'avez vu ni l'un ni l'autre." % (
@@ -211,7 +234,7 @@ def calculer(D, sagas_res=None, reprises_res=None, ensemble_res=None):
                         sc += 8
                         if src == "gouts":
                             rai = "Arrivé chez toi %s" % ("aujourd'hui" if f["ajout"] == auj.isoformat() else "le %s" % F.date_fr(f["ajout"])) + (
-                                " ; " + rai[0].lower() + rai[1:] if rai else ".")
+                                " ; " + (rai[0].lower() + rai[1:] if rai.startswith(("Parce", "Aucun")) else rai) if rai else ".")
                             src = "arrive"
                     if not rai:
                         if g["enfants"]:
@@ -221,9 +244,12 @@ def calculer(D, sagas_res=None, reprises_res=None, ensemble_res=None):
                             rai = "Bien noté (%s sur 10), jamais vu." % str(round(f["note"] or 0, 1)).replace(".", ",")
                     if not rai.endswith("."):
                         rai += "."
-                    cands.append((sc, {"genre": "movie", "tmdb": t, "titre": f["titre"], "affiche": f["affiche"], "duree_min": d, "episode": None,
+                    cands.append((sc + Q.sel(auj.isoformat(), "film-%d" % t, ECART_JOUR), {"genre": "movie", "tmdb": t, "titre": f["titre"], "affiche": f["affiche"], "duree_min": d, "episode": None,
                                        "raison": rai, "source": src, "saga": (f.get("saga") or {}).get("id")}))
             cands.sort(key=lambda c: -c[0])
+            graine = lambda c: [x for x in re.findall(r"«[^»]*»", c[1]["raison"])[:1] if c[1]["source"] in ("gouts", "arrive") and not g["enfants"]] + (
+                ["seul"] * (c[0] in (SEUL, SEUL - 1)))
+            cands = Q.varier(cands, graine, MAX_GRAINE - 1 if len(adultes) > 1 and not g["enfants"] else MAX_GRAINE, PAR_LISTE)
             vus_cle, sagas_vues, liste = set(), set(), []
             for sc, c in cands:
                 k = (c["genre"], c["tmdb"])
@@ -248,7 +274,6 @@ def calculer(D, sagas_res=None, reprises_res=None, ensemble_res=None):
                     if c["genre"] == "movie":
                         v = pret_film(D, c["tmdb"], g["enfants"])
                     else:
-                        import re
                         m = re.match(r"S(\d+)E(\d+)", c.get("episode") or "")
                         v = pret_episode(D, c["tmdb"], int(m.group(1)), int(m.group(2))) if m else None
                     if v:
@@ -270,7 +295,6 @@ def calculer(D, sagas_res=None, reprises_res=None, ensemble_res=None):
                     pret["film-%s" % x["tmdb"]] = v
         for r in rep.get(p["id"]) or []:
             if r["genre"] == "tv" and r.get("episode"):
-                import re
                 m = re.match(r"S(\d+)E(\d+)", r["episode"])
                 cle = "serie-%d:%s" % (r["tmdb"], r["episode"])
                 if m and cle not in pret:

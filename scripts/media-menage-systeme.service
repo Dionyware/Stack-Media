@@ -1,0 +1,24 @@
+# menage-systeme-20261228 (28/12/2026) : ménage hebdomadaire du disque système, liste blanche stricte (scripts/menage-systeme.py) :
+# worktrees fusionnés, propres, inchangés depuis 48 h et inutilisés ; caches pip / apt / anciens navigateurs Playwright de plus de 7 jours ;
+# vacuum du journal persistant à 7 jours ; cache de construction Docker de plus de 7 jours. Résumé : /var/lib/media-menage/derniers.json.
+# Retour : systemctl disable --now media-menage-systeme.timer ; rm /etc/systemd/system/media-menage-systeme.{service,timer} ; daemon-reload
+#          worktrees retirés : python3 -I /srv/media-stack/scripts/menage-systeme.py --retour [--passage AAAAMMJJ-HHMMSS]
+[Unit]
+Description=Ménage hebdomadaire du disque système (liste blanche : worktrees fusionnés, caches, journal, cache de construction Docker)
+OnFailure=media-notifier-echec@%n.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /srv/media-stack/scripts/menage-systeme.py --appliquer
+StateDirectory=media-menage
+StateDirectoryMode=0700
+# défense en profondeur des interdits absolus (le script les vérifie déjà avant chaque effacement)
+ProtectSystem=full
+# (les dossiers propres à la station d'origine sont dans media-menage-systeme.service.d/20-chemins-station.conf, hors copie publique)
+ReadOnlyPaths=-/var/lib/autre-service/sauvegardes -/opt/autre-service -/srv/media
+# InaccessiblePaths= : dossiers propres à la station d'origine, retirés de la copie publique (à adapter chez soi si besoin)
+PrivateTmp=true
+TimeoutStartSec=45min
+Nice=15
+IOSchedulingClass=idle
