@@ -373,4 +373,7 @@ Le détail est dans [docs/installation.md](docs/installation.md).
 - [`box/kit/plugin.video.mes.disques/systeme.py`](box/kit/plugin.video.mes.disques/systeme.py) : éjection et place des disques ;
 - [`scripts/fonctions/calendrier.py`](scripts/fonctions/calendrier.py) : rappel de la veille et agenda « Mes suivis ».
 
-**Licence** : pas de licence d'ensemble pour le dépôt. Les add-ons Kodi du kit portent chacun la leur, indiquée dans leur `addon.xml` (GPL ou, pour les sons, CC0) ; le code repris et les icônes gardent celle de leur origine, indiquée ci-dessus.
+## License
+
+This project is licensed under the GNU General Public License v3.0.
+See the [LICENSE](LICENSE) file for details.
