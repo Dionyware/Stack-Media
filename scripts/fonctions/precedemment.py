@@ -203,8 +203,8 @@ BORNES = {"rappel": (120, 1400), "synopsis": (40, 500)}
 
 
 def nuit_en_cours():
-    import subprocess
-    return subprocess.run(["systemctl", "is-active", "--quiet", "media-precedemment.service"]).returncode == 0
+    import lib_commun as lc   # attente-unite-en-cours-20261229 : is-active ne voyait pas un oneshot en cours
+    return lc.unite_en_cours("media-precedemment.service", attente_comprise=True)
 
 
 def purger(appliquer):

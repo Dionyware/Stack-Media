@@ -16,6 +16,7 @@ from http.client import HTTPException   # pwa-bugs-20261222 (le nom « http » e
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # python -I n'ajoute pas le dossier du script
+import trident   # trident-textes-20261229 : textes « arrivé, fusion possible avec votre copie du Trident » (propositions.json, lecture seule)
 import dispo   # disponibilité + suggestions (14/12/2026) : module voisin dispo.py
 import gouts   # moteur de goûts « Pour toi » (18/12/2026) : module voisin gouts.py (/api/pour-toi, /w/pour-toi, /a/pour-toi*)
 import options   # « Regarder maintenant » / « Télécharger », épisodes, tailles et provenance A/H (19/12/2026, portails-20261219)
@@ -208,6 +209,7 @@ STATIQUES["/ou_en_es.js"] = ("ou_en_es.js", "text/javascript")   # intégration 
 STATIQUES["/tv_aide.js"] = ("tv_aide.js", "text/javascript")   # 28/12 : aide (sortie de tv.js), second paquet
 STATIQUES["/design_suite.js"] = ("design_suite.js", "text/javascript")   # 28/12 : « Comment faire… » et raccourcis clavier (sortis de design.js), second paquet
 STATIQUES["/regarder_feuille.js"] = ("regarder_feuille.js", "text/javascript")   # 28/12 : feuilles « Versions et qualité » et « À choisir » (sorties de regarder.js), second paquet
+STATIQUES["/apercu.js"] = ("apercu.js", "text/javascript")   # 28/12 : aperçu à l'appui long, retour haptique (second paquet)
 STATIQUES["/affiche_suite.js"] = ("affiche_suite.js", "text/javascript")   # 28/12 : carte home cinéma des Réglages (sortie de affiche.js), second paquet
 STATIQUES["/ce_soir.js"] = ("ce_soir.js", "text/javascript")   # pwa-suite-20261224 (lot Ce soir)
 STATIQUES["/gestes.js"] = ("gestes.js", "text/javascript")   # pwa-suite-20261224 (lot Goûts)
@@ -592,7 +594,7 @@ def ntfy_regroupe(sorte, genre, id_, nom, ligne, genre_tags, poster="", actions=
     # lot A 26/12 (audit B § 2.6 : 75 « Version choisie » en 72 h) : « Version choisie » = UNE suite par jour, tous titres confondus ; chaque envoi
     # remplace le précédent (même sequence_id) et liste les titres du jour. Le bilan, qui garde la dernière version de chaque suite, n'en voit qu'un.
     jour = sorte == "Version choisie"
-    # notifications-20261228 (audit 419d2f12, accord de jmorin le 28/12) : une demande re-choisie toutes les 30 min renvoyait le même message
+    # notifications-20261228 (audit session-moonlight, accord de jmorin le 28/12) : une demande re-choisie toutes les 30 min renvoyait le même message
     # « N versions choisies aujourd'hui » (45 envois en 3 jours) et chaque redémarrage ouvrait une nouvelle suite du jour. Désormais une ligne
     # (titre + épisodes + qualité) déjà annoncée dans les 7 derniers jours n'envoie plus rien ; les annonces et la suite du jour sont gardées
     # dans /data/notif-choix.json (NOTIF_CHOIX_ETAT ; survit à un redémarrage). Fichier illisible : mémoire du processus (comportement d'avant).
@@ -769,7 +771,7 @@ def annuler(genre, t, source="TV"):
 
 
 def annuler_partie(t, saison, episode=None, source="TV", simuler=False):
-    """Remédiation 27/12 (défaut 3, matrice f7046483) : ne plus attendre une saison ou un épisode d'une série demandée.
+    """Remédiation 27/12 (défaut 3, matrice session-tests) : ne plus attendre une saison ou un épisode d'une série demandée.
     Seuls les épisodes SANS fichier et encore suivis sont touchés : suivi arrêté (episode/monitor), téléchargement en cours retiré
     seulement s'il ne porte que sur eux (un pack qui contient d'autres épisodes reste). Aucun fichier n'est jamais supprimé.
     Saison entière sans aucun fichier : la saison elle-même n'est plus suivie (sinon un épisode ajouté plus tard serait de nouveau attendu).
@@ -1193,6 +1195,14 @@ def oublier_titres():
     _CACHE["t"] = 0
 
 
+def trident_texte(genre, t, mine, maintenant):
+    """{court, detail} pour un titre bloqué au rangement qui touche le Trident, None sinon (profil Enfants : le filtre commun ne laisse pas passer ces demandes)."""
+    bl = next((x for x in (progression.blocage(m_, maintenant) for m_ in mine) if x), None)
+    chemins = [t.get("path"), (t.get("movieFile") or {}).get("path") if isinstance(t.get("movieFile"), dict) else None]
+    return trident.texte(genre, t.get("id"), [q.get("downloadId") for q in mine], any(isinstance(c, str) and "trident" in c.lower() for c in chemins),
+                         (bl or {}).get("depuis_s"))
+
+
 def demandes():
     maintenant = time.time()
     if maintenant - _CACHE["t"] < 2:
@@ -1246,6 +1256,8 @@ def demandes():
                            "garde": (genre, t["id"]) in gard, "amelioration": bool(amel_res),
                            # chaine-page-20261228 : pourquoi c'est bloqué, en quelques mots (« le nom du fichier n'est pas reconnu, depuis 12 h »)
                            "blocage": next((progression.phrase_blocage(x, True) for x in (progression.blocage(m_, maintenant) for m_ in mine) if x), "") if code == "bloque" else "",
+                           # trident-textes-20261229 : titre du Trident arrivé mais bloqué au rangement : {court, detail} lus dans propositions.json (None sinon)
+                           "trident": trident_texte(genre, t, mine, maintenant) if code == "bloque" else None,
                            # design-20261222 : « À venir » (pas encore sorti en vidéo / au cinéma) distinct de « Pas encore trouvé » ;
                            # « Version de repli » : fichier pris par scripts/qualite/repli-demandes.py, une meilleure est recherchée
                            "a_venir": code in ("introuvable", "pause") and not amel_res and bool(pas_sorti_v106(genre, t)),
@@ -1768,7 +1780,7 @@ class H(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "SAMEORIGIN")
         self.send_header("Content-Security-Policy", "frame-ancestors 'self'; base-uri 'self'; object-src 'none'; form-action 'self'")   # moonlight-suivis-20261228 : form-action et Referrer-Policy : repris de Moonlight 4.0.0 (Skolven), plugin.video.moonlight/resources/lib/lum/web.py, l. 155-219 ; 'self' ici, 'none' chez eux
-        self.send_header("Referrer-Policy", "same-origin")   # moonlight-suivis-20261228 (same-origin, contre-examen 947530fc) : aucune adresse de la page n'est transmise aux sites tiers (liens TMDb, YouTube « voir sur… »)
+        self.send_header("Referrer-Policy", "same-origin")   # moonlight-suivis-20261228 (same-origin, contre-examen session-page) : aucune adresse de la page n'est transmise aux sites tiers (liens TMDb, YouTube « voir sur… »)
         self.send_header("Permissions-Policy", "geolocation=(), camera=(), payment=()")
 
     def parse_request(self):   # pwa-flux-20261223 : adresse réelle du client transmise (signée) par media-porte

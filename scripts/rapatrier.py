@@ -1203,7 +1203,15 @@ def inscrire_demande(t, remise_a_zero=True):
 
 
 def integrite_actif():
-    return SYSTEMCTL and subprocess.run(["systemctl", "is-active", "--quiet", "media-integrite.service"]).returncode == 0
+    """attente-unite-en-cours-20261229 : `systemctl is-active` rendait 3 pour media-integrite (oneshot, « activating ») : le contrôle
+    d'intégrité en cours n'était jamais vu. Aucune attente ici : forcer_integrite rend 'a_forcer' et --surveiller y revient."""
+    if not SYSTEMCTL:
+        return False
+    d = os.path.dirname(os.path.abspath(__file__))
+    if d not in sys.path:
+        sys.path.insert(0, d)
+    import lib_commun
+    return lib_commun.unite_en_cours("media-integrite.service")
 
 
 def forcer_integrite(fichier_id, typ, entree=None):

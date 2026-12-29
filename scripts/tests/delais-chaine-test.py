@@ -32,7 +32,7 @@ histo_r = [
     ev("movieFileDeleted", "", 1, "Film A", 3590),
     ev("grabbed", "CC", 2, "Film Échec", 5000, ajoute=H(20 * 86400)),
     ev("downloadFailed", "CC", 2, "Film Échec", 4000),
-    ev("grabbed", "DD", 3, "Boruto", 42000, ajoute=H(14 * 86400), chemin="/data/trident/films/Boruto"),     # en route depuis 11 h 40
+    ev("grabbed", "DD", 3, "Série Fictive", 42000, ajoute=H(14 * 86400), chemin="/data/trident/films/Série Fictive"),     # en route depuis 11 h 40
     ev("downloadFolderImported", "EE", 4, "Sans Prise Dans La Fenêtre", 100, importe="/data/library/movies/Vieux (1990)/v.mkv"),
 ]
 histo_s = [evs("grabbed", "SS", 71, 1, 1, 900), evs("grabbed", "SS", 72, 1, 2, 900),
@@ -67,6 +67,57 @@ verifier("2 appels aux applications, en GET", arrs["radarr"].appels + arrs["sona
 verifier("texte : première ligne et tableau", dc.texte(r).startswith("Délais de la chaîne sur 7 jour(s) : 6 téléchargement(s), 4 arrivé(s), 1 en échec, 1 en route."))
 p = dc.releve(7, T, {"radarr": FauxArr("radarr", {}, panne=True), "sonarr": FauxArr("sonarr", {"/history/since": histo_s})}, st, kodi)
 verifier("Radarr en panne : dit dans erreurs, Sonarr lu", p["erreurs"] == ["Radarr illisible (OSError)"] and p["resume"]["titres"] == 1)
+
+# ---------------------------------------------------------------- contre-lecture-20261229 (M4) : historique Bazarr page par page
+import io, time, urllib.parse   # noqa: E402
+os.environ["CHAINE_BAZARR_CLE"] = "cle-d-essai"
+PAGES = []
+
+
+def ligne(t, ident, champ="radarrId", langue="fr"):
+    return {"parsed_timestamp": time.strftime("%m/%d/%y %H:%M:%S", time.localtime(t)), champ: ident, "subtitles_path": "/x.fr.srt",
+            "language": {"code2": langue, "forced": False}}
+
+
+# films : une ligne toutes les 10 minutes sur 21 jours (3 024 lignes, 1 008 dans la fenêtre de 7 jours) ; le sous-titre du film 77, à 5 jours,
+# est la 721e ligne : hors des 400 premières
+FILMS = [ligne(T - 600 * i, 77 if i == 720 else 1000 + i, langue="fr" if i == 720 else "en") for i in range(3024)]
+EPISODES = [ligne(T - 3600 * i, 500 + i, "sonarrEpisodeId") for i in range(30)]
+
+
+def faux_bazarr(req, timeout=None):
+    u = urllib.parse.urlsplit(req.full_url)
+    q = dict(urllib.parse.parse_qsl(u.query))
+    PAGES.append((u.path.replace("/api", ""), int(q["start"]), int(q["length"]), req.get_header("X-api-key")))
+    src = FILMS if u.path.endswith("/movies/history") else EPISODES
+    return io.BytesIO(json.dumps({"data": src[int(q["start"]):int(q["start"]) + int(q["length"])], "total": len(src)}).encode())
+
+
+dc.urllib.request.urlopen = faux_bazarr
+avis = []
+h = dc.bazarr_historique(T - 7 * 86400, avertir=avis)
+verifier("M4 : le sous-titre français à 5 jours (721e ligne de l'historique) est lu : la fenêtre de 7 jours est couverte",
+         [int(x) for x in h.get(("radarr", 77), [])] == [int(T - 600 * 720)])
+verifier("M4 : pagination jusqu'à la fenêtre, pas au-delà : 3 pages de 400 pour les films (1 200 lignes sur 3 024), 1 pour les épisodes",
+         [(c, s_) for c, s_, _, _ in PAGES] == [("/movies/history", 0), ("/movies/history", 400), ("/movies/history", 800), ("/episodes/history", 0)]
+         and all(l == 400 and k == "cle-d-essai" for _, _, l, k in PAGES) and avis == [])
+verifier("M4 : épisodes : fin de l'historique atteinte en une page", len([k for k in h if k[0] == "sonarr"]) == 30)
+del PAGES[:]
+h = dc.bazarr_historique(T - 7 * 86400, pages_max=1, avertir=avis)
+verifier("M4 : borne atteinte avant la fenêtre : arrêt, et c'est dit (pas de lecture sans fin)",
+         len([p for p in PAGES if p[0] == "/movies/history"]) == 1 and ("radarr", 77) not in h and len(avis) == 1
+         and "films lu sur 400 lignes seulement" in avis[0])
+del PAGES[:]
+rb = dc.releve(7, T, arrs, None, kodi)
+verifier("M4 : releve(--jours 7) demande la fenêtre à Bazarr (3 pages de films), sans erreur",
+         len([p for p in PAGES if p[0] == "/movies/history"]) == 3 and rb["erreurs"] == [])
+del PAGES[:]
+dc.releve(1, T, arrs, None, kodi)
+verifier("M4 : fenêtre d'un jour : une seule page par historique (pas de lecture inutile)", [(c, s_) for c, s_, _, _ in PAGES] == [("/movies/history", 0), ("/episodes/history", 0)])
+dc.BAZARR_PAGES_MAX = 1
+rb = dc.releve(7, T, arrs, None, kodi)
+verifier("M4 : borne atteinte dans releve : dit dans « erreurs »", any("lu sur 400 lignes seulement" in e for e in rb["erreurs"]))
+dc.BAZARR_PAGES_MAX = 25
 
 TMP = tempfile.mkdtemp(prefix="delais-chaine-test-")
 with open(TMP + "/20261228.jsonl", "w", encoding="utf-8") as f:

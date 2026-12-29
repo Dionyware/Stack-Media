@@ -514,7 +514,12 @@ def lecture_en_cours(conteneurs=CONTENEURS_LECTURE, intervalle=4.0, lire=octets_
 def transfert_en_cours(unites=UNITES_TRANSFERT, actif=None):
     if os.environ.get('ARTE_SANS_GARDES') == '1':
         return None
-    actif = actif or (lambda u: subprocess.run(['systemctl', 'is-active', '--quiet', u], timeout=20).returncode == 0)
+    if actif is None:   # attente-unite-en-cours-20261229 : is-active ne voyait pas un oneshot en cours (toutes ces unités le sont)
+        d = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))                   # scripts/ (lib_commun.py)
+        if d not in sys.path:
+            sys.path.insert(0, d)
+        import lib_commun
+        actif = lib_commun.unite_en_cours
     for u in unites:
         if actif(u):
             return f'transfert en cours ({u})'

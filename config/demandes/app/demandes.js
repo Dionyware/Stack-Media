@@ -89,6 +89,7 @@ function phrase(d,g){
     if(v.etape==="route")return {t:`En route vers chez toi · ${pctV(v)} %`,s:[T(v.reste),mieux?"meilleure version, déjà regardable":""].filter(Boolean).join(" · ")};
     if(v.etape==="import")return {t:"Rangement chez toi · 100 %",s:"plus que quelques minutes"};
     if(v.etape==="attente")return mieux?{t:"Meilleure version demandée",s:"déjà regardable en attendant"}:{t:"Version trouvée",s:"30 min d'attente au plus, au cas où une meilleure arrive"};
+    if(v.trident&&T(v.trident.court))return {t:T(v.trident.court),s:T(v.trident.detail)};   /* trident-textes-20261229 : lu dans propositions.json, rien n'est fait sans toi */
     return {t:"Arrêté pendant le rangement",s:"la station a besoin d'un coup de main"};
   }
   if(g==="avenir"){const x=sortie(d),q=x&&(x.sur||x.d<minuit())?dans(x.d):"";return {t:phraseSortie(d),s:q}}
@@ -98,6 +99,7 @@ function phrase(d,g){
   if(c==="recherche")return {t:mieux?"Recherche d'une meilleure version":"Recherche en cours",s:mieux?"déjà regardable en attendant":""};
   if(c==="pause")return {t:"En pause",s:"rien n'est cherché pour l'instant"};
   if(c==="echec")return mieux?{t:"Meilleure version pas récupérée",s:"la tienne reste en place"}:{t:"La récupération a échoué",s:""};
+  if(c==="bloque"&&d.trident&&T(d.trident.court))return {t:T(d.trident.court),s:T(d.trident.detail)};   /* trident-textes-20261229 */
   if(c==="bloque")return {t:mieux?"Meilleure version arrivée, pas rangée":"Arrêté pendant le rangement",s:T(d.blocage)||"la station a besoin d'un coup de main"};   /* chaine-page-20261228 : la raison, quand la file la donne */
   if(c==="partiel"){
     const m=/(\d+)\s*\/\s*(\d+)/.exec(T(d.etat));

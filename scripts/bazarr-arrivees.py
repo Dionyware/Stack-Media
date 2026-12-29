@@ -21,6 +21,12 @@ Rythme : PAR_PASSAGE éléments par passage (2 langues au plus chacun), PAUSE s 
 un fichier lié à AllDebrid à la fois (la synchronisation de Bazarr lit le fichier entier) et AUCUN pendant une lecture sur la box
 (lecture seule de son état) : il est repris au passage suivant. Un élément trop jeune (moins de AGE_MIN_S) attend le passage suivant.
 Résultat : relevé au passage suivant (« trouvé » si Bazarr ne le dit plus manquant, « rien » après SUIVI_MIN minutes).
+contre-lecture-st-20261229 : Bazarr muet (arrêté, en redémarrage) pendant une LECTURE : une ligne au journal, rien de cherché, code 0
+(ce n'est pas un échec de la tâche : le passage suivant, 10 min plus tard, reprend). Délai d'une demande : DELAI_PATCH s ; aucune demande
+n'est lancée au-delà de BUDGET_S secondes de passage (arrêt propre, le reste revient au passage suivant) : le passage tient toujours
+sous le TimeoutStartSec de 15 min de l'unité. Une demande restée sans réponse dans le délai (« echec-delai ») est reprise UNE fois au
+passage suivant ; un refus de Bazarr (« echec ») ne l'est pas. bazarr-series-vo.py et bazarr-prioritaires.py lisent cet état (lecture
+seule) et sautent un épisode dont le français a été cherché ici depuis moins de 24 h.
 État et journal : /var/lib/media-bazarr-arrivees (BAZARR_ARRIVEES_ETAT pour les essais). Aucune notification (« Prêt à regarder » le dit).
 
 usage : python3 -I bazarr-arrivees.py --simuler | --appliquer | --etat | --retour
@@ -28,7 +34,7 @@ usage : python3 -I bazarr-arrivees.py --simuler | --appliquer | --etat | --retou
   --appliquer : cherche (minuterie media-bazarr-arrivees.timer, toutes les 10 min).
   --etat      : derniers éléments cherchés et leur résultat.
   --retour    : arrête la minuterie (les sous-titres déjà posés restent)."""
-import importlib.util, json, os, re, subprocess, sys, time, urllib.error, urllib.parse
+import http.client, importlib.util, json, os, re, socket, subprocess, sys, time, urllib.error, urllib.parse
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ICI)
@@ -42,6 +48,11 @@ DOSSIER = os.environ.get("BAZARR_ARRIVEES_ETAT", "/var/lib/media-bazarr-arrivees
 ETAT, JOURNAL = DOSSIER + "/etat.json", DOSSIER + "/arrivees.log"
 FENETRE_H, AGE_MIN_S = 6, 180          # arrivé depuis moins de 6 h ; moins de 3 min : Bazarr finit d'indexer, passage suivant
 PAR_PASSAGE, PAUSE, PAR_JOUR = 3, 20, 40
+# contre-lecture-st-20261229 : 180 s par demande donnaient 3 x 2 x 180 + 5 x 20 = 1 180 s au pire pour TimeoutStartSec=15min (900 s).
+# 120 s par demande, et plus aucune demande lancée après BUDGET_S - DELAI_PATCH secondes de passage : fin au plus tard vers
+# BUDGET_S (660 s), lectures comprises, soit 4 min de marge sous les 900 s.
+DELAI_PATCH, BUDGET_S = 120, 660
+MUET = (OSError, ValueError, http.client.HTTPException)   # Bazarr arrêté, en redémarrage, hors délai, ou réponse illisible
 LANGUES = ("fr", "en")                 # français d'abord ; l'anglais sert de source à la traduction de nuit
 SUIVI_MIN, GARDE_J = 30, 14            # résultat relevé pendant 30 min ; éléments cherchés gardés 14 jours dans l'état
 PREFIXES_DEBRID = ("/mnt/debrid/", "/srv/media/debrid/")
@@ -136,16 +147,34 @@ def choisir(cands, n, lecture, restant_jour):
 
 
 def chercher(bz, c, langue):
-    """PATCH de recherche Bazarr pour une langue. -> « ok » ou la raison de l'échec (jamais d'exception)."""
+    """PATCH de recherche Bazarr pour une langue. -> « ok », « délai » (pas de réponse en DELAI_PATCH s : repris une fois) ou la raison
+    de l'échec (jamais d'exception)."""
     q = urllib.parse.urlencode(dict(c["champs"], language=langue, forced="False", hi="False"))
     chemin = "/api/episodes/subtitles?" if c["genre"] == "e" else "/api/movies/subtitles?"
     try:
-        st.http(st.BAZARR + chemin + q, bz.h, "PATCH", delai=180)
+        st.http(st.BAZARR + chemin + q, bz.h, "PATCH", delai=DELAI_PATCH)
         return "ok"
     except urllib.error.HTTPError as e:
         return "HTTP %d" % e.code
     except Exception as e:
+        if isinstance(e, (TimeoutError, socket.timeout)) or isinstance(getattr(e, "reason", None), (TimeoutError, socket.timeout)):
+            return "délai"
         return type(e).__name__
+
+
+def a_reprendre(x):
+    """Vrai pour un élément déjà demandé dont la seule issue a été le délai, et pas encore repris (une reprise, pas plus). Pure."""
+    return bool(x) and x.get("res") == "echec-delai" and not x.get("repris")
+
+
+def issue(res, ancien=None):
+    """Résultat noté d'un élément d'après ses demandes (« fr ok », « en délai »…) -> (res, repris).
+    « cherche » dès qu'une demande est partie ; « echec-delai » si aucune n'a abouti et qu'au moins une est restée sans réponse ;
+    « echec » sinon. repris : vrai si c'était déjà la reprise d'un « echec-delai ». Pure."""
+    repris = bool(ancien) and ancien.get("res") == "echec-delai"
+    if any(r.endswith(" ok") for r in res):
+        return "cherche", repris
+    return ("echec-delai" if any(r.endswith(" délai") for r in res) else "echec"), repris
 
 
 def relever(etat, voulus, maintenant):
@@ -167,13 +196,34 @@ def relever(etat, voulus, maintenant):
     return lignes
 
 
-def passage(appliquer, maintenant=None, dormir=time.sleep):
+def passage(appliquer, maintenant=None, dormir=time.sleep, horloge=time.monotonic):
     maintenant = maintenant or time.time()
     SIMULATION[0] = not appliquer
+    try:
+        return _passage(appliquer, maintenant, dormir, horloge)
+    except _BazarrMuet as e:
+        log("Bazarr muet (%s) : rien de lu, rien de cherché à ce passage ; repris au passage suivant" % e)
+        return 0
+
+
+class _BazarrMuet(Exception):
+    pass
+
+
+def _lire(bz, chemin, params):
+    """GET Bazarr ; Bazarr arrêté, en redémarrage ou hors délai -> _BazarrMuet (le passage s'arrête sans rien écrire, code 0)."""
+    try:
+        return bz.get(chemin, params) or {}
+    except MUET as e:
+        raise _BazarrMuet("%s : %s" % (chemin, getattr(e, "reason", None) or str(e) or type(e).__name__)) from None
+
+
+def _passage(appliquer, maintenant, dormir, horloge):
+    depart = horloge()
     etat, bz = charger(), st.Bazarr()
     premiere = not etat.get("initialise")
-    voulus = {"e": (bz.get("/api/episodes/wanted", {"start": 0, "length": -1}) or {}).get("data") or [],
-              "m": (bz.get("/api/movies/wanted", {"start": 0, "length": -1}) or {}).get("data") or []}
+    voulus = {"e": _lire(bz, "/api/episodes/wanted", {"start": 0, "length": -1}).get("data") or [],
+              "m": _lire(bz, "/api/movies/wanted", {"start": 0, "length": -1}).get("data") or []}
     cle_id = {"e": "sonarrEpisodeId", "m": "radarrId"}
     par_cle = {"%s%d" % (g, w[cle_id[g]]): manquantes(w) for g in voulus for w in voulus[g] if w.get(cle_id[g]) is not None}
     for l in relever(etat, par_cle, maintenant):
@@ -187,13 +237,14 @@ def passage(appliquer, maintenant=None, dormir=time.sleep):
         details = {}
         for i in range(0, len(neufs), 100):
             lot = neufs[i:i + 100]
-            d = bz.get("/api/episodes", {"episodeid[]": lot}) if g == "e" else bz.get("/api/movies", {"radarrid[]": lot})
-            for x in (d or {}).get("data") or []:
+            d = _lire(bz, "/api/episodes", {"episodeid[]": lot}) if g == "e" else _lire(bz, "/api/movies", {"radarrid[]": lot})
+            for x in d.get("data") or []:
                 details[x.get(cle_id[g])] = x
         for i in neufs:
             quoi, fiche = classer(g, utiles[i], details.get(i), maintenant, suivis, a_voir, rangs)
             compte[quoi] += 1
-            if quoi == "candidat" and not premiere and "%s%d" % (g, i) not in etat["cherches"]:
+            deja = etat["cherches"].get("%s%d" % (g, i))
+            if quoi == "candidat" and not premiere and (deja is None or a_reprendre(deja)):
                 cands.append(fiche)
             elif quoi != "jeune":
                 connus.add(i)                       # ancien, absent, déjà cherché, ou première passe : plus relu tant qu'il reste voulu
@@ -219,17 +270,32 @@ def passage(appliquer, maintenant=None, dormir=time.sleep):
             continue
         res = []
         for k, l in enumerate(c["langues"]):
+            if horloge() - depart > BUDGET_S - DELAI_PATCH:
+                break                                   # budget du passage épuisé : plus aucune demande lancée
             if k:
                 dormir(PAUSE)
             res.append("%s %s" % (l, chercher(bz, c, l)))
-        etat["cherches"][c["cle"]] = {"t": int(time.time()), "date": time.strftime("%F %T"), "titre": c["titre"], "langues": c["langues"],
-                                      "res": "cherche" if any(r.endswith(" ok") for r in res) else "echec", "prio": c["prio"], "lien": c["lien"]}
-        etat["connus"][c["genre"]] = sorted(set(etat["connus"][c["genre"]]) | {c["id"]})
+        if not res:
+            log("  budget du passage épuisé (%d s) : arrêt propre, %d élément(s) remis au passage suivant (%s)"
+                % (BUDGET_S, len(lot) - n, ", ".join(x["titre"] for x in lot[n:])))
+            break
+        ancien = etat["cherches"].get(c["cle"])
+        quoi, repris = issue(res, ancien)
+        etat["cherches"][c["cle"]] = {"t": int(time.time()), "date": time.strftime("%F %T"), "titre": c["titre"],
+                                      "langues": [r.split(" ")[0] for r in res], "res": quoi, "prio": c["prio"], "lien": c["lien"]}
+        if repris:
+            etat["cherches"][c["cle"]]["repris"] = True
+        if a_reprendre(etat["cherches"][c["cle"]]):     # sans réponse dans le délai : laissé « nouveau », repris une fois au passage suivant
+            etat["connus"][c["genre"]] = sorted(set(etat["connus"][c["genre"]]) - {c["id"]})
+        else:
+            etat["connus"][c["genre"]] = sorted(set(etat["connus"][c["genre"]]) | {c["id"]})
         etat["jour"]["n"] += 1
         sauver(etat)
-        log("  %s [%s]%s, arrivé il y a %d min : recherche demandée (%s)" % (
-            c["titre"], "suivi ou demandé" if c["prio"] else "arrivée", " [lien AllDebrid]" if c["lien"] else "", c["age_h"] * 60, ", ".join(res)))
-        if n < len(lot) - 1:
+        log("  %s [%s]%s, arrivé il y a %d min : recherche demandée (%s)%s" % (
+            c["titre"], "suivi ou demandé" if c["prio"] else "arrivée", " [lien AllDebrid]" if c["lien"] else "", c["age_h"] * 60, ", ".join(res),
+            " ; reprise d'une demande restée sans réponse" if repris else " ; sans réponse dans le délai : reprise une fois au passage suivant"
+            if quoi == "echec-delai" else ""))
+        if n < len(lot) - 1 and horloge() - depart <= BUDGET_S - DELAI_PATCH:
             dormir(PAUSE)
     if appliquer:
         etat["initialise"] = etat.get("initialise") or time.strftime("%F %T", time.localtime(maintenant))

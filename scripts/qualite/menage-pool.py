@@ -45,7 +45,7 @@ Garde-fous :
 Corbeille : <pool>/.corbeille/menage-pool/<AAAAMMJJ-HHMMSS>/<chemin d'origine relatif au pool>, à côté de celles de Radarr et de
 Sonarr (<pool>/.corbeille/radarr, …/sonarr) et datée comme les lots du Trident ; journal du lot : journal.jsonl dans le lot. Délai de
 garde : corbeille.JOURS (config/demandes/app/corbeille.py, 7 jours), écrit dans le journal. CE SCRIPT NE PURGE RIEN et ne crée aucun
-minuteur : passé le délai, le lot est à vider à la main (ou par une purge à décider avec jmorin).
+minuteur : passé le délai, le lot est à vider à la main (ou par une purge à décider par le propriétaire).
 
 Retour arrière : menage-pool.py --retour (dernier lot) ou --retour <AAAAMMJJ-HHMMSS> ; rien n'est écrasé : un chemin réapparu entre-temps
 est laissé et signalé. Codes de retour : 0 bon ; 1 au moins un déplacement refusé ou en échec ; 2 usage, racine refusée ou verrou tenu.

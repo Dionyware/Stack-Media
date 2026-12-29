@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""pistes-defaut.py (st-suite-20261228) : RAPPORT des fichiers dont le drapeau « default » des pistes contredit les préférences de jmorin.
+"""pistes-defaut.py (st-suite-20261228) : RAPPORT des fichiers dont le drapeau « default » des pistes contredit les préférences de la maison.
 LECTURE SEULE : aucun fichier vidéo n'est modifié, rien n'est demandé à Radarr, Sonarr ou Bazarr en écriture (GET seulement), aucune
 recherche, aucun remux. Le rapport dit ; la correction éventuelle sera une autre décision.
 

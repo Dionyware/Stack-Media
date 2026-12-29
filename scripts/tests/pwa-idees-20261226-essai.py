@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""pwa-idees-20261226-essai.py : essai navigateur des correctifs 2 et 3 de plan/agents-947530fc-20261226/idees (26/12/2026), LECTURE SEULE
+"""pwa-idees-20261226-essai.py : essai navigateur des correctifs 2 et 3 du lot « idées » du 26/12/2026 (dossier de travail interne, non publié), LECTURE SEULE
 (garde-fous de pwa_essai_commun : service worker bloqué, écritures simulées, box et TV bloquées).
   2. suivi des demandes : le rappel « N demandes en route » monte juste sous « Reprendre » quand une demande est à suivre, reste en dernier
      sinon ; aucun nœud réécrit quand rien ne change ;

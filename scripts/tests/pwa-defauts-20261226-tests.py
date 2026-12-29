@@ -155,7 +155,7 @@ def essais(D):
     verifier("la une ne tourne ni hors de l'accueil ni pendant la recherche", re.search(r"function uneArretee\(\)\{\s*return [^\n]*va\.hidden[^\n]*d-cherche", dj))
 
     print("8. « Aller à »")
-    ds = lire("design_suite.js")   # 28/12 (419d2f12) : la liste des fonctions et ses ajouts sont au second paquet (design_suite.js), même ordre
+    ds = lire("design_suite.js")   # 28/12 (session de la page) : la liste des fonctions et ses ajouts sont au second paquet (design_suite.js), même ordre
     L = ds[ds.index("FONCTIONS.unshift(...["):]
     L = L[:L.index("\n]);")].split("\n")[1:] + [x for x in (dj + "\n" + ds).split("\n") if x.startswith("FONCTIONS.push(")]
     T = {m.group(1): bool(re.search(r"[,{]j:1", x)) for x in L for m in [re.search(r't:"([^"]+)"', x)] if m}

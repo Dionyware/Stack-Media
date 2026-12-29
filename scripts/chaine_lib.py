@@ -4,7 +4,7 @@ delais-chaine.py et qualite/import-noms-debrid.py.
 
 Bibliothèque seule : aucune action à l'import, bibliothèque standard seulement, aucun secret affiché ni journalisé.
   - Arr(app)            : client Radarr / Sonarr. GET par défaut ; toute autre méthode lève EcritureInterdite tant que le client
-                          n'a pas été ouvert avec ecriture=True (seul import-noms-debrid.py --appliquer le fait).
+                          n'a pas été ouvert avec ecriture=True (import-noms-debrid.py --appliquer, trident-fusion.py --appliquer / --retour).
   - file_complete(arr)  : tous les éléments de la file, page par page (un seul appel tant que la file tient en 200 éléments).
   - etape(r)            : « attente » | « telechargement » | « import » | « bloque » pour un élément de la file.
   - raison_fr(r)        : (raison en français, quoi faire) d'après les messages anglais de Radarr / Sonarr (table RAISONS).
@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib_commun as lc   # noqa: E402
 
 APPS = {"radarr": "http://127.0.0.1:7878/api/v3", "sonarr": "http://127.0.0.1:8989/api/v3"}
-TRIDENT = ("/data/trident/",)                 # racines du Trident vues par Radarr / Sonarr : jamais d'import proposé là
+TRIDENT = ("/data/trident/",)                 # racines du Trident vues par Radarr / Sonarr : jamais d'import là (film : fusion simulée, trident-fusion.py)
 VIDEO = (".mkv", ".mp4", ".m2ts", ".avi", ".ts", ".m4v", ".mov", ".wmv")
 
 

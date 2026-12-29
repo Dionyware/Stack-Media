@@ -1,4 +1,4 @@
-/* tv_aide.js (28/12/2026, session 947530fc) : l'aide de la page (onglets « Comment faire… » et « Quoi de neuf »), sortie de tv.js pour
+/* tv_aide.js (28/12/2026, session session-page) : l'aide de la page (onglets « Comment faire… » et « Quoi de neuf »), sortie de tv.js pour
    alléger le premier paquet. Chargée au second paquet, AVANT design_suite.js et lexique.js qui enveloppent window.ouvrirAide (même ordre
    qu'avant : tv.js, puis design.js, puis lexique.js). Code inchangé. La fenêtre #aide reste posée par tv.js à l'ouverture. */
 "use strict";

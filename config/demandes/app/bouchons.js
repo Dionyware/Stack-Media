@@ -7,7 +7,7 @@
      comme avant : suite_avant.js / suite_apres.js remettent l'enveloppe de tvlg.js à sa place d'origine ;
    - window.ficheReplisApres : une fiche déjà ouverte à l'arrivée du second paquet reçoit tout de suite ce qu'il ajoute (À voir ensemble) ;
    - la cloche de l'en-tête est posée ici (même bouton, même place), notifs.js la reprend ; « Tout voir » de « Bientôt » attend Sorties.
-   Rien n'est écrit dans la page après l'ouverture ; aucune lecture réseau ici. Retour arrière : voir plan/agents-947530fc-20261226/vague3-poids/RAPPORT.md. */
+   Rien n'est écrit dans la page après l'ouverture ; aucune lecture réseau ici. Retour arrière : voir plan/agents-session-page-20261226/vague3-poids/RAPPORT.md. */
 (function(){
 "use strict";
 if(window.bouchons)return;
@@ -23,7 +23,7 @@ const de=(nom,orig)=>{const b=function(){const a=arguments,t=this;
   b._bouchon=1;return b};
 ["ouvrirRC","collecAller","collecOuvrir","goutsOuvrir"].forEach(n=>{if(typeof window[n]!=="function")window[n]=de(n,null)});
 if(typeof window.heuresEnfantsOuvrir!=="function")window.heuresEnfantsOuvrir=de("heuresEnfantsOuvrir",null);   /* intégration 27/12 : feuille « Heures des enfants » au second paquet (heures_enfants_reglage.js) */
-["regarderVersions","ouvrirAide","designTouches","designReglages"].forEach(n=>{if(typeof window[n]!=="function")window[n]=de(n,null)});   /* 28/12 (419d2f12) : feuille « Réglages » (design_suite.js) au second paquet */   /* 28/12 : feuille « Versions et qualité » (regarder_feuille.js), aide (tv_aide.js, design_suite.js), raccourcis clavier (design_suite.js) au second paquet */
+["regarderVersions","ouvrirAide","designTouches","designReglages"].forEach(n=>{if(typeof window[n]!=="function")window[n]=de(n,null)});   /* 28/12 (session-moonlight) : feuille « Réglages » (design_suite.js) au second paquet */   /* 28/12 : feuille « Versions et qualité » (regarder_feuille.js), aide (tv_aide.js, design_suite.js), raccourcis clavier (design_suite.js) au second paquet */
 
 /* lireTV : tv.js -> [bouchon] -> heures_enfants.js (garde Enfants, dessus) ; tvlg.js s'insère SOUS la garde à l'arrivée du second paquet */
 const tv0=window.lireTV;let tvInterne=tv0,tvB=null;

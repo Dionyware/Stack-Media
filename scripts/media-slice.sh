@@ -71,8 +71,11 @@ lecture_en_cours() {
   log "box injoignable (ni Kodi ni ping) : aucune lecture possible"; return 1
 }
 
+# attente-unite-en-cours-20261229 : `systemctl is-active --quiet` rend 3 pour un oneshot EN COURS (état « activating ») : on lit ActiveState.
+# Une unité qui attend un verrou flock compte ici comme en cours (prudence). Même règle que lib_commun.unite_en_cours(attente_comprise=True).
+unite_en_cours() { case "$(systemctl show -p ActiveState --value -- "$1" 2>/dev/null || true)" in active|activating|reloading) return 0;; esac; return 1; }
 taches_actives() {   # unités bloquantes actuellement actives (une par ligne)
-  local u; for u in $TACHES; do systemctl is-active --quiet "$u.service" 2>/dev/null && echo "$u" || true; done
+  local u; for u in $TACHES; do unite_en_cours "$u.service" && echo "$u" || true; done
 }
 
 etat_conteneurs() {   # nom | tranche demandée | sain ? (pour --simuler et le contrôle)
@@ -183,7 +186,7 @@ while :; do
 done
 REPRISE=()
 for u in $REPRENABLES; do
-  if systemctl is-active --quiet "$u.service" 2>/dev/null; then log "arrêt propre de $u (relancé après la recréation)"; systemctl stop "$u.service" || true; REPRISE+=("$u"); fi
+  if unite_en_cours "$u.service"; then log "arrêt propre de $u (relancé après la recréation)"; systemctl stop "$u.service" || true; REPRISE+=("$u"); fi
 done
 reprendre() { local u; for u in "${REPRISE[@]}"; do log "relance de $u"; systemctl start --no-block "$u.service" || true; done; }
 

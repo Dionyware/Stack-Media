@@ -4,10 +4,20 @@
 Constat de kodi-coherence.py : des fichiers de Films/ et de Séries/ du Trident portent encore leur nom d'origine ; ni Radarr ni Sonarr ne
 les connaissent, kodi-rattrapage.py ne les voit donc pas, et Kodi ne les a jamais reconnus. Cet outil les liste (même logique que
 kodi-coherence.py, dont il réutilise l'analyse), propose pour chacun un titre, une année, une fiche TMDb, un niveau de confiance et une
-action, et n'écrit un .nfo que pour les lignes « sûr » que jmorin a cochées lui-même.
+action, et n'écrit un .nfo que pour les lignes « sûr » que le propriétaire a cochées lui-même.
 
-usage : trident-identifier.py [--simuler] [--releve FICHIER]   (défaut) lit, écrit le rapport PROPOSITIONS.md, PROPOSITIONS.json et le
-                                                               fichier de choix CHOIX.md (rien de coché ; les coches déjà posées sont gardées)
+AUCUN NOM NE SORT DE LA STATION SANS LISTE VALIDÉE (sortie-privee-20261229). Par défaut l'outil ne consulte AUCUNE base de fiches : il fait
+le relevé local, relit son cache sur disque, et écrit A-VALIDER.txt, une ligne « - [ ] » par titre candidat. Une consultation (Radarr
+movie/lookup, qui interroge l'extérieur, ou TMDb) n'est faite QUE pour les lignes cochées « [x] » à la main dans ce fichier, et seulement
+avec l'option explicite --chercher-valides. Le filtre « enregistrement personnel » reste appliqué en plus : une ligne cochée qui y
+ressemble (ou un bonus, un épisode, une clé inconnue, un titre retouché) est refusée, et l'outil le dit.
+
+usage : trident-identifier.py [--simuler] [--releve FICHIER]   (défaut) relevé local, AUCUNE demande à une base de fiches ; écrit A-VALIDER.txt
+                                                               (candidats à cocher), PROPOSITIONS.md, PROPOSITIONS.json et CHOIX.md d'après
+                                                               le seul cache (rien de coché ; les coches déjà posées sont gardées)
+        trident-identifier.py [--simuler] --chercher-valides [--releve FICHIER]
+                                                               même relevé, et consulte la base de fiches pour les SEULS titres cochés
+                                                               « [x] » dans A-VALIDER.txt ; les refus sont affichés
         trident-identifier.py --appliquer                      écrit SEULEMENT les .nfo des lignes « sûr » ET cochées dans CHOIX.md ; journal
                                                                de retour sous sauvegardes/trident-identifier/
         trident-identifier.py --retour [JOURNAL]               retire les .nfo écrits par le dernier --appliquer (ou par le journal nommé),
@@ -21,8 +31,11 @@ Ce que l'outil fait, et rien d'autre :
   - nom -> titre et année : analyseur maison (guessit n'est pas installé sur la station) ;
   - fiche : la base de fiches TMDb. Clé TMDb personnelle (secrets/tmdb.env, TMDB_API_KEY, jamais affichée) si elle existe ; sinon la
     consultation de fiches de Radarr (GET movie/lookup : métadonnées seulement, aucun indexeur, aucune recherche de version, rien n'est
-    ajouté à Radarr), comme arrivee-disques.py. Une pause entre deux demandes, un cache sur disque : un second passage ne redemande rien ;
-  - jamais demandé à l'extérieur : un enregistrement personnel (nom horodaté d'un appareil, « spectacle »), un bonus, un épisode de série ;
+    ajouté à Radarr), comme arrivee-disques.py. Une pause entre deux demandes, un cache sur disque : un second passage ne redemande rien.
+    Seulement avec --chercher-valides, et seulement pour les titres cochés dans A-VALIDER.txt (le terme envoyé est le titre lu de la ligne,
+    avec son année, puis sans, puis sans l'article de tête) ;
+  - jamais demandé à l'extérieur, même coché : un enregistrement personnel (nom horodaté d'un appareil, « spectacle » : filtre heuristique,
+    d'où la liste à valider), un bonus, un épisode de série, un fichier d'un dossier privé ;
   - durée : ffprobe sur les en-têtes seulement (conteneur media-dovi:1 sans réseau, Films/ monté en lecture seule, ionice -c3 nice -n19) ;
   - confiance : « sûr » = titre exact ET (année du nom exacte, ou un seul film de ce titre et durée concordante) ; « probable » = titre
     exact sans seconde preuve, ou titre approchant ; « inconnu » = le reste. Une série, un bonus, une partie (CD1, Partie 2) ne sont
@@ -69,6 +82,7 @@ RX_SAGA = re.compile(r"^marvel studios \d+\s+", re.I)
 RX_PAYS = re.compile(r"\((?:france|usa|uk|us|fr)\)", re.I)
 SXXEYY = re.compile(r"\bS(\d{1,3})[-_. ]?E(\d{1,4})", re.I)
 AN_MAX = time.localtime().tm_year + 1
+RX_VALIDER = re.compile(r"^- \[([ xX])\] ([0-9a-f]{8}) \| (.*?) \| (\d{4}|-) \| ")      # A-VALIDER.txt : case, clé, titre lu, année lue
 RX_LIGNE = re.compile(r"^- \[([ xX])\] ([0-9a-f]{8}) \| ([^|]+?) \| tmdb-(\d+) \| ")
 ENTETE_NFO = "https://www.themoviedb.org/movie/%d\n"
 
@@ -164,7 +178,7 @@ class Fiches:
             self.cache = {}
         self.cache.setdefault("fiches", {})
         self.cache.setdefault("durees", {})
-        self.demandes = self.du_cache = 0
+        self.demandes = self.du_cache = self.retenues = 0
         self.dernier = 0.0
         self.cle_tmdb = None
         self.pannes = 0
@@ -193,12 +207,16 @@ class Fiches:
                 "tmdbId": f.get("tmdbId") or f.get("id"), "imdbId": f.get("imdbId"), "runtime": f.get("runtime") or 0,
                 "alt": [a.get("title") for a in (f.get("alternateTitles") or [])[:60] if a.get("title")]}
 
-    def chercher(self, terme):
-        """-> [fiches réduites] pour un terme (titre, ou « titre année »). Une panne = liste vide, non gardée en cache."""
+    def chercher(self, terme, permis=False):
+        """-> [fiches réduites] pour un terme (titre, ou « titre année »). Une panne = liste vide, non gardée en cache.
+        Sans « permis » (titre coché dans A-VALIDER.txt ET --chercher-valides), seul le cache répond : None = non cherché, RIEN n'est envoyé."""
         c = self.cache["fiches"].get(terme)
         if c is not None:
             self.du_cache += 1
             return c["r"]
+        if not permis:                              # la seule porte vers l'extérieur (faux, TMDb, Radarr) est après cette ligne
+            self.retenues += 1
+            return None
         if self.faux is not None:
             self.demandes += 1
             with open(FAUX + ".demandes", "a", encoding="utf-8") as f:
@@ -267,8 +285,8 @@ def duree_concorde(duree_s, runtime_min):
     return abs(d - runtime_min) <= max(8.0, 0.10 * runtime_min)
 
 
-def identifier_film(nom, duree_s, fiches):
-    """-> (fiche ou None, confiance, raison). Ne décide de rien : une proposition."""
+def identifier_film(nom, duree_s, fiches, permis=False):
+    """-> (fiche ou None, confiance, raison). Ne décide de rien : une proposition. Sans « permis », seul le cache est lu."""
     titre, an = nom["titre"], nom["annee"]
     t = norme(titre)
     if len(t) < 2:
@@ -276,11 +294,15 @@ def identifier_film(nom, duree_s, fiches):
     candidats = collections.OrderedDict()
     # la consultation de Radarr exige tous les mots : troisième essai sans l'article de tête ni la ponctuation, seulement si rien d'exact
     nu = re.sub(r"^(les|le|la|l|un|une|the|a) ", "", t)
-    exacts = []
+    exacts, non_cherche = [], False
     for terme in (["%s %d" % (titre, an)] if an else []) + [titre] + ([nu] if nu and nu != titre.lower() else []):
         if exacts and terme == nu:
             break
-        for f in fiches.chercher(terme):
+        trouve = fiches.chercher(terme, permis)
+        if trouve is None:
+            non_cherche = True
+            continue
+        for f in trouve:
             if f.get("tmdbId"):
                 candidats.setdefault(f["tmdbId"], f)
         exacts = [f for f in candidats.values() if t in titres_fiche(f)]
@@ -318,6 +340,8 @@ def identifier_film(nom, duree_s, fiches):
             meilleur, note = f, n
     if meilleur and note >= 0.88 and (not an or not meilleur.get("year") or abs(meilleur["year"] - an) <= 1):
         return meilleur, "probable", "titre approchant (%d %%)" % round(note * 100)
+    if non_cherche:
+        return None, "inconnu", "non cherché : titre à cocher dans A-VALIDER.txt, puis --chercher-valides (aucun nom ne sort sans liste validée)"
     return None, "inconnu", "aucune fiche de ce titre" if candidats or fiches.pannes == 0 else "base de fiches indisponible"
 
 
@@ -326,8 +350,13 @@ def cle_de(perimetre, rel):
     return hashlib.sha1(("%s/%s" % (perimetre, rel)).encode()).hexdigest()[:8]
 
 
-def proposer(absents, releve, kc, perim, fiches):
-    """Fichiers absents de Kodi -> lignes de proposition (dicts). Aucune écriture hors du cache."""
+def proposer(absents, releve, kc, perim, fiches, valides=None, suivi=None):
+    """Fichiers absents de Kodi -> lignes de proposition (dicts). Aucune écriture hors du cache.
+    valides : {clé: (titre, année)} des lignes cochées de A-VALIDER.txt (vide ou None : aucune consultation, le cache seul).
+    suivi : {"candidats": [(clé, titre lu, année lue, fichier)], "refus": [(clé, raison)]}, rempli ici."""
+    valides = dict(valides or {})
+    suivi = suivi if suivi is not None else {}
+    candidats, refus = suivi.setdefault("candidats", []), suivi.setdefault("refus", [])
     films_kodi = {}
     for m in (releve.get("movies") or {}).get("movies") or []:
         t = (m.get("uniqueid") or {}).get("tmdb")
@@ -355,7 +384,10 @@ def proposer(absents, releve, kc, perim, fiches):
              "taille": taille, "titre_lu": nom["titre"], "annee_lue": nom["annee"], "titre": "", "annee": None, "tmdb": None, "imdb": None,
              "duree_min": None, "nfo_present": nfo_la, "confiance": "inconnu", "raison": "", "action": "laisser", "motif": ""}
         lignes.append(L)
+        coche = valides.pop(L["cle"], None)
         if genre == "serie":
+            if coche:
+                refus.append((L["cle"], "épisode ou fichier d'une série : jamais demandé à une base de fiches"))
             s = series_kodi.get(rel.split("/")[0])
             if s:
                 L["titre"], L["tmdb"] = s.get("title") or s.get("label") or "", (s.get("uniqueid") or {}).get("tmdb")
@@ -373,15 +405,29 @@ def proposer(absents, releve, kc, perim, fiches):
                 L["raison"] = "pas de numéro SxxEyy dans le nom" + (" ; fiche .nfo déjà à côté" if nfo_la else "")
                 L["motif"] = "un .nfo ne suffit pas : Kodi lit le numéro d'épisode dans le NOM du fichier ; renommer est hors de cet outil"
             continue
-        if nom["perso"]:
+        if nom["perso"] or RX_PERSO.search(nom["titre"]):
+            if coche:
+                refus.append((L["cle"], "ressemble à un enregistrement personnel (nom horodaté ou « spectacle ») : refusé bien que coché, rien n'est envoyé"))
             L["raison"], L["motif"] = "enregistrement personnel (nom horodaté ou « spectacle ») : jamais demandé à une base de fiches", "enregistrement personnel"
             continue
         if nom["bonus"]:
+            if coche:
+                refus.append((L["cle"], "bonus ou extrait : jamais demandé à une base de fiches"))
             L["raison"], L["motif"] = "bonus ou extrait d'un coffret (dossier ou nom)", "bonus / extrait"
             continue
+        permis = False
+        if len(norme(nom["titre"])) >= 2:
+            ecrit = (cellule(nom["titre"]), str(nom["annee"] or "-"))
+            candidats.append((L["cle"],) + ecrit + (rel,))
+            if coche == ecrit:
+                permis = True
+            elif coche:
+                refus.append((L["cle"], "le titre ou l'année de la ligne cochée n'est pas celui du relevé (ne change que la case)"))
+        elif coche:
+            refus.append((L["cle"], "aucun titre lisible dans le nom"))
         duree = fiches.duree(loc, FILMS) if not rel.lower().endswith(".iso") else None
         L["duree_min"] = round(duree / 60) if duree else None
-        f, conf, raison = identifier_film(nom, duree, fiches)
+        f, conf, raison = identifier_film(nom, duree, fiches, permis)
         L["confiance"], L["raison"] = conf, raison
         if f:
             L["titre"], L["annee"], L["tmdb"], L["imdb"] = f.get("title") or "", f.get("year") or None, int(f["tmdbId"]), f.get("imdbId")
@@ -404,6 +450,7 @@ def proposer(absents, releve, kc, perim, fiches):
         else:
             L["action"] = "nfo"
             L["motif"] = "nfo minimal à côté du fichier (adresse de la fiche tmdb-%d)" % L["tmdb"]
+    refus.extend((cle, "clé inconnue du relevé (ligne ajoutée, fichier privé, déjà connu de Kodi ou disparu)") for cle in sorted(valides))
     return lignes
 
 
@@ -471,6 +518,34 @@ def choix(lignes, deja):
     return "\n".join(T) + "\n"
 
 
+def coches_valider(chemin):
+    """-> {clé: (titre écrit, année écrite)} des lignes cochées de A-VALIDER.txt."""
+    out = {}
+    try:
+        with open(chemin, encoding="utf-8") as f:
+            for l in f:
+                m = RX_VALIDER.match(l)
+                if m and m.group(1) in "xX":
+                    out[m.group(2)] = (m.group(3).strip(), m.group(4))
+    except OSError:
+        pass
+    return out
+
+
+def a_valider(candidats, deja):
+    T = ["# Titres du Trident à valider AVANT toute demande à une base de fiches (Radarr movie/lookup ou TMDb : l'extérieur)",
+         "# Coche (« [x] ») les seules lignes dont le titre peut sortir de la station, puis :",
+         "#   scripts/qualite/trident-identifier.py --chercher-valides",
+         "# Sans coche, rien n'est envoyé. Ne change que la case : une ligne dont la clé, le titre ou l'année ne correspond plus au relevé",
+         "# est refusée. Les enregistrements personnels reconnus, les bonus, les séries et les dossiers privés ne sont jamais listés ici,",
+         "# et sont refusés même si une ligne cochée les désigne. Forme : case clé | titre envoyé | année | fichier"]
+    for cle, titre, an, rel in candidats:
+        T.append("- [%s] %s | %s | %s | %s" % ("x" if deja.get(cle) == (titre, an) else " ", cle, titre, an, cellule(rel)))
+    if not candidats:
+        T.append("# (aucun titre candidat à ce passage)")
+    return "\n".join(T) + "\n"
+
+
 def ecrire(chemin, texte):
     os.makedirs(os.path.dirname(chemin), exist_ok=True)
     tmp = "%s/.%s.tmp" % (os.path.dirname(chemin), os.path.basename(chemin))
@@ -499,10 +574,14 @@ def simuler(args):
         print("racine indisponible (%s) : rien n'est proposé à ce passage" % ", ".join(R["racines_indisponibles"]))
         return 0
     fiches = Fiches()
+    deja_valides = coches_valider(SORTIE + "/A-VALIDER.txt")
+    chercher = "--chercher-valides" in args
+    suivi = {}
     try:
-        lignes = proposer(R["absents_de_kodi"]["fichiers"], releve, kc, perim, fiches)
+        lignes = proposer(R["absents_de_kodi"]["fichiers"], releve, kc, perim, fiches, deja_valides if chercher else None, suivi)
     finally:
         fiches.enregistrer()
+    ecrire(SORTIE + "/A-VALIDER.txt", a_valider(suivi["candidats"], deja_valides))
     quand = time.strftime("%d/%m/%Y %H:%M")
     ecrire(SORTIE + "/PROPOSITIONS.md", rapport(lignes, quand) + "\n")
     ecrire(SORTIE + "/PROPOSITIONS.json", json.dumps({"date": quand, "lignes": lignes}, ensure_ascii=False, indent=1) + "\n")
@@ -512,6 +591,15 @@ def simuler(args):
     print("%d fichiers absents de Kodi : %d sûr, %d probable, %d inconnu ; %d nfo proposés dont %d cochables ; %d à laisser hors de Kodi" % (
         len(lignes), c["sûr"], c["probable"], c["inconnu"], sum(L["action"] == "nfo" for L in lignes), sum(cochable(L) for L in lignes),
         sum(L["action"] == "laisser" for L in lignes)))
+    gardees = sum(deja_valides.get(c[0]) == (c[1], c[2]) for c in suivi["candidats"])
+    for cle, raison in suivi["refus"]:
+        print("refusé  ligne cochée %s : %s" % (cle, raison))
+    if chercher:
+        print("à valider : %d titre(s) candidat(s), %d coché(s) ; seuls les titres cochés ont pu être demandés ; %d refus" % (
+            len(suivi["candidats"]), gardees, len(suivi["refus"])))
+    else:
+        print("à valider : %d titre(s) candidat(s), %d coché(s) dans %s/A-VALIDER.txt ; AUCUNE demande envoyée (sans --chercher-valides, "
+              "le cache seul répond ; %d terme(s) non cherché(s))" % (len(suivi["candidats"]), gardees, SORTIE, fiches.retenues))
     print("base de fiches : %d demande(s), %d réponse(s) du cache%s" % (fiches.demandes, fiches.du_cache, " ; %d panne(s)" % fiches.pannes if fiches.pannes else ""))
     print("rapport : %s/PROPOSITIONS.md ; choix : %s/CHOIX.md (rien n'est écrit sur le Trident)" % (SORTIE, SORTIE))
     return 0
@@ -649,7 +737,7 @@ def main(a):
     reste = a[1:] if a and a[0] == mode else a
     try:
         if mode == "--simuler":
-            if [x for i, x in enumerate(reste) if x != "--releve" and (i == 0 or reste[i - 1] != "--releve")]:
+            if [x for i, x in enumerate(reste) if x not in ("--releve", "--chercher-valides") and (i == 0 or reste[i - 1] != "--releve")]:
                 raise Usage("argument inconnu")
             return simuler(reste)
         if mode == "--appliquer":

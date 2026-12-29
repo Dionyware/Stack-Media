@@ -7,7 +7,8 @@ Chaîne réelle, éléments factices seulement aux deux bouts :
   -> lib_commun.ntfy (vraie fonction) -> faux serveur ntfy local (HTTP sur 127.0.0.1, port libre, sujet stocké en mémoire)
   -> bilan-matin.py (vraies fonctions ntfy_messages, sante, composer) qui relit ce serveur et l'état des tests.
 Vérifie : code 3 du lanceur, dernier.json avec le rouge, message publié sur le sujet de nuit pendant les heures calmes (pas sur le
-téléphone), et le bilan du matin qui le reprend : point à regarder « tests en rouge (faux-rouge) » + « message de la nuit repris ».
+téléphone), et le bilan du matin qui le reprend : essai nommé dans la santé la première nuit, point à regarder « tests en rouge 2 nuits de
+suite : faux-rouge » la deuxième (bilan-juste-20261229) + « message de la nuit repris ».
 Puis la même chose en journée : message sur le sujet habituel. Aucun service réel, rien écrit hors d'un dossier temporaire."""
 import base64, datetime, http.server, importlib.util, json, os, re, socketserver, sys, tempfile, threading, time, types
 
@@ -120,7 +121,17 @@ NEUTRE = {"sauvegarde_age_h": 1.0, "test_sauvegarde": "ok", "restaurations": [],
 verifier("bilan : santé neutre complète (aucune clé nouvelle de sante() oubliée)", not (set(s) - set(NEUTRE) - {"tests"}))
 b = bm.composer({"debut": debut, "fin": time.time(), "erreurs": [], "messages": msgs, "arr": None, "langue": {}, "sante": dict(NEUTRE, tests=s["tests"])})
 verifier("bilan : « tests 1/2 » dans la ligne de santé", "tests 1/2" in b["texte"])
-verifier("bilan : le point à regarder cite le test rouge", "tests en rouge (faux-rouge)" in (b["action"] or "") and "1 point à regarder" in b["titre"])
+# bilan-juste-20261229 : rouge d'une seule nuit = mention nommée dans la santé, sans point d'action ; rouge déjà la veille = point nommé
+verifier("bilan : première nuit de rouge, l'essai est nommé dans la santé, sans point à regarder",
+         "tests 1/2 (rouge cette nuit : faux-rouge)" in b["texte"] and "tests" not in (b["action"] or "")
+         and not any("tests" in t for _, t, _ in b["pieces"]["actions"]))
+_j = lambda n: (datetime.datetime.now() - datetime.timedelta(days=n)).strftime("%Y-%m-%d")
+b = bm.composer({"debut": debut, "fin": time.time(), "erreurs": [], "messages": msgs, "arr": None, "langue": {}, "sante": dict(NEUTRE, tests=s["tests"]),
+                 "memoire": {"essai:faux-rouge": {"premier": _j(1), "dernier": _j(1), "n": 1}}})
+verifier("bilan : deuxième nuit de suite, le point à regarder cite le test rouge",
+         "tests en rouge 2 nuits de suite : faux-rouge" in (b["action"] or "") and "1 point à regarder" in b["titre"])
+verifier("bilan : état du lanceur avec la catégorie de chaque série ; aucune série du banc n'est « données-réelles »",
+         len(s["tests"]) == 4 and s["tests"][3] == [] and all("categorie" in x for x in d["series"]))
 verifier("bilan : message de la nuit repris", "message de la nuit repris" in b["texte"])
 
 # ---------------------------------------------------------------- 2. même rouge en journée : sujet habituel ; puis retour au vert
@@ -139,8 +150,21 @@ verifier("catégories : chaque série du vrai lanceur a une catégorie connue, a
          all(tl_vrai.categorie(x[0]) in tl_vrai.CATEGORIES for x in tl_vrai.SERIES) and not set(tl_vrai._CATEGORIE) - {x[0] for x in tl_vrai.SERIES})
 verifier("catégories : restauration, sécurité, panne et contrat ont des séries (couverture §11)",
          all(c in {tl_vrai.categorie(x[0]) for x in tl_vrai.SERIES} for c in ("restauration", "sécurité", "panne", "contrat")))
+# bilan-juste-20261229 : la seule série de nuit hors réseau privé (elle lit la vraie médiathèque) est rangée « données-réelles », sous le
+# nom que lit le bilan du matin ; aucune série en réseau privé (faux services, dossiers temporaires) ne l'est
+verifier("catégories : « données-réelles » = même nom que dans le bilan du matin, portée par listes-regles",
+         bm.CATEGORIE_DONNEES in tl_vrai.CATEGORIES and tl_vrai.categorie("listes-regles") == bm.CATEGORIE_DONNEES)
+verifier("catégories : « données-réelles » = exactement les séries de nuit hors réseau privé",
+         {x[0] for x in tl_vrai.SERIES if tl_vrai.categorie(x[0]) == bm.CATEGORIE_DONNEES} == {x[0] for x in tl_vrai.SERIES if not x[3] and x[4] == "nuit"})
 verifier("essais inscrits : profil Enfants, sauvegardes, composition, Bazarr prioritaires, analyse statique",
          {"pwa-enfants", "sauvegardes", "compose-config", "bazarr-prioritaires", "analyse-statique"} <= {x[0] for x in tl_vrai.SERIES})
+# contre-lecture-20261229 (I6) : quatre essais de la chaîne d'import n'étaient lancés par aucune suite
+_i6 = {x[0]: x for x in tl_vrai.SERIES if x[0] in ("chaine-lib", "delais-chaine", "demandes-en-route", "hors-cache-base")}
+verifier("essais inscrits (I6) : chaine-lib, delais-chaine, demandes-en-route, hors-cache-base : chaque nuit, réseau privé, délai borné, fichier présent",
+         sorted(_i6) == ["chaine-lib", "delais-chaine", "demandes-en-route", "hors-cache-base"]
+         and all(x[4] == "nuit" and x[3] is True and 0 < x[2] <= 120 and x[1][-1].endswith("/%s-test.py" % n) and os.path.isfile(x[1][-1]) for n, x in _i6.items()))
+verifier("essais inscrits (I6) : catégories (faux Radarr / Sonarr = faux-services ; base verrouillée = panne)",
+         [tl_vrai.categorie(n) for n in ("chaine-lib", "delais-chaine", "demandes-en-route", "hors-cache-base")] == ["faux-services"] * 3 + ["panne"])
 rap = open(os.path.join(tl.RAPPORTS, sorted(os.listdir(tl.RAPPORTS))[-1]), encoding="utf-8").read()
 verifier("rapport : colonne Catégorie et compte par catégorie", "| Série | Catégorie |" in rap and "Séries par catégorie : unitaire 1," in rap)
 verifier("compte : « (21 contrôles listés) » d'un sous-essai n'est pas le total (lignes ok comptées)",

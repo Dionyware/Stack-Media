@@ -122,6 +122,7 @@ M.BAZARR, M.SONARR = "http://127.0.0.1:%d" % PORT, "http://127.0.0.1:%d/api/v3" 
 M.DOSSIER = D + "/etat"
 M.ETAT = M.DOSSIER + "/etat.json"
 M.JOURNAL = M.DOSSIER + "/prio.log"
+M.ARRIVEES = D + "/arrivees/etat.json"   # contre-lecture-st-20261229 : jamais le vrai état de bazarr-arrivees (absent ici : aucun épisode écarté)
 
 
 class Horloge:

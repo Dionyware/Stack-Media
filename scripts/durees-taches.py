@@ -48,7 +48,9 @@ PERIODE_S = 15 * 60
 LOURDES = ("st-traduire", "st-ocr", "bazarr-synchro-lot", "remux-file", "son-animation", "dv-cm", "tests-nuit", "pwa-garde")
 # Tâches lancées sous le verrou commun de nuit (planning-nuit-20261228 : flock -w N -E 75 /run/media-nuit-gpu.lock) : leur durée
 # systemd inclut l'attente du verrou ; deux d'entre elles « en même temps », c'est l'une qui attend l'autre, pas un vrai chevauchement.
-VERROU_NUIT = LOURDES + ("skin-suivi", "st-calage")
+# contre-lecture-st-20261229 : st-suspects (06:40) et st-ocr-jour (de jour) sont aussi lancées sous ce verrou (flock -E 75) ; sans elles
+# ici, leur passage sauté (code 75) n'était pas marqué « saute » : compté comme une vraie exécution et invisible pour chaine-nuit.py.
+VERROU_NUIT = LOURDES + ("skin-suivi", "st-calage", "st-suspects", "st-ocr-jour")
 VERROU_DEPUIS = int(time.mktime((2026, 12, 28, 14, 17, 0, 0, 0, -1)))   # unités sous verrou installées le 28/12 à 14:17
 CODE_SAUTE = 75                   # flock -E 75 : verrou pas obtenu dans le délai, passage sauté sans échec
 NUIT_DEBUT_H, NUIT_FIN_H = 0, 7

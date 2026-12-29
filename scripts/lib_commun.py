@@ -8,7 +8,7 @@ Aucun secret n'est jamais affiché ni journalisé par ces fonctions.
 Usage depuis un script lancé en `python3 -I` (le dossier du script n'est pas dans sys.path) :
     import os, sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import lib_commun as lc
-    lc.env("NTFY_TOKEN") ; lc.journal("message", "/chemin/journal.log") ; lc.ntfy("Titre", "Texte") ; lc.rpc("Player.GetActivePlayers") ; lc.kodi_rpc("Player.GetActivePlayers") ; lc.kodi_libre(120)
+    lc.env("NTFY_TOKEN") ; lc.journal("message", "/chemin/journal.log") ; lc.ntfy("Titre", "Texte") ; lc.rpc("Player.GetActivePlayers") ; lc.kodi_rpc("Player.GetActivePlayers") ; lc.kodi_libre(120) ; lc.unite_en_cours("media-integrite.service")
 
 Tests : python3 -I scripts/tests/test_lib_commun.py
 """
@@ -475,7 +475,7 @@ def _nom_serie(s):
 def objets(titre, message=""):
     """Objets (épisodes « e:série:S:E », films « f:titre ») d'une notification, quel que soit son émetteur : « Nouvel épisode : X S01E08 »,
     sa forme réécrite (« X : nouvel épisode », « saison 1, épisodes 1, 2 et 8 »), « Disponible » de la page (« X (2026) est disponible (S01E08). »,
-    « X : 3 envois / • S01E01 … »). Ensemble vide si rien n'est reconnu."""
+    « X : 3 envois / • S01E01 … »), film en VO de pret-a-regarder.py (« X (2024) : prêt à regarder », sans épisode). Ensemble vide si rien n'est reconnu."""
     t, m, out = (titre or "").strip(), (message or "").strip(), set()
     g = re.match(r"^nouvel épisode : (.+?) S(\d+)E(\d+)", t, re.I)
     if g:
@@ -492,6 +492,10 @@ def objets(titre, message=""):
         for s, eps in re.findall(r"saison (\d+), épisodes? ([\d, et]+)", m, re.I):
             for e in re.findall(r"\d+", eps):
                 out.add("e:%s:%d:%d" % (_nom_serie(g.group(1)), int(s), int(e)))
+        # bilan-juste-20261229 (I4) : « X (2024) : prêt à regarder » sans épisode = un FILM en VO (pret-a-regarder.py, composer_film) : même
+        # objet que le « Disponible » de la page (titre avec l'année, en minuscules), sinon le film demandé sonnait deux fois en 24 h
+        if not out and re.search(r" : prêt à regarder$", t, re.I):
+            out.add("f:" + g.group(1).strip().lower())
         return out
     if t.lower() == "disponible" or re.search(r" est disponible$", t, re.I):
         g = re.match(r"^(.+?)(?: est disponible| est arrivée?| : \d+ envois)", m) or re.match(r"^(.+?) est disponible$", t, re.I)
@@ -605,7 +609,8 @@ def ligne_bilan(titre, message=""):
             return "%s : la meilleure version n'est pas encore arrivée" % (re.sub(r"^meilleure qualité\s*:?\s*", "", t, flags=re.I) or m.split(" : ")[0])
         g = re.match(r"^langues : (\d+)", t, re.I)
         if g:
-            return "%s avec une langue manquante" % g.group(1) + (" titres" if int(g.group(1)) > 1 else " titre")
+            n = int(g.group(1))                             # bilan-juste-20261229 : « 7 titres avec une langue manquante » (avant : « 7 avec une langue manquante titres »)
+            return "%d %s avec une langue manquante" % (n, "titres" if n > 1 else "titre")
         return None                                         # meilleures versions et remplacements : déjà dits (historique, fichiers de nuit)
     if nom == "import-noms":                                # fiabilite-suite-20261228 : « Import bloqué : X » / « Import débloqué : X »
         g = re.match(r"^import (bloqué|débloqué) : (.+)$", t, re.I)
@@ -615,7 +620,9 @@ def ligne_bilan(titre, message=""):
                 else "%s : rangé dans la médiathèque (import débloqué)") % g.group(2)
     if nom == "fichiers":
         g, tr = re.search(r"(\d+) nouveau", t + " " + m), re.search(r"tronqué\s*:\s*(\d+)", m, re.I)
-        return "%s fichiers à vérifier%s" % (g.group(1) if g else "des", " (dont %s incomplets)" % tr.group(1) if tr else "")
+        un = lambda x: int(x) == 1                          # bilan-juste-20261229 : accord au singulier (avant : « 1 fichiers à vérifier (dont 1 incomplets) »)
+        return "%s à vérifier%s" % (("1 fichier" if un(g.group(1)) else g.group(1) + " fichiers") if g else "des fichiers",
+                                    " (dont %s incomplet%s)" % (tr.group(1), "" if un(tr.group(1)) else "s") if tr else "")
     if nom == "pas-trouve":
         return "%s : sorti, pas encore trouvé (nouvel essai automatique)" % re.sub(r"^épisode pas encore trouvé : ", "", t, flags=re.I)
     if nom == "sous-titres":
@@ -1081,6 +1088,74 @@ def kodi_libre(idle_s=120, hote=None, timeout=10):
 # Le texte est lu sur l'entrée standard ; aucun secret en argument. Code 0 si envoyée (ou doublon ignoré), 1 sinon.
 # Rien ne s'exécute à l'import.
 # ---------------------------------------------------------------------------------------------------------------------------------
+# ------------------------------------------------------------------------------------------------ unités systemd « en cours »
+# attente-unite-en-cours-20261229 : `systemctl is-active --quiet U` rend 3 pour une unité Type=oneshot qui TOURNE (état « activating »,
+# sous-état « start ») : toutes les attentes écrites avec is-active ne voyaient jamais les tâches de nuit (toutes oneshot).
+# Une unité lancée sous `flock -w N -E 75 verrou commande` (verrou commun de nuit /run/media-nuit-gpu.lock) est elle aussi « activating »
+# pendant qu'elle ATTEND le verrou : elle ne travaille pas. Par défaut elle n'est donc PAS comptée « en cours », sinon la tâche qui tient
+# le verrou attendrait celle qui attend ce même verrou (son-animation tient le verrou, remux-file l'attend 45 min au plus).
+SYSTEMCTL = os.environ.get("LIB_COMMUN_SYSTEMCTL", "systemctl")      # essais : faux systemctl
+PROC = os.environ.get("LIB_COMMUN_PROC", "/proc")                    # essais : faux /proc
+ETATS_EN_COURS = ("active", "activating", "reloading")
+SOUS_ETATS_EN_COURS = ("start-pre", "start", "start-post", "running", "reload")
+
+
+def etats_unites(motif, timeout=20):
+    """État systemd de l'unité (ou des unités : motif avec *) -> liste de {Id, ActiveState, SubState, MainPID}. Lecture seule.
+    Liste vide si systemctl ne répond pas ou si rien ne correspond au motif."""
+    import subprocess
+    try:
+        o = subprocess.run([SYSTEMCTL, "show", "-p", "Id", "-p", "ActiveState", "-p", "SubState", "-p", "MainPID", "--", motif],
+                           capture_output=True, text=True, timeout=timeout).stdout
+    except Exception:
+        return []
+    res = []
+    for b in re.split(r"\n\s*\n", o):
+        p = dict(l.split("=", 1) for l in b.splitlines() if "=" in l)
+        if p:
+            res.append(p)
+    return res
+
+
+def attend_un_verrou(pid):
+    """Vrai si le processus principal de l'unité est un `flock` SANS enfant : il attend encore son verrou (flock ne lance la commande,
+    dans un processus enfant, qu'une fois le verrou obtenu). Tout doute (processus disparu, /proc illisible) = False."""
+    try:
+        pid = int(pid)
+        if pid <= 0:
+            return False
+        with open("%s/%d/comm" % (PROC, pid)) as f:
+            if f.read().strip() != "flock":
+                return False
+        with open("%s/%d/task/%d/children" % (PROC, pid, pid)) as f:
+            return not f.read().split()
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def unite_en_cours(motif, attente_comprise=False, timeout=20):
+    """Vrai si l'unité systemd TOURNE : ActiveState active, activating (oneshot en cours) ou reloading, ou SubState start / running.
+    Remplace `systemctl is-active --quiet` (qui rend 3 pour un oneshot en cours). motif : nom d'unité (suffixe .service facultatif) ou motif.
+    attente_comprise=False (défaut) : une unité qui ne fait qu'ATTENDRE un verrou flock n'est pas « en cours » (voir plus haut) ;
+    attente_comprise=True : elle l'est (pour qui veut « plus rien de lancé », par exemple avant de retirer l'unité).
+    Toute erreur de lecture = False (comme is-active avant : on ne bloque pas une tâche sur un systemctl muet)."""
+    for p in etats_unites(motif, timeout):
+        if p.get("ActiveState") in ETATS_EN_COURS or p.get("SubState") in SOUS_ETATS_EN_COURS:
+            if not attente_comprise and p.get("ActiveState") == "activating" and attend_un_verrou(p.get("MainPID")):
+                continue
+            return True
+    return False
+
+
+def _principal_unite(args):
+    """lib_commun.py unite-en-cours [--attente-comprise] UNITE... : code 0 si l'une tourne, 3 sinon (comme is-active). Pour les scripts shell."""
+    comprise = "--attente-comprise" in args
+    unites = [a for a in args if not a.startswith("--")]
+    if not unites:
+        return 2
+    return 0 if any(unite_en_cours(u, comprise) for u in unites) else 3
+
+
 def _principal(args):
     import argparse
     a = argparse.ArgumentParser(prog="lib_commun.py ntfy")
@@ -1101,5 +1176,7 @@ def _principal(args):
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "ntfy":
         sys.exit(_principal(sys.argv[2:]))
+    if len(sys.argv) > 1 and sys.argv[1] == "unite-en-cours":
+        sys.exit(_principal_unite(sys.argv[2:]))
     print("usage : python3 -I lib_commun.py ntfy TITRE [options] < texte   (bibliothèque : voir l'en-tête du fichier)", file=sys.stderr)
     sys.exit(2)

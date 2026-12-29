@@ -28,14 +28,20 @@ usage : nfo-resumes-fr.py [--simuler] [--detail] [--sans-box]  dit ce qui change
 Sauvegardes : /srv/media-stack/sauvegardes/nfo-resumes-fr/ (resumes-*.jsonl : contenu d'avant des .nfo ; kodi-*.jsonl : texte d'avant de
 chaque fiche Kodi ; kodi-file.json : fiches Kodi encore à porter). Code 0 : fait ou reporté ; 1 : échec d'écriture ; 2 : usage.
 Variables d'essai : NFO_FR_RACINES, NFO_FR_SONARR (celles de nfo-episodes-fr.py), NFO_RESUMES_SAUVEGARDES, NFO_RESUMES_CACHE,
-NFO_RESUMES_TMDB (adresse d'un faux TMDb), NFO_RESUMES_KODI_CHEMINS (« préfixe Kodi=dossier », « | » entre deux), NFO_RESUMES_PAUSE."""
+NFO_RESUMES_TMDB (adresse d'un faux TMDb), NFO_RESUMES_KODI_CHEMINS (« préfixe Kodi=dossier », « | » entre deux), NFO_RESUMES_PAUSE.
+
+contre-lecture-20261229 (I7) : la file Kodi pouvait être VIDÉE sur un relevé partiel : une réponse sans résultat, ou moins de fiches que
+le total annoncé, faisait passer chaque fiche de la file pour « absente de Kodi », donc réglée. Un relevé partiel, vide ou en erreur
+(RelevePartiel) ne retire plus RIEN de la file et n'écrit rien ; une fiche n'est retirée que si le relevé est complet, et jamais tant
+qu'une de ses écritures reste à faire. SIGTERM (systemctl stop, TimeoutStartSec) : verrous.sigterm(), comme les autres écrivains de
+KODI-VERROU : le verrou est rendu, la file déjà notée est gardée."""
 import collections, html, importlib.util, json, os, re, sqlite3, sys, time, unicodedata, urllib.error, urllib.parse, urllib.request
 from xml.sax.saxutils import escape
 
 sys.dont_write_bytecode = True
 ICI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ICI)
-import lib_commun as lc, kodi_verrou as kv  # noqa: E402
+import lib_commun as lc, kodi_verrou as kv, verrous  # noqa: E402
 
 
 def _module(nom, rel):
@@ -314,17 +320,33 @@ def box_libre():
     return None
 
 
+class RelevePartiel(Exception):
+    """Le relevé des épisodes de Kodi n'est pas complet : rien ne peut en être conclu (ni « absente », ni « à jour »)."""
+
+
 def kodi_episodes():
-    """{chemin Kodi sans extension: [fiches]} ; None si une lecture démarre pendant le relevé."""
-    out, d = collections.defaultdict(list), 0
+    """{chemin Kodi sans extension: [fiches]} ; None si une lecture démarre pendant le relevé. RelevePartiel si une page n'a pas de
+    résultat, si le total n'est pas annoncé, s'il est nul, ou si le nombre de fiches lues n'est pas le total annoncé."""
+    out, d, n = collections.defaultdict(list), 0, 0
     while True:
         if lc.kodi_rpc("Player.GetActivePlayers", timeout=10):
             return None
-        r = lc.kodi_rpc("VideoLibrary.GetEpisodes", {"properties": ["file", "plot"], "limits": {"start": d, "end": d + 1000}}, timeout=120) or {}
-        for x in r.get("episodes") or []:
+        r = lc.kodi_rpc("VideoLibrary.GetEpisodes", {"properties": ["file", "plot"], "limits": {"start": d, "end": d + 1000}}, timeout=120)
+        total = (r.get("limits") or {}).get("total") if isinstance(r, dict) and isinstance(r.get("limits") or {}, dict) else None
+        if not isinstance(total, int) or isinstance(total, bool):
+            raise RelevePartiel("réponse sans résultat à partir de la fiche %d" % d)
+        if total <= 0:
+            raise RelevePartiel("Kodi n'annonce aucun épisode")
+        eps = r.get("episodes") or []
+        if not isinstance(eps, list) or (not eps and n < total):
+            raise RelevePartiel("page vide à partir de la fiche %d (%d lues sur %d annoncées)" % (d, n, total))
+        for x in eps:
             out[unicodedata.normalize("NFC", os.path.splitext(x.get("file") or "")[0])].append(x)
+        n += len(eps)
         d += 1000
-        if d >= ((r.get("limits") or {}).get("total") or 0):
+        if d >= total:
+            if n != total:
+                raise RelevePartiel("%d fiches lues sur %d annoncées" % (n, total))
             return out
 
 
@@ -341,6 +363,9 @@ def kodi_passer(q, ecrire):
         biblio = kodi_episodes()
     except lc.KodiErreur as ex:
         print("Kodi : relevé impossible (%s) ; %d fiche(s) en attente" % (type(ex).__name__, len(q)))
+        return 0
+    except RelevePartiel as ex:          # rien n'est conclu d'un relevé incomplet : la file reste entière, rien n'est écrit
+        print("Kodi : relevé partiel (%s) : rien n'est retiré de la file ; %d fiche(s) en attente du passage suivant" % (ex, len(q)))
         return 0
     if biblio is None:
         print("Kodi : une lecture a démarré pendant le relevé ; %d fiche(s) en attente" % len(q))
@@ -365,7 +390,7 @@ def kodi_passer(q, ecrire):
     print("Kodi : " + " ; ".join("%d %s" % (n, k) for k, n in c.most_common()))
     if not ecrire:
         return 0
-    code, n = 0, 0
+    code, n, portes = 0, 0, set()
     if a_faire:
         try:
             verrou = kv.prendre("nfo-resumes-fr", "résumés français des épisodes")
@@ -389,15 +414,17 @@ def kodi_passer(q, ecrire):
                             code = 1
                             break
                         n += 1
-                        regles.append(chemin)
+                        portes.add((chemin, ident))
                         time.sleep(min(PAUSE, 0.05))
             except lc.KodiErreur as ex:
                 print("Kodi : arrêt (%s), le reste au passage suivant" % type(ex).__name__)
             finally:
                 kv.rendre(verrou)
             print("Kodi : %d résumé(s) porté(s) sur %d ; texte d'avant : %s" % (n, len(a_faire), journal))
-    for chemin in regles:
-        q.pop(chemin, None)
+    restent = {chemin for chemin, ident, _, _ in a_faire if (chemin, ident) not in portes}      # une écriture reste à faire : la fiche attend
+    for chemin in set(regles) | {chemin for chemin, _ in portes}:
+        if chemin not in restent:
+            q.pop(chemin, None)
     file_ecrire(q)
     if q:
         print("Kodi : %d fiche(s) restent en attente" % len(q))
@@ -472,18 +499,20 @@ def main(a):
     if fait:
         os.makedirs(SAUVEGARDES, exist_ok=True)
         journal = os.path.join(SAUVEGARDES, "resumes-%s-%d.jsonl" % (time.strftime("%Y%m%d-%H%M%S"), os.getpid()))
-        with open(journal, "x", encoding="utf-8") as j:
-            for p, av, ap, _, _ in fait:
-                j.write(json.dumps({"chemin": p, "avant": av, "apres": ap}, ensure_ascii=False) + "\n")     # journal d'abord : un arrêt net reste réversible
-                j.flush()
-                try:
-                    NT.ecrire(p, ap)
-                    n += 1
-                    q[p] = {"de": plot_de(av), "vers": plot_de(ap)}
-                except OSError as ex:
-                    echecs += 1
-                    print("non écrit (%s) : %s" % (ex.strerror, p), file=sys.stderr)
-        file_ecrire(q)
+        try:
+            with open(journal, "x", encoding="utf-8") as j:
+                for p, av, ap, _, _ in fait:
+                    j.write(json.dumps({"chemin": p, "avant": av, "apres": ap}, ensure_ascii=False) + "\n")     # journal d'abord : un arrêt net reste réversible
+                    j.flush()
+                    try:
+                        NT.ecrire(p, ap)
+                        n += 1
+                        q[p] = {"de": plot_de(av), "vers": plot_de(ap)}
+                    except OSError as ex:
+                        echecs += 1
+                        print("non écrit (%s) : %s" % (ex.strerror, p), file=sys.stderr)
+        finally:
+            file_ecrire(q)              # même arrêté en route (SIGTERM) : les fiches déjà écrites restent à porter dans Kodi
         print("%d fiches écrites, %d en échec ; retour : python3 -I %s --retour %s" % (n, echecs, os.path.abspath(__file__), journal))
     else:
         print("aucune fiche .nfo à écrire")
@@ -492,6 +521,7 @@ def main(a):
 
 
 if __name__ == "__main__":
+    verrous.sigterm()                   # SIGTERM -> SystemExit(143) : les blocs finally rendent KODI-VERROU et gardent la file
     try:
         sys.exit(main(sys.argv[1:]))
     except Exception as ex:

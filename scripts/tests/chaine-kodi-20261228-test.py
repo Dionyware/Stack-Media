@@ -12,7 +12,7 @@ d'essai dans un dossier temporaire : jamais la vraie box, jamais le vrai KODI-VE
 4. kodi-fonds-demarrage.py : bibliothèque lue une fois pour les deux profils ; simulation gardée pendant une lecture.
 5. kit de la box (préparé, pas installé) : le patch mes-suggestions-1.3.4 s'applique au greffon du kit ; un cache par spectateur.
 usage : python3 -I chaine-kodi-20261228-test.py"""
-import contextlib, io, json, os, shutil, sys, tempfile, types
+import contextlib, io, json, os, shutil, sys, tempfile, time, types
 
 ICI = os.path.dirname(os.path.abspath(__file__)); PILE = os.path.abspath(ICI + "/../..")
 sys.dont_write_bytecode = True
@@ -106,6 +106,8 @@ ecrire(S + "Serie A/Season 01/Serie A - S01E03 - Trois.mkv"); ecrire(S + "Serie 
 ecrire(S + "Serie A/Season 01/Serie A - S01E04 - Quatre.mkv")                    # sans .nfo, pas dans Kodi
 ecrire(S + "Serie A/Episode 53 - sans numero.mkv")                              # pas de SxxEyy
 C.DEBRID = ("/mnt/debrid/", D + "/debrid/")
+montage_vrai = getattr(C, "montage_debrid", lambda *a, **k: "contrôle du montage absent du script")
+C.montage_debrid = lambda *a, **k: ""           # montage AllDebrid sain (le vrai contrôle est essayé plus bas, contre-lecture-20261229 M2)
 img = lambda u: "image://" + C.urllib.parse.quote(u, safe="") + "/"
 RELEVE = {
     "movies": {"movies": [
@@ -171,6 +173,33 @@ verif("le rapport se sérialise (JSON)", bool(json.dumps(R, ensure_ascii=False))
 verif("titres : « Épisode 12 », « Chapter 3 », vide = génériques ; « Chapitre 7 : La confrontation » non", all(C.GENERIQUE.match(x) for x in ("Épisode 12", "Episode 4", "Chapter 3", "", "12"))
       and not C.GENERIQUE.match("Chapitre 7 : La confrontation") and C.anglais("Chapter 15: The Believer") and not C.anglais("Le petit paradis")
       and not C.anglais("Dulcinea"))
+# contre-lecture-20261229 (M2) : montage AllDebrid tombé -> les fiches liées au débrideur ne sont pas jugées
+os.makedirs(D + "/debrid/alldebrid"); ecrire(D + "/debrid/alldebrid/__all__/x")
+MI = T + "/mountinfo"
+ecrire(MI, "36 25 0:31 / /srv/autre rw - ext4 /dev/x rw\n812 30 0:77 / %s/debrid/alldebrid rw,nosuid - fuse.rclone alldebrid rw\n" % D)
+verif("M2 : montage présent dans mountinfo et racine lisible = sain", montage_vrai(mountinfo=MI) == "", montage_vrai(mountinfo=MI))
+ecrire(T + "/mountinfo-sans", "36 25 0:31 / /srv/autre rw - ext4 /dev/x rw\n")
+verif("M2 : point de montage absent de mountinfo = « n'est pas monté » (rien n'est lu sur le dossier)",
+      "n'est pas monté" in montage_vrai(mountinfo=T + "/mountinfo-sans"), montage_vrai(mountinfo=T + "/mountinfo-sans"))
+t0 = time.time()
+fige = montage_vrai(mountinfo=MI, delai=0.4, commande=["sleep", "30"])
+verif("M2 : montage figé = sonde tuée au délai, le rapport n'attend pas", "figé" in fige and time.time() - t0 < 5, (fige, time.time() - t0))
+verif("M2 : montage vide ou illisible = indisponible", "vide" in montage_vrai(mountinfo=MI, commande=["true"]) and "illisible" in montage_vrai(mountinfo=MI, commande=["false"]))
+os.rename(D + "/debrid/a", D + "/a-parti")       # le montage tombe : toutes les cibles des liens disparaissent d'un coup
+C.montage_debrid = lambda *a, **k: montage_vrai(mountinfo=T + "/mountinfo-sans")
+R2 = C.analyser(RELEVE, PER, 0)
+a2 = {x["fichier"]: x["cause"] for x in R2["absents_de_kodi"]["fichiers"]}
+verif("M2 : montage tombé : la fiche liée au débrideur (Gamma) n'est PAS dite périmée ; la vraie périmée (Parti) le reste",
+      [f["titre"] for f in R2["fiches_perimees"]["fiches"]] == ["Parti"], R2["fiches_perimees"])
+verif("M2 : montage tombé : fiches débrideur comptées « non jugées », lien non dit mort", (R2.get("montage_debrid") or {}).get("fiches_non_jugees") == 1
+      and R2["montage_debrid"]["disponible"] is False and R2["resume"]["fiches_debrid_non_jugees"] == 1
+      and a2.get("Delta (2023) {tmdb-4}/Delta (2023) {tmdb-4}.mkv") == "lien AllDebrid non jugé (montage indisponible)", (R2.get("montage_debrid"), a2))
+verif("M2 : le rapport le dit : « montage AllDebrid indisponible, fiches débrideur non jugées »",
+      "montage AllDebrid indisponible, fiches débrideur non jugées : 1" in C.texte(R2) and "n'est pas monté" in C.texte(R2), C.texte(R2))
+os.rename(D + "/a-parti", D + "/debrid/a")
+C.montage_debrid = lambda *a, **k: ""
+verif("M2 : montage sain : rien de « non jugé », le rapport ne parle pas du montage", R.get("montage_debrid") == {"disponible": True, "raison": "", "fiches_non_jugees": 0}
+      and "montage AllDebrid" not in t)
 # relevé : gardes
 k = Kodi(); lc.kodi_rpc = k
 ecrire(VERROU, "autre 2026 pid 1\n")
@@ -204,8 +233,8 @@ BIB = dict(GetMovies={"movies": [{"movieid": 1, "title": "Film", "art": {"poster
 JA = T + "/sauvegardes/kodi-art-reparer"
 
 
-def art(mode, k):
-    m = charger("scripts/kodi-art-reparer.py", mode); m.rpc = k
+def art(mode, k, *plus):
+    m = charger("scripts/kodi-art-reparer.py", mode, *plus); m.rpc = k; lc.kodi_rpc = k
     return lancer(m.main)
 
 
@@ -222,6 +251,38 @@ verif("appliquer : adresse encodée écrite par SetSeasonDetails pour les 2 sais
 verif("appliquer : KODI-VERROU tenu pendant chaque écriture, rendu à la fin", k.verrou_vu == [True, True] and not os.path.exists(VERROU), k.verrou_vu)
 j = sorted(os.listdir(JA)) if os.path.isdir(JA) else []
 verif("appliquer : valeurs d'avant journalisées", len(j) == 1 and json.load(open(JA + "/" + j[0]))[0]["avant"] == FAUTE, j)
+# contre-lecture-20261229 (M3) : box au repos, lecture de la bibliothèque gardée, --retour
+k = Kodi(occupe=True, **BIB); c, s = art("--appliquer", k)
+verif("M3 : télécommande en main (box pas au repos) : bibliothèque non lue, rien d'écrit, reporté", c == 0 and k.lus() == [] and k.ecrits == [] and "reporté" in s
+      and not os.path.exists(VERROU), (k.appels, s))
+k = Kodi(GetMovies=None, GetTVShows=BIB["GetTVShows"], GetSeasons=BIB["GetSeasons"])
+try:
+    c, s = art("--simuler", k)
+except Exception as ex:
+    c, s = "exception", type(ex).__name__
+verif("M3 : lecture de la bibliothèque sans résultat : report (code 0), pas d'erreur brute", c == 0 and "reporté" in s and k.ecrits == [], (c, s))
+ENC = "https://assets.fanart.tv/fanart/Greys%20Anatomy%20(10).jpg"
+APRES = dict(BIB, GetSeasons={"seasons": [{"seasonid": 50, "tvshowid": 5, "season": 10, "art": {"landscape": img(ENC)}},
+                                         {"seasonid": 51, "tvshowid": 5, "season": 11, "art": {"landscape": img("https://x/choisie-depuis.jpg")}}]})
+JR = JA + "/" + (j[0] if j else "absent.json")
+k = Kodi(**APRES); c, s = art("--retour", k, JR, "--simuler")
+verif("M3 --retour --simuler : dit ce qui serait remis, n'écrit rien", c == 0 and k.ecrits == [] and "1 adresse(s) à remettre" in s and "1 laissée(s)" in s, s)
+ecrire(VERROU, "soiree 2026 pid 1\n"); k = Kodi(**APRES); c, s = art("--retour", k, JR)
+verif("M3 --retour : KODI-VERROU d'un autre = aucune requête, verrou laissé", c == 0 and k.appels == [] and open(VERROU).read() == "soiree 2026 pid 1\n", (c, k.appels, s))
+os.unlink(VERROU)
+k = Kodi(lecture=True, **APRES); c, s = art("--retour", k, JR)
+verif("M3 --retour : jamais pendant une lecture (bibliothèque non lue, rien d'écrit)", c == 0 and k.lus() == [] and k.ecrits == [] and "reporté" in s, (c, s))
+k = Kodi(occupe=True, **APRES); c, s = art("--retour", k, JR)
+verif("M3 --retour : box pas au repos = reporté", c == 0 and k.lus() == [] and k.ecrits == [] and "reporté" in s, (c, s))
+k = Kodi(**APRES); c, s = art("--retour", k, JR)
+verif("M3 --retour : l'adresse d'avant est remise là où la réparation tient encore ; l'adresse changée depuis est laissée",
+      c == 0 and k.ecrits == [("SetSeasonDetails", {"seasonid": 50, "art": {"landscape": "https://assets.fanart.tv/fanart/Greys Anatomy (10).jpg"}})]
+      and "1 adresse(s) remise(s)" in s, (c, k.ecrits, s))
+verif("M3 --retour : KODI-VERROU tenu pendant l'écriture, rendu à la fin", k.verrou_vu == [True] and not os.path.exists(VERROU), k.verrou_vu)
+ecrire(T + "/journal-faux.json", json.dumps([{"methode": "VideoLibrary.Clean", "seasonid": 50, "art": "landscape", "avant": "x", "apres": "y"}]))
+k = Kodi(**APRES); c, s = art("--retour", k, T + "/journal-faux.json")
+c2, _ = art("--retour", k, T + "/absent.json"); c3, _ = art("--retour", k)
+verif("M3 --retour : journal avec une autre méthode, fichier absent, fichier non donné = code 2, aucune requête", (c, c2, c3) == (2, 2, 2) and k.appels == [], (c, c2, c3, k.appels))
 ecrire(VERROU, "soiree 2026 pid 1\n"); k = Kodi(**BIB); c, s = art("--appliquer", k)
 verif("verrou d'un autre : aucune requête, verrou laissé intact", c == 0 and k.appels == [] and open(VERROU).read() == "soiree 2026 pid 1\n", k.appels)
 os.unlink(VERROU)

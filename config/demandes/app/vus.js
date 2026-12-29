@@ -607,6 +607,7 @@ function ouvrirMesNotes(niv){
 window.ouvrirMesNotes=ouvrirMesNotes;
 /* pour la refonte (design-20261222, menu « … » des épisodes) : ouvrir les actions vu d'un épisode ou du titre depuis un autre menu */
 window.vusMenuEpisode=(s,e,extra)=>{if(!enfants()&&FI&&FI.d&&FI.d.connu){menuEpisode(+s,+e,extra);return true}return false};   // design-20261222 : actions en plus, vrai si le menu est ouvert
+window.vusMarquer=marquer;   // 28/12 : aperçu à l'appui long (apercu.js) : « Marquer vu / non vu » d'un film
 window.vusMenuTitre=()=>menuTitre();   // design-20261222 D9 : clic droit sur une affiche
 window.addEventListener("hashchange",()=>{if(location.hash==="#mes-notes")ouvrirMesNotes()});
 if(location.hash==="#mes-notes")setTimeout(ouvrirMesNotes,300);

@@ -10,6 +10,8 @@ Un episode cherche depuis moins de 24 h n'est pas relance. Etat : /var/lib/media
 sous-titre est trouve pour un episode « suivant a regarder ».
 sous-titres-20261227 : un episode reste « rien » ESSAIS_RAPIDES fois de suite -> relance espacee a RELANCE_LENTE (7 j) au lieu de 24 h
 (28 episodes de Naruto Shippuden reprenaient chaque jour la place des episodes nouveaux, sans resultat) ; un « trouve » remet a zero.
+contre-lecture-st-20261229 : un episode dont bazarr-arrivees.py a demande le francais depuis moins de 24 h n'est pas redemande ici
+(lecture seule de /var/lib/media-bazarr-arrivees/etat.json ; meme recherche, memes fournisseurs : inutile en double). Aucune recherche de plus.
 --couverture : bilan en LECTURE SEULE de la couverture FR des series en cours (FR externe, FR integre, sans FR, EN), aucune recherche.
 --retour : arrete la minuterie media-bazarr-prio (les .srt deja poses restent : fichiers a cote, sans effet sur la video).
 usage : python3 -I bazarr-prioritaires.py --etat | --couverture | --simuler [--n N] | --appliquer [--n N] | --retour"""
@@ -25,6 +27,7 @@ BAZARR, SONARR = "http://127.0.0.1:6767", "http://127.0.0.1:8989/api/v3"
 PAUSE, PLAFOND, SILENCE = 20, 30, 24 * 3600
 JOURS_VU, JOURS_SORTIE, NB_SUIVANTS = 30, 14, 3
 ESSAIS_RAPIDES, RELANCE_LENTE = 3, 7 * 24 * 3600   # sous-titres-20261227 : apres 3 « rien » de suite, une relance par semaine
+ARRIVEES = os.environ.get("BAZARR_ARRIVEES_ETAT", "/var/lib/media-bazarr-arrivees") + "/etat.json"   # etat de bazarr-arrivees.py, LECTURE seule
 
 def cle(nom):
     v = lc.env(nom, fichiers=("apps.env",))
@@ -202,11 +205,25 @@ def retour():
     print("minuterie media-bazarr-prio arretee" if r.returncode == 0 else "echec : " + (r.stderr or r.stdout).strip())
     return r.returncode
 
-def candidats(liste, etat, maintenant=None):
+def charger_arrivees():
+    """contre-lecture-st-20261229 : {identifiant Sonarr de l'episode (texte): date} des episodes dont bazarr-arrivees.py a demande le
+    FRANCAIS a Bazarr (lecture seule de son etat). Un refus de Bazarr (« echec » : rien n'est parti) ne compte pas ; une demande restee
+    sans reponse (« echec-delai ») compte. Etat absent ou illisible : aucun."""
+    try:
+        with open(ARRIVEES, encoding="utf-8") as f: ch = json.load(f).get("cherches") or {}
+        return {k[1:]: x.get("t") or 0 for k, x in ch.items()
+                if isinstance(x, dict) and k[:1] == "e" and k[1:].isdigit() and x.get("res") != "echec" and "fr" in (x.get("langues") or [])}
+    except (OSError, ValueError, AttributeError, TypeError): return {}
+
+def candidats(liste, etat, maintenant=None, arrivees=None):
+    """arrivees : {eid: t} de charger_arrivees() ; un episode cherche a l'arrivee depuis moins de SILENCE (24 h) est ignore, comme un
+    episode cherche ici. Sans cet argument : comme avant."""
     maintenant = time.time() if maintenant is None else maintenant; out, ignores = [], 0
     for x in liste:
         d = etat["ep"].get(str(x["eid"]))
         if d and maintenant - d["t"] < delai_relance(d): ignores += 1; continue
+        ta = (arrivees or {}).get(str(x["eid"]))
+        if ta and maintenant - ta < SILENCE: ignores += 1; continue
         out.append(x)
     return out, ignores
 
@@ -226,8 +243,8 @@ def passage(simuler, n):
     log("series en cours (%s) : %d" % (source, len(series)))
     for titre, raison, anc, ns, nr in sorted(series):
         log("  %s [%s]%s : %d suivants, %d reste de saison sans FR" % (titre, raison, " apres S%02dE%02d" % anc if anc else "", ns, nr))
-    cand, ign = candidats(liste, etat)
-    log("%d episodes sans FR, %d ignores (cherches depuis moins de 24 h, ou 7 j apres 3 echecs), %d a chercher (plafond %d)%s" % (len(liste), ign, len(cand), n, "  [simulation]" if simuler else ""))
+    cand, ign = candidats(liste, etat, arrivees=charger_arrivees())
+    log("%d episodes sans FR, %d ignores (cherches ici ou a l'arrivee depuis moins de 24 h, ou 7 j apres 3 echecs), %d a chercher (plafond %d)%s" % (len(liste), ign, len(cand), n, "  [simulation]" if simuler else ""))
     if simuler:
         for x in cand[:n]: log("  chercherait %s %s (%s)" % (x["serie"], x["code"], x["role"]))
         return

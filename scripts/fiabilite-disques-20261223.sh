@@ -15,7 +15,11 @@ U=/etc/systemd/system
 SAUV=/var/lib/autre-service/sauvegardes/fiabilite-disques-20261223
 DROPIN=40-disques-20261223.conf
 NOUVELLES=(media-disques-veille.service media-disques-releve.service media-disques-releve.timer)
-IMMUABLES=(/srv/media/trident /mnt/media/hdd-wd6t)   # dossiers SOUS les points de montage (sur le disque système)
+# publication-hygiene-20261229 : le point de montage du disque du pool n'est plus écrit ici ; c'est la première branche du montage mergerfs
+# du pool dans /etc/fstab (comme disques-veille.py : branche_pool), sinon le pool lui-même (un seul disque, sans mergerfs) ; FIABILITE_DISQUE_POOL force
+POOL=/srv/media/library
+DISQUE_POOL=${FIABILITE_DISQUE_POOL:-$(awk -v p="$POOL" '$1 !~ /^#/ && $2 == p && $3 == "fuse.mergerfs" { split($1, b, ":"); print b[1]; exit }' "${FIABILITE_FSTAB:-/etc/fstab}" 2>/dev/null || true)}
+IMMUABLES=(/srv/media/trident "${DISQUE_POOL:-$POOL}")   # dossiers SOUS les points de montage (sur le disque système)
 
 mode=${1:-}
 case $mode in --simuler|--appliquer|--retour) ;; *) echo "usage : $0 --simuler | --appliquer | --retour" >&2; exit 2;; esac

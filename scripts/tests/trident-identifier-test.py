@@ -2,7 +2,9 @@
 """Essais HORS LIGNE de scripts/qualite/trident-identifier.py (trident-identifier-20261228) : --simuler, --appliquer, --retour.
 
 Faux Trident dans un dossier temporaire, faux relevé Kodi (--releve), fausse base de fiches et fausses durées (TRIDENT_ID_FAUX) : ni la
-box, ni Radarr, ni TMDb, ni docker, ni le vrai Trident ne sont touchés. Vérifie surtout ce qui ne doit JAMAIS arriver : un dossier privé
+box, ni Radarr, ni TMDb, ni docker, ni le vrai Trident ne sont touchés. La fausse base de fiches note chaque terme reçu (faux.json.demandes) :
+sans liste validée, zéro demande ; avec A-VALIDER.txt coché et --chercher-valides, seuls les titres cochés partent, et une ligne cochée qui
+ressemble à un enregistrement personnel (ou un bonus, une série, une clé inconnue, un titre retouché) est refusée. Vérifie surtout ce qui ne doit JAMAIS arriver : un dossier privé
 listé, un enregistrement personnel envoyé à la base de fiches, un .nfo écrit sans coche ou pour une ligne qui n'est pas « sûr », un .nfo
 remplacé, un fichier média modifié, un --retour qui retire autre chose que ce que l'outil a écrit."""
 import hashlib, importlib.util, json, os, shutil, subprocess, sys, tempfile
@@ -122,8 +124,55 @@ try:
 
     # ------------------------------------------------------------------------------------------------------------------------ --simuler
     avant = etat_medias()
+    VALIDER = SORTIE + "/A-VALIDER.txt"
+    recues = lambda: open(FAUX + ".demandes").read().splitlines() if os.path.exists(FAUX + ".demandes") else []
+    cases = lambda t: [l for l in t.splitlines() if l.startswith("- [")]
+    # 1) sans liste validée : relevé local seulement, ZÉRO demande
     code, sortie = lancer("--releve", RELEVE)                                           # sans mode : --simuler par défaut
-    verifier("simuler (défaut) : code 0", code == 0, sortie)
+    av = open(VALIDER).read() if os.path.exists(VALIDER) else ""
+    P0 = {L["fichier"]: L for L in json.load(open(SORTIE + "/PROPOSITIONS.json"))["lignes"]}
+    verifier("sans liste : code 0 et ZÉRO demande à la base de fiches", code == 0 and recues() == [] and "AUCUNE demande envoyée" in sortie and "0 demande(s)" in sortie, sortie)
+    verifier("sans liste : A-VALIDER.txt écrit, 12 titres candidats, aucun coché", len(cases(av)) == 12 and all(l.startswith("- [ ] ") for l in cases(av)), av)
+    verifier("sans liste : ni personnel, ni bonus, ni série, ni privé parmi les candidats",
+             not any(m in av for m in ("Prenom", "Spectacle", "Casino", "Episode", "Ma Série", "Secret", "Cache (1998)", "Invisible", "Privés", "Coffre-prive")), av)
+    verifier("sans liste : rien d'identifié, c'est dit, rien de cochable", all(L["confiance"] != "sûr" and L["action"] == "laisser" for L in P0.values())
+             and "non cherché" in P0["Tri/Inception (2010).avi"]["raison"] and "- [" not in open(SORTIE + "/CHOIX.md").read())
+    code, sortie = lancer("--chercher-valides", "--releve", RELEVE)
+    verifier("option seule, rien de coché : toujours zéro demande", code == 0 and recues() == [], sortie)
+    # 2) deux titres cochés, et des coches qui ne doivent jamais partir (personnel, bonus, série, clé inconnue, titre retouché)
+    cle0 = lambda k: P0[k]["cle"]
+    perso = "Documentaires/Fête/2001-02-03 10.00.00 Spectacle Prenom ecole.avi"
+    L2 = []
+    for l in av.splitlines():
+        if cle0("Tri/Inception (2010).avi") in l or cle0("01 - Disney/Tarzan.avi") in l:
+            l = l.replace("- [ ]", "- [x]")
+        elif cle0("Tri/Mon.Film.Rare.2015.MULTi.1080p.BluRay.x264.mkv") in l:
+            l = l.replace("- [ ]", "- [x]").replace("Mon Film Rare", "Autre Chose Glissee")
+        L2.append(l)
+    L2 += ["- [x] %s | Spectacle Prenom ecole | 2001 | %s" % (cle0(perso), perso),
+           "- [x] %s | Casino Royale | - | bonus" % cle0("Action/Coffret/BONUS/JB21. Casino Royale [BONUS][1080p].mkv"),
+           "- [x] %s | Ma Série | - | serie" % cle0("Ma Série/Episode 5 - Titre.mkv"),
+           "- [x] deadbeef | Secret | 1999 | Dossier privé 1/Secret (1999).mkv"]
+    open(VALIDER, "w").write("\n".join(L2) + "\n")
+    code, sortie = lancer("--simuler", "--chercher-valides", "--releve", RELEVE)
+    verifier("liste cochée : seuls les titres cochés partent (Inception, Tarzan)", code == 0 and sorted(set(recues())) == ["Inception", "Inception 2010", "Tarzan"], recues())
+    verifier("liste cochée : personnel coché refusé, et c'est dit", "refusé  ligne cochée %s : ressemble à un enregistrement personnel" % cle0(perso) in sortie
+             and not any("Prenom" in t or "Spectacle" in t for t in recues()), sortie)
+    verifier("liste cochée : bonus, série, clé inconnue et titre retouché refusés (5 refus)", sortie.count("refusé  ligne cochée ") == 5
+             and all(m in sortie for m in ("bonus ou extrait", "série", "clé inconnue", "n'est pas celui du relevé"))
+             and not any(m in t for t in recues() for m in ("Casino", "Ma S", "Secret", "Autre Chose", "Mon Film Rare")), sortie)
+    av2 = open(VALIDER).read()
+    verifier("liste cochée : les deux coches justes sont gardées, les lignes forgées ou retouchées ne restent pas",
+             len(cases(av2)) == 12 and sum(l.startswith("- [x] ") for l in cases(av2)) == 2 and "deadbeef" not in av2 and "Prenom" not in av2 and "Autre Chose" not in av2, av2)
+    n2 = len(recues())
+    code, sortie = lancer("--releve", RELEVE)
+    verifier("retour au défaut : coches gardées mais aucune demande de plus", code == 0 and len(recues()) == n2
+             and sum(l.startswith("- [x] ") for l in cases(open(VALIDER).read())) == 2, sortie)
+    # 3) tout coché : le reste de l'essai porte sur les propositions complètes
+    tout = open(VALIDER).read().replace("- [ ]", "- [x]")
+    open(VALIDER, "w").write(tout)
+    code, sortie = lancer("--chercher-valides", "--releve", RELEVE)
+    verifier("simuler (tout validé) : code 0", code == 0, sortie)
     P = {L["fichier"]: L for L in json.load(open(SORTIE + "/PROPOSITIONS.json"))["lignes"]}
     md, ch = open(SORTIE + "/PROPOSITIONS.md").read(), open(SORTIE + "/CHOIX.md").read()
     verifier("simuler : 17 fichiers absents de Kodi (14 films, 3 série)", len(P) == 17 and sum(L["genre"] == "serie" for L in P.values()) == 3, sorted(P))
@@ -143,7 +192,6 @@ try:
     verifier("extrait : exact mais trop court, laissé", conf("Tri/Extrait Court.mkv")[:2] == ("probable", "laisser"), P["Tri/Extrait Court.mkv"])
     verifier("bonus : laissé, sans identification", conf("Action/Coffret/BONUS/JB21. Casino Royale [BONUS][1080p].mkv") == ("inconnu", "laisser", None))
     verifier("inconnu : aucune fiche", conf("Documentaires/Ballet Rien Du Tout.mp4") == ("inconnu", "laisser", None))
-    perso = "Documentaires/Fête/2001-02-03 10.00.00 Spectacle Prenom ecole.avi"
     demandes = open(FAUX + ".demandes").read()
     verifier("personnel : laissé, et jamais demandé à la base de fiches", conf(perso) == ("inconnu", "laisser", None) and "Prenom" not in demandes and "Spectacle" not in demandes, demandes)
     verifier("bonus et séries : jamais demandés non plus", "Casino" not in demandes and "Episode" not in demandes and "Ma S" not in demandes, demandes)
@@ -209,7 +257,7 @@ try:
     code, sortie = lancer("--appliquer")
     rare = FILMS + "/Tri/Mon.Film.Rare.2015.MULTi.1080p.BluRay.x264.nfo"
     verifier("appliquer (2e lot) : écrit", code == 0 and os.path.exists(rare), sortie)
-    open(rare, "a").write("retouche de jmorin\n")
+    open(rare, "a").write("retouche à la main\n")
     code, sortie = lancer("--retour")
     verifier("retour : un nfo modifié depuis est laissé", code == 0 and os.path.exists(rare) and "modifié depuis" in sortie, sortie)
     verifier("retour : aucun média touché", etat_medias() == avant)

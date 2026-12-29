@@ -13,7 +13,7 @@ mkvpropedit pour les pannes. Le vrai /usr/bin/mkvpropedit et le vrai /usr/bin/mk
 5. français gravé : sous-titres jamais touchés ; non-mkv, lien, lien dur jamais touchés
 6. pannes : mkvpropedit qui change autre chose -> retour immédiat réussi ; changement non réparable -> arrêt dit haut et fort
 7. --retour JOURNAL : drapeaux d'avant remis, refus si le fichier a changé depuis
-8. le code : une seule commande d'écriture, aucune unité systemd
+8. le code : une seule commande d'écriture, une seule unité systemd (le lot de nuit borné)
 usage : python3 -I pistes-defaut-corriger-test.py"""
 import http.server, importlib.util, json, os, shutil, subprocess, sys, tempfile, threading, wave
 
@@ -475,8 +475,9 @@ verif("ni réencodage, ni remux, ni copie, ni suppression, ni renommage", not an
 verif("aucune écriture vers Radarr, Sonarr, Bazarr (GET seulement) ni vers la box (Player.GetActivePlayers seulement)", ECRITURES == []
       and "urllib" not in code and code.count(".rpc(") == 1 and 'rpc("Player.GetActivePlayers"' in code, ECRITURES)
 verif("--limite obligatoire avec --appliquer", "exige --limite" in code)
-unites = [f for f in os.listdir(SCRIPTS) + os.listdir(os.path.join(SCRIPTS, "qualite")) if "pistes-defaut-corriger" in f and f.endswith((".service", ".timer"))]
-verif("aucune unité systemd : outil manuel", unites == [], unites)
+# pistes-nuit-20261229 : l'outil a désormais UNE unité, le lot de nuit borné (essai : pistes-defaut-lot-test.py) ; aucune autre ne le lance
+unites = sorted(f for f in os.listdir(SCRIPTS) if f.endswith(".service") and "pistes-defaut-corriger.py" in open(os.path.join(SCRIPTS, f), encoding="utf-8").read())
+verif("une seule unité systemd lance l'outil : le lot de nuit borné (--nuit --limite)", unites == ["media-pistes-defaut-lot.service"], unites)
 verif("fins de ligne LF", "\r" not in src)
 
 if not os.environ.get("ESSAI_GARDER"): shutil.rmtree(T, ignore_errors=True)

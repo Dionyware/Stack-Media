@@ -40,6 +40,8 @@ import datetime, json, os, random, re, shutil, subprocess, sys, time
 ICI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ICI)
 import qualite_lib as Q          # noqa: E402
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # scripts/ : lib_commun (attente-unite-en-cours-20261229)
+import lib_commun as lc         # noqa: E402
 
 MARQUEUR = 'dv-cm-20261224'
 PILE = '/srv/media-stack'
@@ -52,6 +54,7 @@ CONTENEURS_LECTURE = ('media-samba', 'media-stream', 'media-mobile-flux')
 SEUIL_LECTURE_OCTETS_S = 300_000       # 300 ko/s ≈ 2,4 Mb/s : la plus petite lecture vidéo dépasse ce débit
 UNITES_TRANSFERT = ('deplacement-wd-20261224', 'media-rapatriement', 'media-integrite', 'media-remplacements-langue',
                     'media-ecoute-langues', 'media-qualite-preuve', 'media-sauvegarde', 'media-trident-hebdo', 'media-qualite-inventaire')
+ATTENTE_TRANSFERT_S = 600          # attente-unite-en-cours-20261229 : 10 min au plus par passage devant un transfert en cours
 GRAINE = 20261224
 IMAGE_MI = 'media-dovi:2'          # scripts/qualite/sonde-media-dovi2/Dockerfile : media-dovi:1 + MediaInfo
 
@@ -599,12 +602,14 @@ def deplacement_actif():
         return False, set()
     noms = set((e.get('series') or {}).keys())
     fini = all(v.get('etape') == 'fait' for v in (e.get('series') or {}).values())
-    actif = subprocess.run(['systemctl', 'is-active', '--quiet', 'deplacement-wd-20261224'], timeout=20).returncode == 0
+    actif = lc.unite_en_cours('deplacement-wd-20261224')
     return (actif or not fini), noms
 
 
 def transfert_en_cours(unites=UNITES_TRANSFERT, actif=None):
-    actif = actif or (lambda u: subprocess.run(['systemctl', 'is-active', '--quiet', u], timeout=20).returncode == 0)
+    # attente-unite-en-cours-20261229 : is-active ne voyait pas un oneshot en cours (toutes ces unités le sont) ; une unité qui ne fait
+    # qu'attendre un verrou flock n'est pas comptée (lc.unite_en_cours)
+    actif = actif or lc.unite_en_cours
     for u in unites:
         if actif(u):
             return f'transfert ou lecture de fond en cours ({u})'
@@ -986,7 +991,7 @@ def principal(a):
                     e.setdefault('signalements', []).append({'code': 'hybride-l5', 'gravite': 'a-regarder',
                                                              'texte': f"hybride : cadre L5 {h['l5']} différent du cadre mesuré {h['cadre']}"})
                 ecrire_inventaire(inv)
-    faits = 0
+    faits = attendu = 0
     for i, c in enumerate(choix):
         if limite and datetime.datetime.now() >= limite:
             Q.log(f'heure limite {jusqua} atteinte : arrêt ({faits} lu(s))'); break
@@ -994,6 +999,14 @@ def principal(a):
         if g and g.startswith('lecture en cours'):
             Q.log(f'{g} : nouvelle vérification dans 60 s')
             time.sleep(60)
+            g = gardes()
+        # attente-unite-en-cours-20261229 : la garde des transferts voit enfin les tâches en cours (rapatriement de *:35, sauvegarde de
+        # 04:30) : un passage court ne doit pas faire sauter la nuit. Attente BORNÉE (ATTENTE_TRANSFERT_S en tout par passage, pas de 60 s,
+        # jamais au-delà de l'heure limite), puis arrêt propre comme avant. Aucune de ces tâches n'attend dv-cm.
+        while g and g.startswith('transfert') and attendu < ATTENTE_TRANSFERT_S and not (limite and datetime.datetime.now() >= limite):
+            Q.log(f'{g} : nouvelle vérification dans 60 s (attente {attendu // 60}/{ATTENTE_TRANSFERT_S // 60} min)')
+            time.sleep(60)
+            attendu += 60
             g = gardes()
         if g:
             Q.log(f'arrêt du passage : {g} ({faits} lu(s))'); break

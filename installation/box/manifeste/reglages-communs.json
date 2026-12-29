@@ -46,7 +46,7 @@
   "system.playlistspath": "special://profile/playlists/"
  },
  "principal": {
-  "videolibrary.showunwatchedplots": "0,2",
+  "videolibrary.showunwatchedplots": "0,1,2",
   "videolibrary.showemptytvshows": false,
   "locale.audiolanguage": "English",
   "locale.subtitlelanguage": "French",

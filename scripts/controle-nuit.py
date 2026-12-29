@@ -216,7 +216,7 @@ ETATS_BLOQUES = ("importBlocked", "importFailed", "failedPending")
 def imports_bloques(records, maintenant=None):
     """Éléments de la file de Radarr ou Sonarr bloqués depuis plus de IMPORT_BLOQUE_H heures -> titres (50 caractères, raison courte).
     Bloqué = état importBlocked / importFailed / failedPending, statut « error », ou (chaine-nuit-perf-20261228) importPending avec le
-    statut « warning » : l'import attend une action qui ne viendra pas seule. Cas réel du 28/12 : « Boruto Naruto - Film.mkv », en
+    statut « warning » : l'import attend une action qui ne viendra pas seule. Cas réel du 28/12 : un film au nom illisible (« Série Fictive - Film.mkv » dans les essais), en
     importPending / warning (« Unable to parse file ») depuis 03:14, que le contrôle disait « rien de bloqué »."""
     limite = (datetime.datetime.utcfromtimestamp(maintenant or time.time()) - datetime.timedelta(hours=IMPORT_BLOQUE_H)).strftime("%Y-%m-%dT%H:%M")
     bloques = []

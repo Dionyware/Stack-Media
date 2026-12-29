@@ -1,5 +1,6 @@
-# chaine-langues-20261228 (audit du 28/12) : origine = scripts/media-bazarr-arrivees.service du dépôt, à copier dans /etc/systemd/system/
-# APRÈS la fusion. PROPOSÉ, NON INSTALLÉ. Retour : python3 -I /srv/media-stack/scripts/bazarr-arrivees.py --retour
+# chaine-langues-20261228 (audit du 28/12) : origine = scripts/media-bazarr-arrivees.service du dépôt, copiée dans /etc/systemd/system/.
+# INSTALLÉE le 28/12/2026 avec l'accord du propriétaire (minuterie active). Retour : python3 -I /srv/media-stack/scripts/bazarr-arrivees.py --retour
+# (= systemctl disable --now media-bazarr-arrivees.timer ; les sous-titres déjà posés restent).
 [Unit]
 Description=Sous-titres a l'arrivee : recherche Bazarr ciblee pour les films et episodes arrives depuis moins de 6 h (3 par passage, 40 par jour)
 Documentation=file:///srv/media-stack/scripts/bazarr-arrivees.py

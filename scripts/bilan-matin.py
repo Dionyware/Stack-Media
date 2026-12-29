@@ -262,7 +262,12 @@ def signalements_ligne(debut, fichier=None):
 def sante(debut, maintenant):
     s = {}
     t = lire_json("/var/lib/media-tests-nuit/dernier.json") or {}
-    s["tests"] = None if not t or maintenant - t.get("quand", 0) > 30 * 3600 else (t.get("total", 0), len(t.get("rouges") or []), t.get("rouges") or [])
+    # bilan-juste-20261229 : 4e élément = séries rouges que le lanceur range dans la catégorie « données-réelles » (elles lisent la vraie
+    # médiathèque : leur rouge vient des données, pas du code) ; état d'avant ce chantier (sans cette catégorie) : liste vide
+    s["tests"] = None if not t or maintenant - t.get("quand", 0) > 30 * 3600 else (
+        t.get("total", 0), len(t.get("rouges") or []), t.get("rouges") or [],
+        sorted(x.get("nom") for x in t.get("series") or [] if isinstance(x, dict) and not x.get("ok") and x.get("categorie") == CATEGORIE_DONNEES
+               and x.get("nom") in (t.get("rouges") or [])))
     a = sorted(f for f in glob.glob("/var/lib/media-sauvegardes/media-config-*.tar.zst*") if not f.endswith(".sha256"))
     s["sauvegarde_age_h"] = None if not a else (maintenant - os.path.getmtime(a[-1])) / 3600
     etat = (open("/var/lib/media-bilan/config-restauration.etat", encoding="utf-8").read() if os.path.exists("/var/lib/media-bilan/config-restauration.etat") else "")
@@ -457,6 +462,80 @@ def memoire_lire():
     return lire_json(ETAT + "/points.json") or {}
 
 
+# ------------------------------------------------------------------------------------------------ essais rouges (bilan-juste-20261229)
+# Du 25 au 28/12, « tests en rouge » a été le seul point « À regarder » quatre matins de suite, avec des essais différents chaque fois
+# (un essai cassé par un chantier en cours, réparé le jour même) : le seul point d'action du bilan perdait sa valeur. Trois cas, d'après
+# l'état du lanceur (scripts/tests/tout-lancer.py, dernier.json) et la mémoire des points (points.json, clés « essai:<nom> ») :
+#   (i)   rouge au moins ESSAIS_SUITE_MIN matins de suite : point « À regarder », essai nommé, avec le nombre de nuits ;
+#   (ii)  rouge ce matin seulement : mention dans la ligne « Santé », sans point d'action ;
+#   (iii) série de la catégorie « données-réelles » du lanceur (elle lit la vraie médiathèque : le rouge vient des données, pas du code) :
+#         mention dans « Santé » avec la date du premier matin, jamais un point d'action « tests en rouge ».
+# La suite se compte de matin en matin, sur ce que le bilan a lu : une nuit sans passage des essais la remet à zéro. Tant que la mémoire
+# ne dit pas que les essais ont été lus la veille (clé ESSAIS_SUIVIS : premier matin après la pose, nuit sans passage), le bilan dit
+# « rouge cette nuit » sans « seulement » : il ne prétend pas savoir ce qu'il n'a pas lu.
+CATEGORIE_DONNEES = "données-réelles"    # même nom que dans scripts/tests/tout-lancer.py (CATEGORIES)
+ESSAIS_SUITE_MIN = 2
+ESSAI_CLE = "essai:"
+ESSAIS_SUIVIS = "essais-suivis"          # clé de points.json : dernier matin où l'état des essais a été lu
+
+
+def essais_rouges(tests, mem, hier, aujourdhui):
+    """tests = s["tests"] (total, nombre de rouges, noms[, noms « données réelles »]) -> {"suite": [(nom, matins de suite, premier jour)],
+    "nuit": [noms], "donnees": [(nom, premier jour)], "veille_lue": bool, "memoire": {clé: {"premier", "dernier", "n"}}}. Pur."""
+    out = {"suite": [], "nuit": [], "donnees": [], "veille_lue": False, "memoire": {}}
+    if not tests:
+        return out
+    sv = (mem or {}).get(ESSAIS_SUIVIS) or {}
+    encore = sv.get("dernier") in (hier, aujourdhui)
+    out["veille_lue"] = sv.get("dernier") == hier or (sv.get("dernier") == aujourdhui and sv.get("n", 1) > 1)
+    out["memoire"][ESSAIS_SUIVIS] = dict(sv) if sv.get("dernier") == aujourdhui else {
+        "premier": sv["premier"] if encore else aujourdhui, "dernier": aujourdhui, "n": (sv.get("n", 1) + 1) if encore else 1}
+    donnees = set(tests[3]) if len(tests) > 3 else set()
+    for nom in dict.fromkeys(tests[2] or []):
+        k, m = ESSAI_CLE + nom, (mem or {}).get(ESSAI_CLE + nom)
+        if m and m.get("dernier") == aujourdhui:           # deuxième passage le même jour (--forcer) : même réponse qu'au premier
+            e = dict(m)
+        else:
+            suite = bool(m) and m.get("dernier") == hier
+            e = {"premier": m["premier"] if suite else aujourdhui, "dernier": aujourdhui, "n": (m.get("n", 1) + 1) if suite else 1}
+        out["memoire"][k] = e
+        if nom in donnees:
+            out["donnees"].append((nom, e["premier"]))
+        elif e["n"] >= ESSAIS_SUITE_MIN:
+            out["suite"].append((nom, e["n"], e["premier"]))
+        else:
+            out["nuit"].append(nom)
+    out["suite"].sort(key=lambda x: -x[1])                 # le plus ancien d'abord
+    return out
+
+
+def essais_textes(er, aujourdhui):
+    """Résultat d'essais_rouges() -> (détail pour la ligne « Santé » ou "", texte du point « À regarder » ou None). Pur."""
+    jm = lambda j: "%s/%s" % (j[8:10], j[5:7])
+    det = []
+    if er["nuit"]:
+        det.append("%s cette nuit%s : %s" % ("rouge" if len(er["nuit"]) == 1 else "rouges", " seulement" if er.get("veille_lue") else "",
+                                             liste_courte(er["nuit"], 3)))
+    for nom, premier in er["donnees"]:
+        det.append("%s : écart dans la médiathèque réelle, pas dans le code%s" % (nom, " (depuis le %s)" % jm(premier) if premier != aujourdhui else ""))
+    action = None
+    if len(er["suite"]) == 1:
+        action = "tests en rouge %d nuits de suite : %s" % (er["suite"][0][1], er["suite"][0][0])
+    elif er["suite"]:
+        action = "tests en rouge plusieurs nuits de suite : %s" % liste_courte(["%s (%d nuits)" % (nom, n) for nom, n, _ in er["suite"]], 3)
+    return " ; ".join(det), action
+
+
+def memoire_essais_ecrire(memoire_essais):
+    """Bilan unique (sans profils) : range les clés « essai:… » du jour dans points.json sans toucher aux autres points. Écriture atomique."""
+    pts = {k: v for k, v in (lire_json(ETAT + "/points.json") or {}).items() if not k.startswith(ESSAI_CLE) and k != ESSAIS_SUIVIS}
+    pts.update(memoire_essais)
+    os.makedirs(ETAT, mode=0o700, exist_ok=True)
+    with open(ETAT + "/points.json.tmp", "w", encoding="utf-8") as f:
+        json.dump(pts, f, ensure_ascii=False, indent=1)
+    os.replace(ETAT + "/points.json.tmp", ETAT + "/points.json")
+
+
 SOURCES = ("messages", "arr", "langue", "sante", "calendrier", "foyer")   # ordre d'affichage des lectures manquantes
 
 
@@ -480,7 +559,8 @@ CHAINE_DOSSIER = os.environ.get("BILAN_MATIN_CHAINE", ETAT + "/chaine")
 CHAINE_DELAI_S = 45                      # durée maximale du relevé des délais (d'habitude 3 à 6 s)
 CHAINE_GARDE_J = 40                      # traces gardées
 CHAINE_COUVERTURE = os.environ.get("BILAN_MATIN_COUVERTURE", "/var/lib/media-st-couverture/couverture.json")
-CHAINE_COUVERTURE_MAX_H = 36             # rapport de couverture (chaque matin à 07:40) ignoré au-delà
+CHAINE_COUVERTURE_MAX_H = 36             # rapport de couverture ignoré au-delà (chaque matin à 07:15, avant le bilan : bilan-juste-20261229 ;
+                                         # avant : 07:40, soit après le bilan, qui lisait le rapport de la veille sans le dire)
 CHAINE_ECRIRE = [False]                  # mis à vrai par main() pour un vrai envoi (--envoyer sans --essai) : collecter() garde sa signature
 
 
@@ -521,10 +601,13 @@ def chaine_delais(maintenant, ecrire=False, dossier=None, commande=None):
 
 
 def chaine_couverture(maintenant, fichier=None):
-    """Rapport de st-couverture.py -> {"film": {"conforme", "repli", "manque"}, "episode": {…}} ; None s'il est absent, illisible ou trop vieux."""
+    """Rapport de st-couverture.py -> {"film": {"conforme", "repli", "manque"}, "episode": {…}, "veille": None ou « JJ/MM »} ; None s'il est
+    absent, illisible ou trop vieux. "veille" (bilan-juste-20261229) : jour du rapport quand il n'est pas du jour (passage du matin manqué
+    ou pas encore fait) : la ligne le dit au lieu de présenter un vieux relevé comme celui du matin."""
     f = fichier or CHAINE_COUVERTURE
     try:
-        if maintenant - os.path.getmtime(f) > CHAINE_COUVERTURE_MAX_H * 3600:
+        ecrit = os.path.getmtime(f)
+        if maintenant - ecrit > CHAINE_COUVERTURE_MAX_H * 3600:
             return None
     except OSError:
         return None
@@ -533,7 +616,10 @@ def chaine_couverture(maintenant, fichier=None):
     for l in (j.get("lignes") or []) if isinstance(j, dict) else []:
         if isinstance(l, dict) and l.get("genre") in c and l.get("niveau") in c[l["genre"]]:
             c[l["genre"]][l["niveau"]] += 1
-    return c if any(sum(v.values()) for v in c.values()) else None
+    if not any(sum(v.values()) for v in c.values()):
+        return None
+    c["veille"] = time.strftime("%d/%m", time.localtime(ecrit)) if time.strftime("%Y%m%d", time.localtime(ecrit)) < time.strftime("%Y%m%d", time.localtime(maintenant)) else None
+    return c
 
 
 def chaine_matin(maintenant, ecrire=False):
@@ -565,7 +651,7 @@ def ligne_chaine(c):
     cv = c.get("couverture") or {}
     genres = [(nom, cv[g]) for g, nom in (("film", "films"), ("episode", "épisodes")) if sum((cv.get(g) or {}).values())]
     if genres:
-        bouts.append("couverture : " + " ; ".join("%s %d conformes, %d en repli, %d en manque" % (nom, v["conforme"], v["repli"], v["manque"])
+        bouts.append("couverture%s : " % (" (relevé du %s)" % cv["veille"] if cv.get("veille") else "") + " ; ".join("%s %d conformes, %d en repli, %d en manque" % (nom, v["conforme"], v["repli"], v["manque"])
                                                   for nom, v in genres))
     return "Chaîne : %s." % " ; ".join(bouts) if bouts else None
 
@@ -723,11 +809,16 @@ def composer(d):
     # 4. santé, en une ligne
     sant, action, calmes = [], [], []
     tests = s.get("tests")
+    _t = datetime.datetime.fromtimestamp(d.get("fin") or time.time())
+    er = essais_rouges(tests, d.get("memoire"), (_t - datetime.timedelta(days=1)).strftime("%Y-%m-%d"), _t.strftime("%Y-%m-%d"))
     if tests:
-        total, rouges, noms = tests
-        sant.append("tests %d/%d" % (total - rouges, total) if rouges else "tests OK")
-        if rouges:
-            action.append((4, "tests en rouge (%s)" % liste_courte(noms, 2), "accueil"))
+        total, rouges = tests[0], tests[1]
+        # bilan-juste-20261229 : seul un essai rouge plusieurs nuits de suite est un point « À regarder » (nommé) ; rouge d'une nuit ou
+        # rouge venu des données réelles : mention ici, sans point d'action (avant : « tests en rouge (…) » chaque matin)
+        detail, act = essais_textes(er, _t.strftime("%Y-%m-%d"))
+        sant.append(("tests %d/%d" % (total - rouges, total) + (" (%s)" % detail if detail else "")) if rouges else "tests OK")
+        if act:
+            action.append((4, act, "accueil"))
     else:
         sant.append("tests : pas de passage")
         action.append((4, "les tests de la nuit n'ont pas tourné", "accueil"))
@@ -839,7 +930,7 @@ def composer(d):
         L = resserrer(L)
     return {"titre": titre, "texte": "\n".join(L), "categorie": categorie, "lien": lien, "action": action[0][1] if action else None,
             # bilan-profils-20261224 : pièces reprises telles quelles par composer_profil()
-            "pieces": {"sant": sant, "actions": action, "avoir": avoir, "manuels": act_manuels, "copies": copies, "replis": replis,
+            "pieces": {"essais": er, "sant": sant, "actions": action, "avoir": avoir, "manuels": act_manuels, "copies": copies, "replis": replis,
                        "annules": annules, "demandes": demandes, "calmes": [x.get("nom") or "?" for x in calmes],
                        "incidents": [l for l in L if l.startswith("Disque ")], "garde": [l for l in L if l.startswith("Remplacements « meilleure version » suspendus")]}}
 
@@ -1063,9 +1154,11 @@ def ranger_avoir(avoir):
 def partie_admin(d, hier, aujourdhui):
     """Lignes réservées à l'administrateur : (lignes pondérées, nombre d'actions montrées, lien, mémoire des points mise à jour, action).
     Mémoire : un point sans urgence déjà dit la veille n'est plus « à regarder » ni « à voir » : il passe en « Déjà signalé (depuis le …) »
-    et n'est redit normalement qu'une fois par semaine. Les urgences (disque, conteneurs, sauvegarde, tâche en échec) sont toujours dites."""
+    et n'est redit normalement qu'une fois par semaine. « Tests en rouge N nuits de suite » suit la même règle : « À regarder » le matin où
+    la suite est atteinte (ou quand la liste des essais change), puis « Déjà signalé », toujours nommé (bilan-juste-20261229). Les urgences (disque, conteneurs, sauvegarde, tâche en échec) sont toujours dites."""
     b = composer(d)
     pc, mem, nouv = b["pieces"], d.get("memoire") or {}, {}
+    nouv.update(pc["essais"]["memoire"])                  # bilan-juste-20261229 : suite de matins de chaque essai rouge (clés « essai:<nom> »)
     anomalies = [x for x in pc["sant"] if not re.match(SANTE_NORMALE, x)]
     tr = (d.get("sante") or {}).get("trident")
     if tr and tr[1] < SEUIL_TRIDENT_DIT_GO and not any("Trident" in a for a in anomalies):
@@ -1346,6 +1439,8 @@ def main(a):
             return 0
         ok = lc.ntfy(b["titre"], b["texte"], categorie=b["categorie"], ouvrir=b["lien"], regrouper=False)
         historique(b, ok, maintenant)
+        if ok and "--essai" not in a:                    # bilan-juste-20261229 : sans profils, la suite des essais rouges est gardée quand même
+            memoire_essais_ecrire(b["pieces"]["essais"]["memoire"])
         print("ntfy :", "envoyé" if ok else "ÉCHEC de l'envoi")
         return 0 if ok else 1
     plan = plan_envoi(d, etat, anciens_chiffres(maintenant), True if "--dimanche" in a else None)

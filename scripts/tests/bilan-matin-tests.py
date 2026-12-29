@@ -272,8 +272,24 @@ with tempfile.TemporaryDirectory() as t:
     fc = os.path.join(t, "couverture.json")
     _json.dump({"date": "x", "lignes": [{"genre": "film", "niveau": "conforme"}, {"genre": "film", "niveau": "manque"}, {"genre": "episode", "niveau": "repli"},
                                         {"genre": "autre", "niveau": "conforme"}, {"genre": "film", "niveau": "?"}, "x"]}, open(fc, "w"))
-    verifier("couverture : comptes par genre et par niveau", B.chaine_couverture(_time.time(), fc) == {
-        "film": {"conforme": 1, "repli": 0, "manque": 1}, "episode": {"conforme": 0, "repli": 1, "manque": 0}})
+    verifier("couverture : comptes par genre et par niveau ; rapport du jour : pas de mention", B.chaine_couverture(_time.time(), fc) == {
+        "film": {"conforme": 1, "repli": 0, "manque": 1}, "episode": {"conforme": 0, "repli": 1, "manque": 0}, "veille": None})
+    # bilan-juste-20261229 : un rapport qui n'est pas du jour (passage du matin manqué) est daté dans la ligne, jamais présenté comme neuf
+    _hier = datetime.datetime(2026, 12, 28, 7, 40).timestamp()
+    os.utime(fc, (_hier, _hier))
+    cv_h = B.chaine_couverture(datetime.datetime(2026, 12, 29, 7, 30).timestamp(), fc)
+    verifier("couverture : rapport de la veille (07:40) lu à 07:30 -> daté « relevé du 28/12 »", cv_h and cv_h["veille"] == "28/12"
+             and B.ligne_chaine({"delais": None, "couverture": cv_h}) == "Chaîne : couverture (relevé du 28/12) : films 1 conformes, 0 en repli, 1 en manque ; "
+             "épisodes 0 conformes, 1 en repli, 0 en manque.")
+    _matin = datetime.datetime(2026, 12, 29, 7, 16).timestamp()
+    os.utime(fc, (_matin, _matin))
+    cv_j = B.chaine_couverture(datetime.datetime(2026, 12, 29, 7, 30).timestamp(), fc)
+    verifier("couverture : rapport de 07:16 lu à 07:30 -> du jour, sans mention", cv_j and cv_j["veille"] is None
+             and "relevé" not in B.ligne_chaine({"delais": None, "couverture": cv_j}))
+    verifier("minuterie de la couverture : avant celle du bilan du matin (fichiers du dépôt)",
+             re.search(r"OnCalendar=\*-\*-\* (\d\d:\d\d)", open(SCRIPTS + "/media-st-couverture.timer", encoding="utf-8").read()).group(1)
+             < re.search(r"OnCalendar=\*-\*-\* (\d\d:\d\d)", open(SCRIPTS + "/media-bilan-matin.timer", encoding="utf-8").read()).group(1))
+    os.utime(fc)
     verifier("couverture : rapport de plus de 36 h, absent ou illisible -> None", B.chaine_couverture(_time.time() + 37 * 3600, fc) is None
              and B.chaine_couverture(_time.time(), t + "/absent.json") is None
              and (open(fc, "w").write("pas du JSON"), B.chaine_couverture(_time.time(), fc))[1] is None)
@@ -288,6 +304,86 @@ with tempfile.TemporaryDirectory() as t:
     verifier("bilan unique d'avant : inchangé (pas de ligne « Chaîne »)", "Chaîne" not in B.composer(faits(chaine={"delais": None, "couverture": CV}))["texte"])
     verifier("simulation : la trace n'est demandée qu'à un vrai envoi", 'CHAINE_ECRIRE[0] = a[0] == "--envoyer" and "--essai" not in a'
              in open(SCRIPTS + "/bilan-matin.py", encoding="utf-8").read() and B.CHAINE_ECRIRE == [False])
+
+# ------------------------------------------------------------------ bilan-juste-20261229 : essais rouges (une nuit, plusieurs nuits, données réelles)
+H, A, AV = "2026-12-28", "2026-12-29", "2026-12-27"
+e = lambda premier, dernier, n: {"premier": premier, "dernier": dernier, "n": n}
+SV = {B.ESSAIS_SUIVIS: e(AV, H, 2)}                 # les essais ont été lus la veille : le bilan peut dire « seulement »
+er = B.essais_rouges((246, 1, ["pwa-lotd"]), {}, H, A)
+verifier("essai rouge, aucune mémoire : une nuit ; mémoire du jour posée (n = 1) avec le témoin de lecture",
+         er["nuit"] == ["pwa-lotd"] and not er["suite"] and not er["donnees"] and not er["veille_lue"]
+         and er["memoire"] == {"essai:pwa-lotd": e(A, A, 1), B.ESSAIS_SUIVIS: e(A, A, 1)})
+verifier("premier matin (veille jamais lue) : « rouge cette nuit », sans « seulement » ; aucun point",
+         B.essais_textes(er, A) == ("rouge cette nuit : pwa-lotd", None))
+er = B.essais_rouges((246, 1, ["pwa-lotd"]), SV, H, A)
+verifier("veille lue et verte : « rouge cette nuit seulement », aucun point ; témoin prolongé",
+         er["veille_lue"] and B.essais_textes(er, A) == ("rouge cette nuit seulement : pwa-lotd", None) and er["memoire"][B.ESSAIS_SUIVIS] == e(AV, A, 3))
+verifier("témoin vieux de deux jours (nuit sans passage) : pas de « seulement », témoin reparti",
+         B.essais_textes(B.essais_rouges((9, 1, ["a"]), {B.ESSAIS_SUIVIS: e(AV, AV, 1)}, H, A), A)[0] == "rouge cette nuit : a"
+         and B.essais_rouges((9, 1, ["a"]), {B.ESSAIS_SUIVIS: e(AV, AV, 1)}, H, A)["memoire"][B.ESSAIS_SUIVIS] == e(A, A, 1))
+verifier("tout vert : le témoin de lecture est posé quand même", B.essais_rouges((9, 0, []), {}, H, A)["memoire"] == {B.ESSAIS_SUIVIS: e(A, A, 1)})
+er = B.essais_rouges((246, 3, ["a", "b", "c"]), dict(SV, **{"essai:a": e(AV, H, 2), "essai:b": e(H, H, 1), "essai:c": e(AV, AV, 1), "essai:parti": e(AV, H, 2)}), H, A)
+verifier("rouge la veille aussi : suite (3 et 2 matins, le plus ancien d'abord) ; rouge avant-hier mais pas hier : repart d'une nuit",
+         er["suite"] == [("a", 3, AV), ("b", 2, H)] and er["nuit"] == ["c"] and er["memoire"]["essai:c"] == e(A, A, 1))
+verifier("un essai redevenu vert quitte la mémoire du jour", "essai:parti" not in er["memoire"] and set(er["memoire"]) == {"essai:a", "essai:b", "essai:c", B.ESSAIS_SUIVIS})
+verifier("plusieurs essais en suite : point nommé avec les nuits de chacun ; celui d'une nuit reste une mention",
+         B.essais_textes(er, A) == ("rouge cette nuit seulement : c", "tests en rouge plusieurs nuits de suite : a (3 nuits), b (2 nuits)"))
+verifier("un seul essai en suite : « N nuits de suite : nom »",
+         B.essais_textes(B.essais_rouges((9, 1, ["a"]), {"essai:a": e(AV, H, 2)}, H, A), A) == ("", "tests en rouge 3 nuits de suite : a"))
+verifier("deuxième passage le même jour (--forcer) : même réponse, la suite n'avance pas",
+         B.essais_rouges((9, 1, ["a"]), {"essai:a": e(H, A, 2)}, H, A)["memoire"]["essai:a"] == e(H, A, 2)
+         and B.essais_rouges((9, 1, ["a"]), {"essai:a": e(A, A, 1)}, H, A)["nuit"] == ["a"])
+er = B.essais_rouges((246, 2, ["listes-regles", "vus"], ["listes-regles"]), {"essai:listes-regles": e(AV, H, 2), "essai:vus": e(H, H, 1)}, H, A)
+verifier("données réelles : jamais dans la suite, même au 3e matin ; un essai du code à côté suit sa règle",
+         er["donnees"] == [("listes-regles", AV)] and er["suite"] == [("vus", 2, H)] and er["memoire"]["essai:listes-regles"]["n"] == 3)
+verifier("données réelles : dites à part avec la date du premier matin ; premier matin : sans date",
+         B.essais_textes(er, A) == ("listes-regles : écart dans la médiathèque réelle, pas dans le code (depuis le 27/12)", "tests en rouge 2 nuits de suite : vus")
+         and B.essais_textes(B.essais_rouges((9, 1, ["listes-regles"], ["listes-regles"]), {}, H, A), A)
+         == ("listes-regles : écart dans la médiathèque réelle, pas dans le code", None))
+verifier("pas de passage des essais : rien, pas même le témoin ; tout vert : aucun essai", B.essais_rouges(None, {"essai:a": e(H, H, 1)}, H, A)["memoire"] == {}
+         and {k: v for k, v in B.essais_rouges((9, 0, []), SV, H, A).items() if k not in ("memoire", "veille_lue")} == {"suite": [], "nuit": [], "donnees": []})
+FIN29 = datetime.datetime(2026, 12, 29, 7, 30).timestamp()
+san = lambda *t: dict(faits()["sante"], tests=t)
+b = B.composer(faits(fin=FIN29, sante=san(246, 1, ["listes-regles"], ["listes-regles"]), memoire={"essai:listes-regles": e(AV, H, 2)}))
+verifier("bilan : le rouge de listes-regles (3 films réels, 27 et 28/12) n'est plus le point à regarder",
+         b["action"] is None and "Rien à faire." in b["texte"] and "rien à faire" in b["titre"]
+         and "Santé : tests 245/246 (listes-regles : écart dans la médiathèque réelle, pas dans le code (depuis le 27/12)), sauvegarde OK" in b["texte"])
+b = B.composer(faits(fin=FIN29, sante=san(246, 5, ["garder-trident", "notifs-20261227", "c", "d", "e"]), memoire=SV))
+verifier("bilan : cinq essais rouges d'une seule nuit (matin du 28/12) : nommés en bref dans la santé, aucun point",
+         b["action"] is None and "tests 241/246 (rouges cette nuit seulement : garder-trident, notifs-20261227, c et 2 autres)" in b["texte"])
+b = B.composer(faits(fin=FIN29, sante=san(246, 2, ["kit-suite", "x"]), memoire=dict(SV, **{"essai:kit-suite": e(H, H, 1)})))
+verifier("bilan : essai rouge deux nuits de suite : point nommé ; l'autre reste une mention",
+         b["action"] == "tests en rouge 2 nuits de suite : kit-suite" and "À regarder : tests en rouge 2 nuits de suite : kit-suite." in b["texte"]
+         and "tests 244/246 (rouge cette nuit seulement : x)" in b["texte"] and b["titre"] == "Bilan du matin : 1 point à regarder")
+verifier("bilan : ancien état à trois éléments (jeux figés) toujours lu", "tests 16/18 (rouges cette nuit : vus, notes)"
+         in B.composer(faits(sante=san(18, 2, ["vus", "notes"])))["texte"])
+verifier("bilan : pas de passage des essais -> toujours un point", "les tests de la nuit n'ont pas tourné" in B.composer(faits(sante=dict(faits()["sante"], tests=None)))["texte"])
+# lecture de l'état du lanceur : séries rouges de la catégorie « données-réelles » ; état d'avant (sans cette catégorie) : aucune
+_lire, _now = B.lire_json, _time.time()
+_etat = {"quand": _now - 3600, "total": 3, "rouges": ["listes-regles", "vus"],
+         "series": [{"nom": "listes-regles", "ok": False, "code": 1, "categorie": "données-réelles"}, {"nom": "vus", "ok": False, "code": 1, "categorie": "faux-services"},
+                    {"nom": "notes", "ok": True, "code": 0, "categorie": "persistance"}, "x"]}
+try:
+    B.lire_json = lambda f: _etat if f == "/var/lib/media-tests-nuit/dernier.json" else _lire(f)
+    verifier("santé : 4e élément = séries rouges « données-réelles » de l'état du lanceur", B.sante(_now - 86400, _now)["tests"] == (3, 2, ["listes-regles", "vus"], ["listes-regles"]))
+    _etat["series"][0]["categorie"] = "unitaire"
+    verifier("santé : état écrit par l'ancien lanceur (listes-regles « unitaire ») : aucune série « données réelles »", B.sante(_now - 86400, _now)["tests"][3] == [])
+    _etat["quand"] = _now - 31 * 3600
+    verifier("santé : passage de plus de 30 h : pas de passage", B.sante(_now - 86400, _now)["tests"] is None)
+finally:
+    B.lire_json = _lire
+with tempfile.TemporaryDirectory() as t:
+    _anc, B.ETAT = B.ETAT, t
+    try:
+        _json.dump({"un point": e(H, H, 1), "essai:parti": e(H, H, 1), B.ESSAIS_SUIVIS: e(H, H, 1)}, open(t + "/points.json", "w"))
+        B.memoire_essais_ecrire({"essai:a": e(H, A, 2), B.ESSAIS_SUIVIS: e(H, A, 2)})
+        verifier("bilan unique : mémoire des essais rangée sans toucher aux autres points ; essai redevenu vert retiré",
+                 _json.load(open(t + "/points.json")) == {"un point": e(H, H, 1), "essai:a": e(H, A, 2), B.ESSAIS_SUIVIS: e(H, A, 2)} and os.listdir(t) == ["points.json"])
+    finally:
+        B.ETAT = _anc
+src_bm = open(SCRIPTS + "/bilan-matin.py", encoding="utf-8").read()
+verifier("mémoire des essais : écrite seulement à un vrai envoi réussi (jamais en simulation ni en essai)",
+         'if ok and "--essai" not in a:' in src_bm and src_bm.index("(simulation : rien envoyé, rien écrit ; bilan unique") < src_bm.index("memoire_essais_ecrire(b["))
 
 print("=> %d vérifications, %d échec(s)" % (N[0], len(ECHECS)))
 sys.exit(1 if ECHECS else 0)

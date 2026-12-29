@@ -178,7 +178,7 @@ verifier("alldebrid : ligne sans horodatage comptée comme récente", bs.classer
 G = 10**9
 def res_lect(octets, lecteurs, dernier=M - 60, **k):
     return dict({"octets": octets, "dernier": dernier, "par_heure": {"2026-12-28 09": octets}, "erreurs_rc": 0, "relus": [],
-                 "fichiers": [{"nom": "__all__/X/Princess.Mononoke.1997.MULTI.VFF.2160p.BluRay.REMUX.mkv", "octets": octets}],
+                 "fichiers": [{"nom": "__all__/X/Film.Invente.1997.MULTI.VFF.2160p.BluRay.REMUX.mkv", "octets": octets}],
                  "lecteurs": [{"qui": q, "octets": o, "vu": 5, "pairs": p} for q, o, p in lecteurs]}, **k)
 verifier("lectures : relevé absent -> orange", bs.juger_lectures_debrid(None, None, M)["etat"] == "orange")
 v = bs.juger_lectures_debrid(res_lect(42 * G, [("non attribué", 30 * G, []), ("media-bazarr (ffmpeg)", 12 * G, [])]), None, M)
@@ -189,7 +189,7 @@ verifier("lectures : 316 Go -> orange avec le premier lecteur", o["etat"] == "or
 verifier("lectures : seuil 150 Go (149 vert, 150 orange)", bs.juger_lectures_debrid(res_lect(149 * G, []), None, M)["etat"] == "vert"
          and bs.juger_lectures_debrid(res_lect(150 * G, []), None, M)["etat"] == "orange")
 verifier("lectures : détails (pair, veille, nom de fichier lisible, non masqué)", any("10.0.0.50" in d for d in o["details"])
-         and any("hier : 80" in d for d in o["details"]) and any("Princess Mononoke 1997" in d for d in o["details"]))
+         and any("hier : 80" in d for d in o["details"]) and any("Film Invente 1997" in d for d in o["details"]))
 verifier("lectures : relevé arrêté depuis 30 min -> orange", bs.juger_lectures_debrid(res_lect(1 * G, [], dernier=M - 1800), None, M)["etat"] == "orange")
 verifier("lectures : rien téléchargé -> vert", bs.juger_lectures_debrid(res_lect(0, []), None, M)["etat"] == "vert")
 DR = TMP + "/debrid-releve"
@@ -222,7 +222,7 @@ def DR(bloques=(), lents=(), erreurs=(), attente=0, ligne_=None):
             "ligne": ligne_ or "Demandes en route : aucune."}
 
 
-def BQ(age, nom="Boruto (2015)"):
+def BQ(age, nom="Série Fictive (2015)"):
     return {"app": "radarr", "nom": nom, "age_s": age, "raison": "nom de fichier illisible : le débrideur a rendu un autre nom",
             "quoi_faire": "voir la proposition d'import : scripts/qualite/import-noms-debrid.py --simuler", "download_id": "A" * 40}
 
@@ -230,16 +230,16 @@ def BQ(age, nom="Boruto (2015)"):
 d_ = bs.juger_demandes(DR(), M)
 verifier("demandes : rien en route -> vert « Aucune demande en route »", d_["etat"] == "vert" and d_["phrase"] == "Aucune demande en route."
          and d_["id"] == "demandes" and d_["titre"] == "Demandes en route")
-d_ = bs.juger_demandes(DR(attente=1, ligne_="Demandes en route : 1 en attente (Ebenezer (2026), 17 min)."), M)
+d_ = bs.juger_demandes(DR(attente=1, ligne_="Demandes en route : 1 en attente (Film Inventé (2026), 17 min)."), M)
 verifier("demandes : en attente, rien de bloqué -> vert, la ligne du relevé reprise", d_["etat"] == "vert"
-         and d_["phrase"] == "Rien de bloqué : 1 en attente (Ebenezer (2026), 17 min)." and "en attente : 1" in d_["details"])
-d_ = bs.juger_demandes(DR(bloques=[BQ(3600)], ligne_="Demandes en route : 1 bloquée (Boruto (2015), 1 h : nom de fichier illisible)."), M)
+         and d_["phrase"] == "Rien de bloqué : 1 en attente (Film Inventé (2026), 17 min)." and "en attente : 1" in d_["details"])
+d_ = bs.juger_demandes(DR(bloques=[BQ(3600)], ligne_="Demandes en route : 1 bloquée (Série Fictive (2015), 1 h : nom de fichier illisible)."), M)
 verifier("demandes : bloqué depuis 1 h -> encore vert (moins de 2 h)", d_["etat"] == "vert" and "depuis plus de 2 h" in d_["phrase"])
 verifier("demandes : bloqué depuis 2 h pile -> vert, 2 h 01 -> orange", bs.juger_demandes(DR(bloques=[BQ(7200)]), M)["etat"] == "vert"
          and bs.juger_demandes(DR(bloques=[BQ(7260)]), M)["etat"] == "orange")
 d_ = bs.juger_demandes(DR(bloques=[BQ(47089)]), M)
 verifier("demandes : bloqué depuis 13 h -> orange, titre, durée et raison courte", d_["etat"] == "orange"
-         and d_["phrase"] == "1 élément bloqué depuis 13 h : Boruto (2015) (nom de fichier illisible).")
+         and d_["phrase"] == "1 élément bloqué depuis 13 h : Série Fictive (2015) (nom de fichier illisible).")
 verifier("demandes : détail lisible (quoi faire non masqué, identifiant de téléchargement absent)",
          "à faire : voir la proposition d'import : import-noms-debrid.py --simuler" in d_["details"][0] and "…" not in d_["details"][0]
          and "AAAA" not in json.dumps(d_))
@@ -248,8 +248,8 @@ verifier("demandes : 24 h pile -> orange, au-delà -> rouge", bs.juger_demandes(
 d_ = bs.juger_demandes(DR(bloques=[BQ(3 * 3600, "Récent"), BQ(3 * 86400, "Ancien (2020)")]), M)
 verifier("demandes : deux bloqués -> le plus ancien décide (rouge) et est nommé", d_["etat"] == "rouge"
          and d_["phrase"].startswith("2 éléments bloqués, le plus ancien depuis 3 j : Ancien (2020)") and len(d_["details"]) == 2)
-d_ = bs.juger_demandes(DR(lents=[{"app": "sonarr", "nom": "Lost S01E02", "age_s": 5 * 3600}]), M)
-verifier("demandes : import sans fin depuis 5 h -> orange", d_["etat"] == "orange" and "Lost S01E02 (import sans fin)" in d_["phrase"])
+d_ = bs.juger_demandes(DR(lents=[{"app": "sonarr", "nom": "Série Inventée S01E02", "age_s": 5 * 3600}]), M)
+verifier("demandes : import sans fin depuis 5 h -> orange", d_["etat"] == "orange" and "Série Inventée S01E02 (import sans fin)" in d_["phrase"])
 d_ = bs.juger_demandes(DR(erreurs=["Radarr illisible (URLError)"]), M)
 verifier("demandes : Radarr ne répond pas -> orange « relevé incomplet »", d_["etat"] == "orange" and "Radarr illisible" in d_["phrase"])
 verifier("demandes : relevé absent ou illisible -> orange « état inconnu »", all(
@@ -288,18 +288,30 @@ DT = TMP + "/durees"
 os.makedirs(DT)
 os.environ["DUREES_TACHES_DOSSIER"] = DT
 verifier("sonde tâches de nuit : dossier vide -> orange « pas installé »", "installé" in bs.sonde_taches_nuit(M)["phrase"])
-maint = int(time.time())
-j_ = time.localtime(maint)
-minuit = int(time.mktime((j_.tm_year, j_.tm_mon, j_.tm_mday, 0, 0, 0, 0, 0, -1)))
+# bilan-sante-nuit-datee-20261229 : nuit FIXE, celle du 28/12 (avant la pose du verrou commun de nuit, 28/12 14:17). L'essai prenait la
+# nuit du jour : à partir du 29/12, dv-cm et pwa-garde, toutes deux sous ce verrou, ne comptent plus comme chevauchement (l'une attend
+# l'autre, voulu, durees-taches.attente) et l'essai rougissait tout seul (suite du 29/12 00:50).
 ex_ = lambda t, d, f, res="success": {"unite": "media-%s.service" % t, "tache": t, "debut": d, "fin": f, "duree": f - d, "resultat": res, "code": 0}
-with open(DT + "/%s.jsonl" % time.strftime("%Y-%m", time.localtime(maint)), "w") as h:
-    for e in [ex_("dv-cm", minuit + 5 * 3600, minuit + 5 * 3600 + 1380), ex_("pwa-garde", minuit + 5 * 3600 - 540, minuit + 5 * 3600 + 1620)]:
-        h.write(json.dumps(e) + "\n")
-T_ = max(maint, minuit + 7 * 3600)                     # après la nuit jugée, quelle que soit l'heure de l'essai
-json.dump({"dernier": T_ - 60, "vu": {}}, open(DT + "/etat.json", "w"))
-s_ = bs.sonde_taches_nuit(T_)
+
+
+def nuit_taches(jour):
+    """Écrit dv-cm et pwa-garde qui se recouvrent vers 05:00 la nuit de `jour` (a, m, j) ; -> heure à laquelle juger (07:00 ce jour-là)."""
+    minuit = int(time.mktime(jour + (0, 0, 0, 0, 0, -1)))
+    for f in os.listdir(DT):
+        os.unlink(os.path.join(DT, f))
+    with open(DT + "/%04d-%02d.jsonl" % jour[:2], "w") as h:
+        for e in [ex_("dv-cm", minuit + 5 * 3600, minuit + 5 * 3600 + 1380), ex_("pwa-garde", minuit + 5 * 3600 - 540, minuit + 5 * 3600 + 1620)]:
+            h.write(json.dumps(e) + "\n")
+    json.dump({"dernier": minuit + 7 * 3600 - 60, "vu": {}}, open(DT + "/etat.json", "w"))
+    return minuit + 7 * 3600
+
+
+s_ = bs.sonde_taches_nuit(nuit_taches((2026, 12, 28)))
 verifier("sonde tâches de nuit : relevés relus -> orange, dv-cm et pwa-garde ensemble", s_["etat"] == "orange" and "dv-cm" in s_["phrase"]
          and "pwa-garde" in s_["phrase"])
+s_ = bs.sonde_taches_nuit(nuit_taches((2026, 12, 29)))
+verifier("sonde tâches de nuit : après la pose du verrou commun, l'une attend l'autre -> pas de chevauchement signalé",
+         s_["etat"] == "vert" and "ensemble" not in s_["phrase"] and "même temps" not in s_["phrase"])
 del os.environ["DUREES_TACHES_DOSSIER"]
 
 # 2c. sous-titres convertis pour le téléphone (OCR)
@@ -544,6 +556,20 @@ open(bs.DOSSIER + "/etat.json", "w").write("{}")
 os.remove(www + "/secret.txt")
 sortie = os.popen("%s -I %s/bilan-sante.py --retour" % (sys.executable, SCRIPTS)).read()
 verifier("--retour : tout enlevé", not os.path.exists(bs.DOSSIER) and "supprimé" in sortie)
+
+# publication-hygiene-20261229 : disque du pool lu dans compose.yaml et .env, plus aucun chemin de montage de disque dans le script
+PD = os.path.join(TMP, "pile-disque")
+os.makedirs(PD)
+open(os.path.join(PD, ".env"), "w").write("# essai\nLIBRARY_ROOT=/essai/pool\n")
+open(os.path.join(PD, "compose.yaml"), "w").write("      - type: bind   # cache : commentaire\n        source: /essai/disques/grand/.cache-debrid\n")
+verifier("disque du pool : dossier du cache VFS de compose.yaml", bs.pool_disque_defaut(PD) == "/essai/disques/grand")
+open(os.path.join(PD, "compose.yaml"), "w").write("        source: ${LIBRARY_ROOT}/.cache-debrid\n")
+verifier("disque du pool : ${LIBRARY_ROOT} remplacé par la valeur de .env (copie publique)", bs.pool_disque_defaut(PD) == "/essai/pool")
+os.remove(os.path.join(PD, "compose.yaml"))
+verifier("disque du pool : compose.yaml absent -> LIBRARY_ROOT", bs.pool_disque_defaut(PD) == "/essai/pool")
+os.remove(os.path.join(PD, ".env"))
+verifier("disque du pool : aucune configuration -> dossier du pool par défaut", bs.pool_disque_defaut(PD) == "/srv/media/library")
+verifier("disque du pool : plus aucun chemin de disque dans le script", "/mnt/media" not in open(SCRIPTS + "/bilan-sante.py", encoding="utf-8").read())
 
 import shutil
 shutil.rmtree(TMP, ignore_errors=True)

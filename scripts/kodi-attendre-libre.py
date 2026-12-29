@@ -16,7 +16,8 @@ def libre():
     return lc.kodi_libre(IDLE_S)   # aucune lecture (pause comprise) ET System.IdleTime(IDLE_S) ; toute erreur = False
 ok = 0
 while datetime.datetime.now() < LIMITE:
-    if all(subprocess.run(['systemctl', 'is-active', '--quiet', u]).returncode != 0 for u in unites) and libre():
+    # attente-unite-en-cours-20261229 : is-active ne voyait pas un oneshot en cours ; ici une unité qui attend un verrou compte aussi
+    if not any(lc.unite_en_cours(u, attente_comprise=True) for u in unites) and libre():
         ok += 1
         if ok >= 2: break
     else: ok = 0

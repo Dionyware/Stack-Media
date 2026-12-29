@@ -19,7 +19,7 @@ sur la box reste valable. La requête envoyée à la station ne change pas.
 Essai hors ligne : `python3 -I scripts/tests/chaine-kodi-20261228-test.py` (partie 5 : le patch s'applique au kit, deux spectateurs
 ont deux caches, sans spectateur le nom d'avant est gardé).
 
-Pose (quand jmorin le décide) :
+Pose (quand le propriétaire le décide) :
 
     cd /srv/media-stack/plan/am6b/kit
     patch -p1 --dry-run < chaine-kodi-20261228/mes-suggestions-1.3.4.patch     # doit dire « patching file » deux fois, sans rejet
@@ -36,4 +36,4 @@ Contrôle après pose : changer « Qui regarde ? » d'un adulte à l'autre, reve
 Le reste du lot tourne sur la station : `kodi-coherence.py` (lecture seule de la box), `kodi-art-reparer.py` et
 `kodi-nettoyage-cible.py` (écritures par JSON-RPC déjà existantes, gardées par KODI-VERROU et l'absence de lecture). L'unité
 `media-kodi-coherence` (réparation des adresses d'illustrations chaque nuit, puis rapport) est préparée dans `scripts/`, pas installée :
-son premier pas écrit dans la bibliothèque de la box (42 adresses à réparer au relevé du 28/12), accord de jmorin attendu.
+son premier pas écrit dans la bibliothèque de la box (42 adresses à réparer au relevé du 28/12), accord du propriétaire attendu.

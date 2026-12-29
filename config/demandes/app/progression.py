@@ -22,6 +22,8 @@ Temps restant : celui de la file (timeleft), sinon l'heure de fin annoncée (est
 Étapes : attente (« En attente »), route (« En route vers chez toi »), import (« Arrivé, rangement en cours »), bloque (« Bloqué »), pret (« Prêt »).
 Profil Enfants : le filtre commun (filtre_enfants.garde et .filtrer) s'applique à la sortie, comme pour toute route GET /w/*."""
 import re, sys, threading, time
+
+import trident   # trident-textes-20261229 : textes du cas « arrivé, bloqué, titre du Trident » (lecture seule)
 _VERROU = threading.Lock()                          # revue 27/12 : _DEBIT et _MES partagés entre les fils du serveur
 
 CTX = {}
@@ -328,6 +330,15 @@ def stats_saisons(t):
     return r
 
 
+def _trident(genre, t, lignes, g):
+    """trident-textes-20261229 : {court, detail} si ce titre du Trident est bloqué au rangement et que propositions.json en dit quelque chose, None sinon."""
+    if not g or g.get("etape") != "bloque" or not isinstance(t, dict):
+        return None
+    ch = [t.get("path"), (t.get("movieFile") or {}).get("path") if isinstance(t.get("movieFile"), dict) else None]
+    return trident.texte(genre, t.get("id"), [q.get("downloadId") for q in lignes], any(isinstance(c, str) and "trident" in c.lower() for c in ch),
+                         (g.get("blocage") or {}).get("depuis_s"))
+
+
 def calcul(genre, t, file_, mesure=None):
     """[pur] genre, titre Radarr/Sonarr (ou None), file d'attente du genre -> réponse de la route (sans type ni tmdb)."""
     if not t or not isinstance(t, dict):
@@ -336,6 +347,9 @@ def calcul(genre, t, file_, mesure=None):
         L = _lignes(file_, "movieId", t.get("id"))
         present = bool(t.get("hasFile"))
         f = film(L, present, mesure)
+        tr = _trident(genre, t, L, groupe(L, mesure)) if f else None
+        if tr:      # le texte et le détail viennent de propositions.json (lecture seule) ; rien n'est fait sans jmorin
+            f["texte"], f["sous"] = tr["court"], tr["detail"]
         return {"ok": True, "actif": bool(f), "present": present, "film": f, "saisons": [], "episodes": [], "stats": [],
                 "dans_s": DELAI[f["etape"]] if f else 0}
     L = _lignes(file_, "seriesId", t.get("id"))
@@ -404,6 +418,9 @@ def resume(genre, t, file_, mesure=None):
         return None
     e = g["etape"]
     r = {"etape": e, "pct": g["pct"], "texte": phrase_blocage(g["blocage"]) if g.get("blocage") else MOTS[e], "reste": _court(g["reste_s"]) if e == "route" else ""}
+    tr = _trident(genre, t, L, g)
+    if tr:
+        r["trident"] = tr
     if genre == "tv":
         par = {}
         for q in L:

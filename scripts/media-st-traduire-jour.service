@@ -1,0 +1,30 @@
+# st-debit-20261229 : traduction locale EN -> FR de JOUR, en plus de la nuit (media-st-traduire.service : 6 par nuit, 243 candidats en
+# file le 28/12 = une quarantaine de nuits). Même script, avec --hors-nuit --jour : 4 traductions au plus par passage (--n, 6 au plus),
+# un film au plus, rien hors de 08:00 -> 17:30. Avant CHAQUE élément le script s'arrête de lui-même, code 0, si :
+#   - la box LIT (JSON-RPC Player.GetActivePlayers, lecture seule) ; box en pause d'absence, éteinte ou muette : il continue (de jour, une
+#     box muette est une box éteinte : même règle que media-st-ocr-jour) ; box-absence-condition.sh ne sert pas ici : il SAUTE les unités
+#     qui parlent à la box quand elle est absente, alors que cette tâche tourne justement box absente ;
+#   - la station travaille : GET /etat du relais media-lingarr-relais (autre modèle chargé dans Ollama, images ComfyUI en cours, mémoire
+#     vidéo libre insuffisante, GPU déjà occupé à plus de 70 %) ; le relais refuse aussi chaque requête de Lingarr dans ces cas-là.
+#     Lecture seule : aucun réglage du GPU, d'Ollama ni du relais n'est touché.
+# Un seul travail lourd à la fois : verrou commun /run/media-nuit-gpu.lock, attendu 60 s seulement (OCR de jour ou autre tâche en
+# cours : passage sauté, code 75, sans échec). N'écrit jamais la mémoire de la nuit (derniere_nuit) ; ses échecs sont dits par le bilan
+# de 07:05. PROPOSÉ, NON INSTALLÉ : à copier dans /etc/systemd/system/ (avec le dossier .service.d) après la fusion sur main.
+# Retour : systemctl disable --now media-st-traduire-jour.timer (les traductions faites restent ; --retour du script les fait retirer).
+[Unit]
+Description=Traduction locale de jour des sous-titres anglais -> francais (Bazarr -> Lingarr -> qwen4), 4 au plus par passage, box absente ou sans lecture, station libre
+Documentation=file:///srv/media-stack/scripts/st-traduire-nuit.py
+After=media-stack.service media-lingarr-relais.service network-online.target
+OnFailure=media-notifier-echec@%n.service
+ConditionPathExists=/srv/media-stack/scripts/st-traduire-nuit.py
+# tant que la branche n'est pas fusionnée sur main, le script de main ne connaît pas --jour : passage sauté sans erreur
+ConditionPathExists=/srv/media-stack/scripts/media-st-traduire-jour.service
+
+[Service]
+Type=oneshot
+ExecStartPre=+/usr/bin/touch /run/media-nuit-gpu.lock
+ExecStart=/usr/bin/flock -o --verbose -w 60 -E 75 /run/media-nuit-gpu.lock /usr/bin/python3 -I /srv/media-stack/scripts/st-traduire-nuit.py --appliquer --hors-nuit --jour --n 4
+SuccessExitStatus=75
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=4h

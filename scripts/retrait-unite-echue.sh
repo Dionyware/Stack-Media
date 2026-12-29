@@ -18,6 +18,9 @@ case "$MODE" in --simuler|--appliquer|--retour) ;; *) echo "usage : $0 --simuler
 [[ $U =~ ^media-[a-z0-9-]+$ ]] || { echo "unité invalide : $U" >&2; exit 2; }
 [[ -z $PROG || $PROG =~ ^media-[a-z0-9-]+$ ]] || { echo "programmeur invalide : $PROG" >&2; exit 2; }
 log() { echo "$(date '+%F %T') $*"; }
+# attente-unite-en-cours-20261229 : `systemctl is-active --quiet` rend 3 pour un oneshot EN COURS (état « activating ») : on lit ActiveState.
+# Une unité qui attend un verrou flock compte ici comme en cours (prudence). Même règle que lib_commun.unite_en_cours(attente_comprise=True).
+unite_en_cours() { case "$(systemctl show -p ActiveState --value -- "$1" 2>/dev/null || true)" in active|activating|reloading) return 0;; esac; return 1; }
 notifier() {   # titre, message, priorité (le jeton reste dans lib_commun)
   [[ -z ${RETRAIT_PAS_NTFY:-} ]] || { log "ntfy (désactivée pour l'essai) : $1"; return 0; }
   python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import lib_commun as lc; lc.ntfy(sys.argv[2], sys.argv[3], priorite=int(sys.argv[4]), tags=["package"])' \
@@ -63,8 +66,8 @@ fi
 
 # --appliquer : laisser démarrer un éventuel passage de rattrapage (Persistent=true au démarrage), puis attendre sa fin (2 h au plus)
 sleep "${RETRAIT_ATTENTE_S:-120}"
-for _ in $(seq 1 240); do systemctl is-active --quiet "$U.service" || break; sleep 30; done
-if systemctl is-active --quiet "$U.service"; then
+for _ in $(seq 1 240); do unite_en_cours "$U.service" || break; sleep "${RETRAIT_PAS_S:-30}"; done
+if unite_en_cours "$U.service"; then
   log "REFUS : $U.service tourne encore après 2 h ; rien n'est retiré"; notifier "Retrait de $U reporté" "Le passage de $U tourne encore : retrait non fait. Relancer : systemctl start ${PROG:-…}.service" 3; exit 1
 fi
 der=$(systemctl show "$U.timer" -p LastTriggerUSec --value); der_s=$(date -d "$der" +%s 2>/dev/null || echo 0)

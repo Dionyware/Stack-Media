@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""notifications-20261228 (audit 419d2f12, accord de jmorin le 28/12) : décision de l'alerte « corbeille Radarr » de bilan-media.sh.
+"""notifications-20261228 (audit des notifications, accord de jmorin le 28/12) : décision de l'alerte « corbeille Radarr » de bilan-media.sh.
 
 Avant : avec une corbeille à 7 jours (95bf261), il y a toujours un fichier à moins de 3 jours de la purge : l'alerte partait TOUS les jours
 (« purge … dans 0 j, garder ? »). Maintenant :

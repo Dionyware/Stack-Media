@@ -199,7 +199,7 @@ check_tests_disques() {
 # ------------------------------------------------------------------ corbeille Radarr (ajout revue 18/12/2026)
 # Les remplacements de films (pilote VF, qualite-audit, ameliorer) mettent l'ancien fichier dans la corbeille Radarr, que Radarr vide
 # seul apres recycleBinCleanupDays jours (date de modification = date de mise en corbeille).
-# notifications-20261228 (audit 419d2f12, accord de jmorin) : avec une corbeille a 7 j, l'alerte « purge dans 0 j » partait tous les jours.
+# notifications-20261228 (audit des notifications, accord de jmorin) : avec une corbeille a 7 j, l'alerte « purge dans 0 j » partait tous les jours.
 # La decision est dans scripts/corbeille_alerte.py (etat $ETAT/corbeille-radarr.json) : purge en echec = alerte a chaque passage ;
 # fichiers purges ou a purger dans les 3 j = recapitulatif au plus une fois par semaine ; sinon aucune alerte (ligne d'information seulement).
 check_corbeille_radarr() {

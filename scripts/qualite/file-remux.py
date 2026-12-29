@@ -29,6 +29,8 @@ usage : python3 -I file-remux.py --etat
 import datetime, fcntl, glob, json, os, re, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import qualite_lib as Q
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # scripts/ : lib_commun (attente-unite-en-cours-20261229)
+import lib_commun as lc
 import ameliorer as A
 try:                                                             # ia-autour-20261225 : la décision est DITE (journal de nuit), jamais devinée
     sys.path.append('/srv/media-stack/scripts/intelligence'); import journal_ecrire as JE
@@ -163,7 +165,7 @@ def passage(simuler, n, ids=None):
     if not d['films']: print('file vide'); return
     radarr, sonarr = Q.Arr('radarr'), Q.Arr('sonarr'); db = A.init_db()
     if not simuler:
-        if subprocess.run(['systemctl', 'is-active', '--quiet', 'media-qualite-audit.service']).returncode == 0:
+        if lc.unite_en_cours('media-qualite-audit.service'):          # attente-unite-en-cours-20261229 : is-active ne voyait pas un oneshot en cours
             L('audit hebdomadaire en cours : passage ignore'); return
         # coherence-20261225 : la file ne compte plus que SES envois (5 par nuit, 35 sur 7 jours) ; plafond commun et garde d'espace inchangés
         if propres_7j() >= PART_PROPRE: L(f'part de la file atteinte ({propres_7j()}/{PART_PROPRE} sur 7 jours)'); print('part atteinte'); return

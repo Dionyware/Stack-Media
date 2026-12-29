@@ -62,7 +62,7 @@ with sync_playwright() as p:
     pg.click("[data-wr-aide]"); pg.wait_for_timeout(300)
     verifier("(i) ouvre la bulle", pg.evaluate("()=>!document.getElementById('wr-src-b').hidden"))
     # seuil 4 050 px : le lot A de la vague 3 (bc6f5e4) a porté le lien du Bilan à 44 px ; sans ce lot le Bilan mesure 4 134 px (26/12)
-    verifier("hauteur du Bilan sous 4 500 px (%d px)" % r["hauteur"], r["hauteur"] < 4500)   # 28/12 : + section « façon Moonlight » (recalage 419d2f12, 01), demandée ; avant : 4 050
+    verifier("hauteur du Bilan sous 4 500 px (%d px)" % r["hauteur"], r["hauteur"] < 4500)   # 28/12 : + section « façon Moonlight » (recalage de la session de la page, 01), demandée ; avant : 4 050
     if CAPT:
         pg.screenshot(path="%s/%s-bilan.png" % (CAPT, MOTEUR), full_page=True)
     print("2. Gardés")

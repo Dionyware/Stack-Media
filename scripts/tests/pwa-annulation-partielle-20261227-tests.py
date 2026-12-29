@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Remédiation 27/12/2026 (défaut 3 [P2], matrice f7046483) : retirer une saison ou un épisode encore en attente d'une série demandée.
+"""Remédiation 27/12/2026 (défaut 3 [P2], matrice de la remédiation) : retirer une saison ou un épisode encore en attente d'une série demandée.
 Essai HORS LIGNE : le vrai serveur de l'application tourne dans ce processus sur 127.0.0.1, la médiathèque (Sonarr) est une doublure qui note
 chaque écriture. Aucune requête vers la vraie page, la box, la TV, les indexeurs ou le débrideur ; aucun fichier réel lu ni touché.
 Usage : python3 -I pwa-annulation-partielle-20261227-tests.py [DOSSIER_APP]"""

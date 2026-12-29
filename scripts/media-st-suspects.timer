@@ -1,0 +1,12 @@
+# srt-suspects-20261228 : INSTALLÉE le 28/12/2026 avec l'accord du propriétaire (active). Origine = scripts/media-st-suspects.timer du dépôt, copiée dans
+# /etc/systemd/system/. Retour : systemctl disable --now media-st-suspects.timer
+[Unit]
+Description=Sous-titres français suspects : passage de nuit (06:40, après le calage de 06:20)
+
+[Timer]
+OnCalendar=*-*-* 06:40:00
+RandomizedDelaySec=5min
+Persistent=false
+
+[Install]
+WantedBy=timers.target

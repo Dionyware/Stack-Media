@@ -2,7 +2,7 @@
 """Recherche Bazarr ciblée sur les VRAIS manques (chantier bazarr-force-series-20261223) : une seule « chercher les manquants »
 par série, 30 s entre deux séries. Aucun fichier vidéo touché ; Bazarr ne télécharge que des sous-titres (.srt à côté de la vidéo).
 Séries : High School Musical: The Musical: The Series (17, S01 en VO anglaise), Scooby-Doo, Where Are You! (36, S01 en anglais),
-Dr House (10 : S07 en VO sans ST FR, trouvé par ce chantier), L'Attaque des Titans (23 : S04E29-E30), Boruto (7 : S01),
+Dr House (10 : S07 en VO sans ST FR, trouvé par ce chantier), L'Attaque des Titans (23 : S04E29-E30), Série Fictive (7 : S01),
 Naruto Shippuden (91).
 Avant / après : manquants de chaque série (base de Bazarr, lecture seule) et sous-titres téléchargés (historique de Bazarr).
 Modes : --simuler (défaut sûr : liste les manquants, ne cherche rien) | --appliquer | --bilan (lecture seule, après les recherches :
@@ -18,7 +18,7 @@ import urllib.request
 URL = 'http://127.0.0.1:6767/api'
 DB = 'file:/srv/media-stack/config/bazarr/db/bazarr.db?mode=ro'
 SERIES = ((17, 'High School Musical: The Musical: The Series'), (36, 'Scooby-Doo, Where Are You!'), (10, 'Dr House'),
-          (23, "L'Attaque des Titans"), (7, 'Boruto'), (91, 'Naruto Shippuden'))
+          (23, "L'Attaque des Titans"), (7, 'Série Fictive'), (91, 'Naruto Shippuden'))
 
 
 def cle():

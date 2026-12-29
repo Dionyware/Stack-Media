@@ -1,4 +1,4 @@
-/* regarder_feuille.js (28/12/2026, session 947530fc) : la feuille « Versions et qualité » de la fiche d'un film, sortie de regarder.js pour
+/* regarder_feuille.js (28/12/2026, session session-page) : la feuille « Versions et qualité » de la fiche d'un film, sortie de regarder.js pour
    alléger le premier paquet (cible : 165 000 octets compressés). Chargée au second paquet, juste après l'affichage. Code inchangé ; les
    fonctions et l'état partagés de regarder.js (lecture des versions, cache) arrivent par window.regarderInterne. Avec elle, la carte
    détaillée d'un film « À choisir » (carteChoix), que la feuille montre aussi, et les écouteurs de leurs boutons (data-choix, data-choix-fiche),

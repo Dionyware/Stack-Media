@@ -113,7 +113,36 @@ PLACE_STABLE_GO_J = 0.5                                   # en dessous, le volum
 # libère, pas une croissance durable) ni le cache VFS de Decypharr (plafonné). Radarr et Sonarr : recycleBin = /data/library/.corbeille/{radarr,
 # sonarr} (= /srv/media/library, mergerfs d'une seule branche : le WD), recycleBinCleanupDays = 7 (relu dans leurs bases le 28/12). Mesure sur
 # le disque lui-même (pas à travers mergerfs) : find -P -xdev (liens non suivis : jamais le montage AllDebrid) et du -sx, bornés en durée.
-POOL_DISQUE = os.environ.get("BILAN_SANTE_POOL_DISQUE", "/mnt/media/hdd-wd6t")
+
+
+def pool_disque_defaut(pile=None):
+    """Dossier du disque qui porte le pool, vu de l'hôte, lu dans la configuration de la pile (publication-hygiene-20261229 : aucun chemin de
+    disque écrit ici ; même lecture que alertes-veille.corbeille_defaut) : c'est le dossier qui porte le cache VFS dans compose.yaml
+    (« source: …/.cache-debrid »), ${LIBRARY_ROOT} y étant remplacé par sa valeur de .env. compose.yaml illisible ou sans cette ligne :
+    LIBRARY_ROOT (à travers le pool : les réserves ne sont alors pas mesurées, voir _sur_le_disque)."""
+    pile = pile or PILE
+    racine_pool = ""
+    try:
+        with open(os.path.join(pile, ".env"), encoding="utf-8") as f:
+            for l in f:
+                g = re.match(r"""^\s*LIBRARY_ROOT\s*=\s*["']?([^"'#\s]+)""", l)
+                if g:
+                    racine_pool = g.group(1)
+    except OSError:
+        pass
+    racine_pool = racine_pool or "/srv/media/library"
+    try:
+        with open(os.path.join(pile, "compose.yaml"), encoding="utf-8") as f:
+            for l in f:
+                g = re.match(r"""^\s*source:\s*["']?(/[^"'#\s]*|\$\{LIBRARY_ROOT\}[^"'#\s]*)/\.cache-debrid["']?\s*(#.*)?$""", l)
+                if g:
+                    return g.group(1).replace("${LIBRARY_ROOT}", racine_pool)
+    except OSError:
+        pass
+    return racine_pool
+
+
+POOL_DISQUE = os.environ.get("BILAN_SANTE_POOL_DISQUE") or pool_disque_defaut()
 CORBEILLE_JOURS = 7
 PLACE_HISTO_MIN_J = 14                                    # en dessous : « estimation sur N jours » dans le détail
 RESERVES_DELAI_S = 60

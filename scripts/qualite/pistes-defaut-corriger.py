@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """pistes-defaut-corriger.py (pistes-defaut-corriger-20261228) : CORRIGE les drapeaux « default » (et, sur demande, « forced ») des pistes
-son et sous-titres des .mkv que pistes-defaut.py a trouvés contraires aux préférences de jmorin. OUTIL MANUEL : aucune unité systemd.
+son et sous-titres des .mkv que pistes-defaut.py a trouvés contraires aux préférences de la maison. À la main, ou chaque nuit par lot borné
+(--nuit, pistes-nuit-20261229 : scripts/media-pistes-defaut-lot.service, seule unité qui le lance).
 
 Seule écriture possible dans une vidéo : « /usr/bin/mkvpropedit <fichier> --edit track:=<uid> --set flag-default=0|1 [--set flag-forced=1] ».
 C'est une modification en place de l'en-tête Matroska (élément Tracks) : ni réencodage, ni remux, ni copie de la vidéo. Rien n'est demandé
@@ -32,6 +33,15 @@ Modes :
   --retour JOURNAL              remet les drapeaux d'avant, d'après le journal d'un passage (mêmes gardes, mêmes vérifications).
 Options : --sans-drapeau, --marquer-forces, --exiger-st-fr (ne pas passer le son en VO quand aucun sous-titre français complet n'existe,
 ni intégré, ni .fr.srt, ni gravé), --films | --series, --resume (bilan sans la liste).
+  --appliquer --nuit --limite N passage de nuit (pistes-nuit-20261229), jamais avec --fichier. Dans l'ordre : la box lit -> rien n'est lu
+                                ni écrit, code 3 ; le cache est rafraîchi (pistes-defaut.py --simuler, sans --debrid : AllDebrid jamais lu,
+                                400 lectures et 10 min au plus ; en échec : dit, et le passage continue sur le cache existant, chaque
+                                fichier étant de toute façon relu avant écriture) ; puis au plus N fichiers CORRIGÉS : un fichier refusé
+                                par une garde ne prend pas la place d'un autre (N refus au plus, puis le passage s'arrête). Un refus de
+                                garde n'est pas un échec (code 0, compté au résumé) ; la box qui se met à lire en route : code 3.
+Résumé : chaque --appliquer écrit en fin de passage DONNEES/corriger-resume.json (DONNEES de pistes-defaut.py : /var/lib/media-pistes-defaut) :
+« ligne » (une phrase pour le bilan du matin : corrigés, refus, restants) et les mêmes nombres en champs. Avec --fichier, les restants
+ne sont pas comptés. Rien d'autre n'y est écrit ; fichier supprimable sans dommage.
 
 Avant CHAQUE écriture : .mkv ; chemin sous les racines de la bibliothèque (pool, Films et Séries du Trident : jamais ses dossiers privés) ;
 fichier ordinaire, ni lien symbolique (donc jamais un lien AllDebrid), ni dossier lié dans le chemin, ni liens durs multiples ; système de
@@ -47,14 +57,15 @@ Après une correction réussie, l'entrée du fichier est retirée du cache de pi
 
 Journal JSONL : JDIR/journal-AAAAMMJJ-HHMMSS-<pid>.jsonl (un par passage), par fichier : étape « avant » (taille, date, drapeaux de TOUTES les
 pistes, commande) puis « apres » (ok, écarts, taille, date, drapeaux) et, le cas échéant, « retour-immediat ». C'est l'entrée de --retour.
-Codes : 0 tout bon, 1 au moins un refus ou un échec, 2 usage ou passage déjà en cours.
+Codes : 0 tout bon, 1 au moins un refus ou un échec, 2 usage ou passage déjà en cours. Avec --nuit : 0 lot fait (refus de garde compris),
+1 échec de vérification, retour immédiat incomplet ou sonde de la box anormale, 3 passage sauté ou arrêté parce que la box lit.
 Variables d'essai : celles de pistes-defaut.py (PISTES_DEFAUT_*), PISTES_DEFAUT_CORRIGER_DIR (journaux), PISTES_DEFAUT_CORRIGER_GRAVES
 (dossier de vider.py), PISTES_DEFAUT_CORRIGER_ESSAI=1 (pas de garde disque ni de vraie box), PISTES_DEFAUT_CORRIGER_KODI (fichier JSON :
 réponse de Player.GetActivePlayers), PISTES_DEFAUT_CORRIGER_MKVPROPEDIT (commande JSON à la place de /usr/bin/mkvpropedit).
 """
 import datetime, fcntl, importlib, importlib.util, json, os, re, shlex, stat, subprocess, sys, time
 
-sys.dont_write_bytecode = True                     # outil manuel : aucun __pycache__ laissé dans scripts/
+sys.dont_write_bytecode = True                     # aucun __pycache__ laissé dans scripts/
 ICI = os.path.dirname(os.path.abspath(__file__))
 _sp = importlib.util.spec_from_file_location("pistes_defaut", os.path.join(ICI, "pistes-defaut.py"))
 PD = importlib.util.module_from_spec(_sp); _sp.loader.exec_module(PD)        # règles, jugement, liste Radarr/Sonarr (GET), cache
@@ -73,6 +84,8 @@ MKVMERGE = "/usr/bin/mkvmerge"
 FS_REFUSES = ("fuse", "cifs", "smb", "nfs", "9p", "sshfs", "rclone", "davfs", "overlay")
 FS_ACCEPTES = ("fuse.mergerfs",)                 # le pool : des disques locaux réunis
 ECART_TAILLE_MAX = 1024 * 1024
+RAFRAICHIR_LIMITE, RAFRAICHIR_MIN = 400, 10      # --nuit : nouvelles lectures et minutes au plus pour rafraîchir le cache avant le lot
+RESUME = "corriger-resume.json"                  # sous PD.DONNEES : résumé du dernier --appliquer (lu par le bilan du matin)
 VIDE = "1\n00:00:00,010 --> 00:00:00,020\n\u00a0\n".encode()          # le sous-titre vide de vider.py (français gravé dans l'image)
 RE_AD = re.compile(r"(?i)audio.?desc|descripti|malvoyant|visual")
 RE_SDH = re.compile(r"(?i)\bsdh\b|malentendant|hearing|\bcc\b|sourds")
@@ -87,6 +100,10 @@ class Refus(Exception):
 
 class Arret(Exception):
     """Le passage entier doit s'arrêter (la box lit, retour immédiat incomplet)."""
+
+
+class BoxLit(Arret):
+    """La box lit : ni panne ni échec, le passage s'arrête et reprendra (code 3 avec --nuit)."""
 
 
 def maintenant():
@@ -482,7 +499,7 @@ def gardes(p):
     garde_disque(p)
     actifs = kodi_lit()
     if actifs:
-        raise Arret("la box lit quelque chose (%s) : rien n'est écrit pendant une lecture, réessayer plus tard" % json.dumps(actifs)[:120])
+        raise BoxLit("la box lit quelque chose (%s) : rien n'est écrit pendant une lecture, réessayer plus tard" % json.dumps(actifs)[:120])
     return st
 
 
@@ -700,12 +717,68 @@ def plan_reel(c, o, graves):
     return st, j, pl
 
 
-def appliquer(a, o):
+def rafraichir_cache():
+    """--nuit : pistes-defaut.py --simuler (seule écriture : son cache ; jamais --debrid, donc aucun fichier d'AllDebrid lu). -> "" ou la
+    raison de l'échec (le passage continue alors sur le cache existant : chaque fichier est relu avant écriture)."""
+    cmd = [sys.executable, "-I", os.path.join(ICI, "pistes-defaut.py"), "--simuler", "--limite", str(RAFRAICHIR_LIMITE),
+           "--duree-max", str(RAFRAICHIR_MIN)]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=(RAFRAICHIR_MIN + 10) * 60)
+    except subprocess.TimeoutExpired:
+        return "délai dépassé"
+    if r.returncode != 0:
+        return "code %d : %s" % (r.returncode, ((r.stderr or r.stdout).strip().splitlines() or [""])[-1][:200])
+    for l in r.stdout.splitlines()[:3]:
+        print("  cache : " + l)
+    return ""
+
+
+def resumer(d):
+    """Résumé d'une ligne du passage (bilan du matin) : imprimé, et écrit dans DONNEES/corriger-resume.json. d : corriges, deja_bons, refus,
+    echecs, restants (None : non comptés), limite, nuit, saute ("" ou raison), cache ("" ou raison de l'échec du rafraîchissement),
+    journal, code. Ne fait jamais échouer le passage."""
+    chemin = os.path.join(PD.DONNEES, RESUME)
+    restants, note = d.get("restants"), ""
+    if restants is None and d.get("nuit"):              # passage sauté avant le compte : le dernier compte connu
+        try:
+            restants, note = json.load(open(chemin, encoding="utf-8")).get("restants"), " au dernier compte"
+        except (OSError, ValueError, AttributeError):
+            pass
+    t = "Pistes par défaut (%s, %s) : " % ("lot de nuit" if d.get("nuit") else "passage à la main", datetime.datetime.now().strftime("%d/%m %H:%M"))
+    if d.get("saute") and not d["corriges"]:
+        t += "passage sauté, %s" % d["saute"]
+    elif not (d["corriges"] or d["refus"] or d["echecs"]):
+        t += "rien à corriger"
+    else:
+        t += "%d corrigé(s), %d refus" % (d["corriges"], d["refus"])
+        if d["echecs"]:
+            t += ", %d ÉCHEC(S) de vérification" % d["echecs"]
+        if d.get("saute"):
+            t += " ; arrêté : %s" % d["saute"]
+    if restants is not None:
+        t += ", %d restant(s)%s" % (restants, note)
+    if d.get("cache"):
+        t += " ; cache non rafraîchi (%s)" % d["cache"]
+    print("résumé : " + t)
+    try:
+        PD.ecrire(chemin, json.dumps(dict(d, horodatage=maintenant(), ligne=t, restants=restants), ensure_ascii=False, indent=1) + "\n")
+    except OSError as e:
+        print("  note : résumé non écrit (%s)" % type(e).__name__)
+
+
+def appliquer(a, o, total=None, cache=""):
+    """a : fichiers à prendre (déjà bornés par --limite ; avec --nuit : tous les candidats, la limite compte les fichiers CORRIGÉS).
+    total : nombre de candidats avant la limite (None : fichiers désignés, restants non comptés)."""
     jpath = os.path.join(JDIR, "journal-%s-%d.jsonl" % (datetime.datetime.now().strftime("%Y%m%d-%H%M%S"), os.getpid()))   # un par passage
     graves = charger_graves()
-    faits = echecs = 0
+    nuit = o.get("nuit")
+    faits = refus = echecs = deja = essayes = 0
+    arret = saute = ""
     try:
         for c in a:
+            if nuit and (faits >= o["limite"] or refus >= o["limite"]):
+                break
+            essayes += 1
             try:
                 st = gardes(c["hote"])
                 _st, j, pl = plan_reel(c, o, graves)
@@ -713,6 +786,7 @@ def appliquer(a, o):
                     print("DÉJÀ BON %s : rien à changer dans le fichier réel (cache en retard)%s" % (
                         c["titre"], (" ; " + " ; ".join(pl["laisses"])) if pl["laisses"] else ""))
                     oublier_cache(c["chemin"])
+                    deja += 1
                     continue
                 print("ÉCRITURE %s  [%s]\n    %s" % (c["titre"], pl["categorie"], " ; ".join(dire(x) for x in pl["changements"])))
                 if ecrire_drapeaux(c["hote"], st, j, pl["changements"], {"action": "appliquer", "titre": c["titre"], "chemin_arr": c["chemin"],
@@ -725,15 +799,27 @@ def appliquer(a, o):
                     print("  le passage s'arrête au premier échec")
                     break
             except Refus as r:
-                echecs += 1
+                refus += 1
                 print("REFUSÉ   %s : %s" % (c["titre"], r))
+    except BoxLit as r:
+        saute = "la box lit"
+        print("ARRÊT : %s" % r)
     except Arret as r:
+        arret = str(r)
         echecs += 1
         print("ARRÊT : %s" % r)
-    print("bilan --appliquer : %d corrigé(s), %d refus ou échec(s), sur %d fichier(s) pris" % (faits, echecs, len(a)))
+    print("bilan --appliquer : %d corrigé(s), %d refus ou échec(s), sur %d fichier(s) pris" % (
+        faits, refus + echecs + bool(saute), essayes if nuit else len(a)))
     if os.path.exists(jpath):
         print("journal : %s\nretour  : python3 -I %s --retour %s" % (jpath, os.path.abspath(__file__), shlex.quote(jpath)))
-    return 0 if not echecs else 1
+    if nuit:
+        code = 1 if echecs else 3 if saute else 0
+    else:
+        code = 1 if refus or echecs or saute else 0
+    resumer({"nuit": bool(nuit), "limite": o["limite"], "corriges": faits, "deja_bons": deja, "refus": refus, "echecs": echecs,
+             "restants": None if total is None else max(0, total - faits - deja), "saute": saute, "arret": arret, "cache": cache,
+             "journal": jpath if os.path.exists(jpath) else None, "code": code})
+    return code
 
 
 def retour(jpath):
@@ -790,7 +876,8 @@ def retour(jpath):
 
 
 def principal(a):
-    drapeaux_simples = {"--simuler", "--appliquer", "--sans-drapeau", "--marquer-forces", "--exiger-st-fr", "--films", "--series", "--resume"}
+    drapeaux_simples = {"--simuler", "--appliquer", "--sans-drapeau", "--marquer-forces", "--exiger-st-fr", "--films", "--series", "--resume",
+                        "--nuit"}
     avec_valeur = {"--limite", "--fichier", "--retour"}
     o = {"limite": None, "fichiers": None, "retour": None, "films": True, "series": True}
     vus, i, faux = set(), 0, False
@@ -813,13 +900,15 @@ def principal(a):
             faux = True
         i += 1
     modes = vus & {"--simuler", "--appliquer", "--retour"}
-    o.update(sans_drapeau="--sans-drapeau" in vus, marquer_forces="--marquer-forces" in vus, exiger_st_fr="--exiger-st-fr" in vus)
+    o.update(sans_drapeau="--sans-drapeau" in vus, marquer_forces="--marquer-forces" in vus, exiger_st_fr="--exiger-st-fr" in vus,
+             nuit="--nuit" in vus)
     if "--films" in vus:
         o["series"] = False
     if "--series" in vus:
         o["films"] = False
     if faux or len(modes) > 1 or ("--films" in vus and "--series" in vus) or (o["limite"] is not None and o["limite"] < 1) \
-            or ("--retour" in vus and len(vus) > 1):
+            or ("--retour" in vus and len(vus) > 1) \
+            or (o["nuit"] and ("--appliquer" not in vus or o["limite"] is None or o["fichiers"])):
         print(__doc__.split("Modes :")[1].split("Avant CHAQUE")[0], file=sys.stderr)
         return 2
     mode = (modes or {"--simuler"}).pop()
@@ -837,8 +926,25 @@ def principal(a):
             return 2
     if mode == "--retour":
         return retour(o["retour"])
+    vide = {"nuit": o["nuit"], "limite": o["limite"], "corriges": 0, "deja_bons": 0, "refus": 0, "echecs": 0, "restants": None, "saute": "",
+            "arret": "", "cache": "", "journal": None, "code": 0}
+    cache = ""
+    if o["nuit"]:                                    # la box d'abord : pendant une lecture, ni lecture des disques ni écriture
+        try:
+            actifs = kodi_lit()
+        except Refus as r:
+            print("ARRÊT : %s" % r)
+            resumer(dict(vide, saute=str(r), code=1))
+            return 1
+        if actifs:
+            print("ARRÊT : la box lit quelque chose (%s) : passage de nuit sauté, rien n'est lu ni écrit" % json.dumps(actifs)[:120])
+            resumer(dict(vide, saute="la box lit", code=3))
+            return 3
+        cache = rafraichir_cache()
+        if cache:
+            print("note : cache non rafraîchi (%s) ; le passage continue sur le cache existant" % cache)
     cands, b = candidats(o)
-    if o["limite"]:
+    if o["limite"] and not o["nuit"]:
         pris = cands[:o["limite"]]
     else:
         pris = cands
@@ -849,8 +955,9 @@ def principal(a):
         if not pris:
             sys.stdout.write(bilan(cands, b, o))
             print("rien à corriger")
+            resumer(dict(vide, restants=None if o["fichiers"] else 0, cache=cache))
             return 0
-        return appliquer(pris, o)
+        return appliquer(pris, o, None if o["fichiers"] else len(cands), cache)
     sys.stdout.write(bilan(cands, b, o))
     if "--resume" not in vus:
         print("\nCE QUI CHANGERAIT, fichier par fichier%s :" % (" (les %d premiers : --limite)" % len(pris) if o["limite"] else ""))

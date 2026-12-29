@@ -27,6 +27,8 @@ RACINE = '/srv/media-stack'
 sys.path.insert(0, RACINE + '/scripts/qualite')
 sys.dont_write_bytecode = True
 import qualite_lib as Q          # noqa: E402
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # scripts/ : lib_commun (attente-unite-en-cours-20261229)
+import lib_commun as lc         # noqa: E402
 import ameliorer as A            # noqa: E402
 
 DONNEES = os.environ.get('VR_DONNEES', Q.DONNEES + '/versions-reelles')
@@ -303,7 +305,7 @@ def propre_derniere_heure(index):
 
 def obstacle(index, cout):
     for u in SERVICES_PRIORITAIRES:
-        if subprocess.run(['systemctl', 'is-active', '--quiet', u]).returncode == 0:
+        if lc.unite_en_cours(u):          # attente-unite-en-cours-20261229 : is-active ne voyait pas un oneshot en cours
             return u + ' en cours'
     ok, det = Q.budget_requetes(cout, fond=True)
     if not ok:

@@ -13,6 +13,7 @@ _s = importlib.util.spec_from_file_location("bilan_box", ICI + "/bilan-box.py");
 B.MB, B.ANCIENS = "plugin.video.mes.disques", {}
 B.BOX, B.ST = "/storage/backup-claude-%s-mesdisques", B.PILE + "/sauvegardes/mes-disques/%s"
 NOEUD = "%s/profiles/%s/addon_data/script.skinvariables/nodes/skin.arctic.fuse.3/skinvariables-shortcut-powermenu.json"
+GENERES = "/storage/.kodi/addons/skin.arctic.fuse.3/1080i/script-skinvariables-generator-includes--kodiprofile-*.xml"
 ENTREE = json.load(open(B.KIT + "/menu-actions/menu-alimentation-ejecter.json", encoding="utf-8"))
 
 
@@ -51,14 +52,29 @@ def ecrire_menu(o):
         raise RuntimeError("menu relu différent")
 
 
+def visible():
+    """L'entrée est-elle dans le menu GÉNÉRÉ, celui que le skin affiche ? (le nœud seul ne se voit pas à l'écran)"""
+    return int(B.rssh("cat %s 2>/dev/null | grep -c 'mes.disques/?action=ejecter' || true" % GENERES).strip() or 0) > 0
+
+
 def au_repos():
-    return subprocess.run([sys.executable, "-I", ICI + "/kodi-ecran-repos.py"], stdout=subprocess.DEVNULL).returncode == 0
+    a = ["--fenetre"] if B.rssh("cat /sys/class/amhdmitx/amhdmitx0/hpd_state").strip() == b"0" else []     # télé éteinte : personne ne regarde
+    return subprocess.run([sys.executable, "-I", ICI + "/kodi-ecran-repos.py"] + a, stdout=subprocess.DEVNULL).returncode == 0
 
 
 def reconstruire():
     if not au_repos():
         print("écran pas au repos : menu écrit mais pas encore visible. Plus tard : %s --menu" % os.path.abspath(__file__)); return
-    B.rpc("Addons.ExecuteAddon", {"addonid": "script.skinvariables", "params": ["action=buildtemplate", "force=True"]}); time.sleep(8)
+    # kodi-send, pas Addons.ExecuteAddon : ce dernier n'a rien reconstruit (28/12 et 29/12) ; on attend que le fichier change vraiment
+    date = lambda: B.rssh("stat -c %%Y %s 2>/dev/null | sort -n | tail -1" % GENERES).strip()
+    avant = date(); B.rssh('kodi-send --action="RunScript(script.skinvariables,action=buildtemplate,force=True)" >/dev/null 2>&1')
+    for _ in range(36):
+        time.sleep(5)
+        if date() != avant:
+            break
+    else:
+        print("menu NON reconstruit en 3 min : relancer --menu plus tard"); return
+    time.sleep(5)
     if B.rpc("Player.GetActivePlayers") == []:
         B.rssh('kodi-send --action="ReloadSkin()" >/dev/null 2>&1'); print("menu reconstruit, skin rechargé")
     else:
@@ -109,7 +125,10 @@ def main(a):
     if enfants:
         print("ÉCART : l'entrée est dans le menu du profil enfants")
     if mode == "--verifier":
-        return 1 if ecrire or not la or enfants else 0
+        vu = visible()
+        if la and not vu:
+            print("ÉCART : entrée écrite mais absente du menu affiché (à reconstruire : --menu)")
+        return 1 if ecrire or not la or enfants or not vu else 0
     if ailleurs:
         print("AILLEURS = la box a une version inconnue de ce script : à comparer avant toute pose"); return 1
     if mode == "--simuler":

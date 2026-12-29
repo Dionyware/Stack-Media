@@ -15,9 +15,11 @@ Périmètre : vrais fichiers locaux seulement (jamais un lien, jamais le débrid
 référence n'est plus la parole mais les sous-titres intégrés, lus sur quelques passages (sur_integres), sous-titres d'au moins 60 répliques (les fichiers vidés exprès, texte gravé dans l'image, sont donc ignorés).
 Rien ne se fait pendant une lecture sur la box (lecture seule de son état). Seuls les horodatages changent, jamais le texte.
 
-usage : python3 st-calage.py --simuler   [--jours N] [--n N] [--fichier X.srt]...   mesure et propose ; n'écrit que l'état des mesures
+usage : python3 st-calage.py --simuler   [--jours N] [--n N] [--refaire] [--fichier X.srt]...   mesure et propose ; n'écrit que l'état des mesures
         python3 st-calage.py --appliquer [mêmes options]                            remplace les décalés acceptés, après sauvegarde
         python3 st-calage.py --retour [MOTIF | --lot ID]                            remet les originaux (tous, un titre, ou un passage)
+Un fichier remis par --retour est noté « remis » dans l'état (contre-lecture-st-20261229) : il n'est plus ni mesuré ni recalé tant
+qu'il n'a pas changé (taille, date), même nommé par --fichier ; --refaire lève cette protection.
 Minuterie media-st-calage.timer (06:20, --appliquer) ; un message ntfy sans sonnerie si quelque chose a été recalé.
 État, journal et originaux : /var/lib/media-st-calage (ST_CALAGE_ETAT)."""
 import hashlib, importlib.util, json, os, re, shutil, sqlite3, stat, subprocess, sys, time
@@ -450,8 +452,15 @@ def file_attente(etat, liste, maintenant=None):
                                  and maintenant - x.get("vu", 0) <= ATTENTE_J * 86400), key=lambda p: -etat[p].get("vu", 0))
 
 
-def passage(appliquer, jours, n, fichiers):
+def remis_a_la_main(ancien, cle):
+    """contre-lecture-st-20261229 : vrai si le fichier a été remis par --retour et n'a pas changé depuis (même taille, même date).
+    Sans cela, le retour changeait la clé du fichier, qui était remesuré puis recorrigé au passage suivant : retour défait. Pure."""
+    return bool((ancien or {}).get("remis")) and (ancien or {}).get("cle") == cle
+
+
+def passage(appliquer, jours, n, fichiers, refaire=False):
     etat, faits, libre, remplaces = charger(ETAT, {}), 0, lecture_en_cours(), []
+    laisses = 0
     lot = time.strftime("%Y%m%d-%H%M%S")
     for srt in fichiers or file_attente(etat, recents(jours)):
         if faits >= n:
@@ -471,6 +480,10 @@ def passage(appliquer, jours, n, fichiers):
             continue
         cle = [s.st_size, int(s.st_mtime)]
         ancien = etat.get(srt) or {}
+        if remis_a_la_main(ancien, cle) and not refaire:
+            laisses += 1
+            print("%-8s %s : remis à la main, laissé (--refaire pour le remesurer)" % ("REMIS", os.path.basename(srt)))
+            continue
         if not fichiers and ancien.get("cle") == cle and not (appliquer and ancien.get("accepte") and not ancien.get("remplace")):
             continue
         occupe, detail = libre()
@@ -504,14 +517,17 @@ def passage(appliquer, jours, n, fichiers):
     for p in [p for p, x in etat.items() if x.get("etat") == "ATTENTE" and (time.time() - x.get("vu", 0) > ATTENTE_J * 86400 or not os.path.exists(p))]:
         del etat[p]                          # attente périmée, ou sous-titre remplacé ou retiré depuis
     sauver(ETAT, etat)
-    c = [x["etat"] for x in etat.values()]
-    print("%d examiné(s) ce passage ; au total %d bons, %d décalés, %d indécis, %d écartés, %d en attente de mesure" % (
-        faits, *(c.count(k) for k in ("BON", "DECALE", "INDECIS", "ECARTE", "ATTENTE"))))
+    c = [x.get("etat") for x in etat.values()]
+    print("%d examiné(s) ce passage ; au total %d bons, %d décalés, %d indécis, %d écartés, %d en attente de mesure%s" % (
+        faits, *(c.count(k) for k in ("BON", "DECALE", "INDECIS", "ECARTE", "ATTENTE")),
+        (" ; %d remis à la main, laissé(s)" % laisses) if laisses else ""))
     return 0
 
 
 def retour(motif="", lot=None):
-    j, n = charger(JOURNAL, []), 0
+    """Remet les originaux. contre-lecture-st-20261229 : chaque fichier remis est noté dans l'état ({"remis": true, "cle": [taille,
+    date du fichier remis]}) : les passages suivants le laissent tant qu'il n'a pas changé (remis_a_la_main), sauf --refaire."""
+    j, n, etat = charger(JOURNAL, []), 0, charger(ETAT, {})
     for x in reversed(j):
         if x.get("remis") or motif not in x["fichier"] or lot and x.get("lot") != lot:
             continue
@@ -523,6 +539,10 @@ def retour(motif="", lot=None):
             g.truncate()
         x["remis"] = True
         n += 1
+        s = os.stat(x["fichier"])
+        etat[x["fichier"]] = dict({k: v for k, v in (etat.get(x["fichier"]) or {}).items() if k != "remplace"}, remis=True,
+                                  cle=[s.st_size, int(s.st_mtime)], remis_quand=time.strftime("%Y-%m-%d %H:%M:%S"))
+        sauver(ETAT, etat)                   # tout de suite : un arrêt au milieu ne laisse pas un fichier remis sans sa marque
     if j:
         sauver(JOURNAL, j)
     print("%d fichier(s) remis" % n)
@@ -540,7 +560,8 @@ def main(a):
 
     def val(o, d):
         return max(1, int(a[a.index(o) + 1])) if o in a else d
-    return passage(a[0] == "--appliquer", val("--jours", JOURS), val("--n", N_DEFAUT), [a[i + 1] for i, x in enumerate(a) if x == "--fichier"])
+    return passage(a[0] == "--appliquer", val("--jours", JOURS), val("--n", N_DEFAUT), [a[i + 1] for i, x in enumerate(a) if x == "--fichier"],
+                   "--refaire" in a)
 
 
 if __name__ == "__main__":

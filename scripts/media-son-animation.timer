@@ -1,8 +1,13 @@
 [Unit]
-Description=Son des films d'animation : chaque nuit à 03:20 (prises jusqu'à 03:50, fin au plus tard 04:00, avant series-montee 04:05 ; après remux-file 03:10)
+Description=Son des films d'animation : chaque nuit à 03:02 (prises jusqu'à 03:32, fin au plus tard 03:42 : entre deux filets horaires de rapatriement, 02:35 et 03:35)
 
 [Timer]
-OnCalendar=*-*-* 03:20:00
+# coherence-calendrier-20261229 : 03:20 -> 03:02. À 03:20 la fenêtre de prise (30 min) recouvrait le filet horaire de media-rapatriement (03:35 :
+# débrideur et Trident partagés, « à voir » du contrôle de la nuit). 03:02 : après la fin de remplacements-langue (03:00) et la fin
+# comptée du filet de 02:35, fini avant celui de 03:35 ; le verrou commun de nuit ordonne le reste (synchro Bazarr 02:50 avant, remux-file
+# 03:10 juste après). La fenêtre est aussi dans scripts/qualite/son-animation.py (FENETRE) : changer les deux ensemble.
+# Retour : OnCalendar=*-*-* 03:20:00 et FENETRE = ((3, 20), (3, 50), (4, 0)), puis systemctl daemon-reload.
+OnCalendar=*-*-* 03:02:00
 RandomizedDelaySec=2min
 Persistent=false
 

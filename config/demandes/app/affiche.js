@@ -180,12 +180,18 @@ async function topMaison(){
 
 /* ---------- revue design (idée 4) : aperçu à l'appui long sur une affiche (450 ms) : grande image, titre, année, résumé, « Voir la fiche » ;
    depuis les données de la tuile (aucune requête), rien d'autre ne bouge ; lâcher sans toucher l'aperçu le referme. Pas de vidéo. */
-let apT=null,apX=0,apY=0,apK=null,apOuvert=false;
+let apT=null,apX=0,apY=0,apK=null,apOuvert=false,apArme=true,apPos=null;
+const apNoter=el=>{const m=new Map();for(let x=el;x&&x!==document.body;x=x.parentElement)m.set(x,[x.scrollLeft,x.scrollTop]);m.set(document,[scrollX,scrollY]);return m};
+const apBouge=t=>{if(!apPos)return true;const d=t===document||t===document.documentElement,p=apPos.get(d?document:t);if(!p)return false;const v=d?[scrollX,scrollY]:[t.scrollLeft,t.scrollTop];return Math.abs(v[0]-p[0])>10||Math.abs(v[1]-p[1])>10};
+/* 29/12 : comme apercu.js : ouvert au doigt, l'aperçu n'est armé qu'au toucher suivant ; le clic du lever (detail > 0) est avalé en capture (sinon il ouvrait la fiche ou « Pas pour moi ») */
+window.addEventListener("pointerdown",()=>{if(apOuvert&&!apArme)apArme=true},true);
+window.addEventListener("click",e=>{if(apOuvert&&!apArme&&e.detail>0){e.preventDefault();e.stopImmediatePropagation()}},true);
 const apFermer=()=>{const a=$("#af-apercu");if(a)a.remove();apOuvert=false};
 document.addEventListener("pointerdown",e=>{
+  if(window.apercuLong)return;   /* 28/12 : apercu.js (second paquet) remplace cet aperçu */
   const b=e.target.closest('.tuile [data-a="fiche"][data-k],.af-t[data-k],.ac-c[data-a="fiche"][data-k]');if(!b||e.button>0)return;
-  apX=e.clientX;apY=e.clientY;apK=b.dataset.k;clearTimeout(apT);
-  apT=setTimeout(()=>{const o=typeof CARTES!=="undefined"&&CARTES.get?CARTES.get(apK):null;if(!o)return;apOuvert=true;
+  apX=e.clientX;apY=e.clientY;apK=b.dataset.k;clearTimeout(apT);apPos=apNoter(b);
+  apT=setTimeout(()=>{const o=typeof CARTES!=="undefined"&&CARTES.get?CARTES.get(apK):null;if(!o)return;apOuvert=true;apArme=false;
     const d=document.createElement("div");d.id="af-apercu";d.setAttribute("role","dialog");d.setAttribute("aria-label","Aperçu de "+(o.titre||""));
     const img=urlOk(o.fanart)||urlOk(o.poster);
     d.innerHTML=`<div class="af-ap-c">${img?`<img src="${esc(img)}" alt="">`:""}<div class="af-ap-t"><b>${esc(o.titre||"")}</b><span>${o.type==="tv"?"Série":"Film"}${o.annee?" · "+(+o.annee):""}</span>${o.resume||o.overview?`<p>${esc(String(o.resume||o.overview).slice(0,220))}</p>`:""}<button type="button" class="af-ap-bt" data-a="fiche" data-k="${esc(apK)}">Voir la fiche</button>${typeof profil!=="undefined"&&profil==="enfants"||window.sansTmdb&&window.sansTmdb(o)?"":`<button type="button" class="af-ap-non" data-ge-ouvrir="${esc(apK)}">Pas pour moi</button>`}</div></div>`;
@@ -197,7 +203,7 @@ const apAnnuler=e=>{if(apT&&e&&e.type==="pointermove"&&Math.hypot(e.clientX-apX,
 document.addEventListener("pointermove",apAnnuler,{passive:true});
 document.addEventListener("pointerup",()=>{clearTimeout(apT);apT=null},{passive:true});
 document.addEventListener("pointercancel",apAnnuler,{passive:true});
-document.addEventListener("scroll",()=>{clearTimeout(apT);apT=null},{passive:true,capture:true});
+document.addEventListener("scroll",e=>{if(!apT||!apBouge(e.target))return;clearTimeout(apT);apT=null},{passive:true,capture:true});   /* 29/12 : seulement un vrai déplacement (> 10 px), comme apercu.js */
 document.addEventListener("click",e=>{if(apOuvert&&!e.target.closest("#af-apercu")){e.stopPropagation();e.preventDefault()}},true);   /* le toucher qui a ouvert l'aperçu n'ouvre pas la fiche */
 document.addEventListener("contextmenu",e=>{if(e.target.closest(".tuile,.af-t,.ac-c"))e.preventDefault()});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&apOuvert)apFermer()});

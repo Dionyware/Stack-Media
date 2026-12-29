@@ -9,6 +9,8 @@ entendue par ecoute-langues.py ; « und » non écoutée : retenue, un .srt fran
 Écartés aussi : les épisodes qui ont reçu un sous-titre RECALÉ (journal de scripts/qualite/recaler-sous-titres.py, tous lots : on ne
 pose pas un second .fr.srt de Bazarr à côté d'un sous-titre recalé à la main, même si ce dernier a été retiré par son retour) et ceux que
 bazarr-prioritaires.py a cherchés depuis moins de RELANCE_J jours (série en cours : à sa charge).
+contre-lecture-st-20261229 : écartés aussi, pour ARRIVEES_H heures, les épisodes dont bazarr-arrivees.py vient de demander le français
+(lecture seule de son état ; sans cela, la même recherche partait deux fois chez les fournisseurs). Aucune recherche de plus.
 Ordre : séries bientôt regardées (intelligence/anticiper/priorite.json), puis Ma liste, puis le reste ; dans une série, dans l'ordre
 des saisons et des épisodes.
 Recherche : Bazarr seul (PATCH /api/episodes/subtitles, fr, non forcé, non malentendant), synchronisation habituelle de Bazarr ;
@@ -33,6 +35,8 @@ JOURNAL = DOSSIER + "/series-vo.log"
 INTROUVABLES = DOSSIER + "/introuvables.json"     # audits-20261227 : épisodes sans sous-titre français après ESSAIS_MAX recherches
 RECALES = os.environ.get("RECALER_JOURNAL", "/var/lib/autre-service/sauvegardes/recaler-sous-titres/journal.jsonl")
 PRIO = os.environ.get("BAZARR_PRIO_ETAT", "/var/lib/media-bazarr-prio/etat.json")
+ARRIVEES = os.environ.get("BAZARR_ARRIVEES_ETAT", "/var/lib/media-bazarr-arrivees") + "/etat.json"   # état de bazarr-arrivees.py, LECTURE seule
+ARRIVEES_H = 24                                    # épisode dont le français a été demandé à l'arrivée depuis moins de 24 h : pas redemandé ici
 HOTE_VERS_CONTENEUR = (("/srv/media/trident/Films", "/data/trident/films"), ("/srv/media/trident/Séries", "/data/trident/series"),
                        ("/srv/media/library", "/data/library"), ("/srv/media/debrid", "/mnt/debrid"))   # = qualite_lib.HOTE_VERS_CONTENEUR
 BAZARR, SONARR = "http://127.0.0.1:6767", "http://127.0.0.1:8989/api/v3"
@@ -113,6 +117,25 @@ def charger_prio():
         return {}
 
 
+def cherches_arrivees(etat_arrivees):
+    """contre-lecture-st-20261229 : {identifiant Sonarr de l'épisode (texte): date de la demande} des épisodes dont bazarr-arrivees.py a
+    demandé le FRANÇAIS à Bazarr. Un refus de Bazarr (« echec » : aucune recherche n'est partie) ne compte pas ; une demande restée sans
+    réponse (« echec-delai ») compte : Bazarr l'a reçue. Films (clés « m… ») et demandes d'anglais seul ignorés. Pure."""
+    out = {}
+    for k, x in ((etat_arrivees or {}).get("cherches") or {}).items():
+        if isinstance(x, dict) and k[:1] == "e" and k[1:].isdigit() and x.get("res") != "echec" and "fr" in (x.get("langues") or []):
+            out[k[1:]] = x.get("t") or 0
+    return out
+
+
+def charger_arrivees():
+    try:
+        with open(ARRIVEES, encoding="utf-8") as f:
+            return cherches_arrivees(json.load(f))
+    except (OSError, ValueError, AttributeError, TypeError):
+        return {}
+
+
 def profils_sans_fr(profils):
     """chaine-langues-20261228 : identifiants des profils de langue Bazarr qui ne veulent AUCUN sous-titre français complet (non forcé) :
     « Rien à chercher : ST FR incrustés ou animé en VF », « Série en VF », « VF seule : forcés ». Pure."""
@@ -136,14 +159,16 @@ def series_sans_fr(kb):
         return set()
 
 
-def candidats(series, episodes_par_serie, bazarr_par_episode, etat, rangs, entendues=None, maintenant=None, recale=(), prio=None, sans_fr=()):
+def candidats(series, episodes_par_serie, bazarr_par_episode, etat, rangs, entendues=None, maintenant=None, recale=(), prio=None, sans_fr=(),
+              arrivees=None):
     """-> (liste ordonnée, compteurs). Pure (testée hors ligne).
     series : Sonarr /series ; episodes_par_serie : {sid: [(épisode Sonarr, fichier Sonarr)]} ; bazarr_par_episode : {sonarrEpisodeId: épisode Bazarr} ;
-    recale : chemins Sonarr des vidéos à sous-titre recalé (écartées) ; prio : {eid: t} des recherches de bazarr-prioritaires.py."""
+    recale : chemins Sonarr des vidéos à sous-titre recalé (écartées) ; prio : {eid: t} des recherches de bazarr-prioritaires.py ;
+    arrivees : {eid: t} des demandes de français de bazarr-arrivees.py (écartées ARRIVEES_H heures)."""
     maintenant = maintenant or time.time()
-    entendues, prio = entendues or {}, prio or {}
+    entendues, prio, arrivees = entendues or {}, prio or {}, arrivees or {}
     out, cpt = [], {"episodes_vo": 0, "avec_fr": 0, "sans_fr": 0, "vf_seule": 0, "attente": 0, "abandon": 0, "absent_bazarr": 0,
-                    "recale": 0, "prio": 0, "profil": 0}
+                    "recale": 0, "prio": 0, "profil": 0, "arrivees": 0}
     for s in series:
         o = code_origine(s)
         if o in ("fre", ""):
@@ -173,6 +198,8 @@ def candidats(series, episodes_par_serie, bazarr_par_episode, etat, rangs, enten
                 cpt["attente"] += 1; continue
             if maintenant - (prio.get(str(e["id"])) or 0) < RELANCE_J * 86400:
                 cpt["prio"] += 1; continue
+            if arrivees.get(str(e["id"])) and maintenant - arrivees[str(e["id"])] < ARRIVEES_H * 3600:
+                cpt["arrivees"] += 1; continue
             out.append({"sid": s["id"], "eid": e["id"], "serie": s.get("title"), "s": e["seasonNumber"], "e": e["episodeNumber"],
                         "palier": palier, "rang": rang, "essais": d.get("essais", 0), "chemin": f.get("path")})
     out.sort(key=lambda x: (x["palier"], x["rang"], x["essais"], x["serie"] or "", x["s"], x["e"]))
@@ -291,15 +318,16 @@ def main(a):
             return {}
     rangs = rangs_series(lire(BFV.PRIORITE), lire(BFV.MA_LISTE))
     etat = charger()
-    liste, cpt = candidats(series, eps, bz, etat, rangs, ent, recale=charger_recales(), prio=charger_prio(), sans_fr=series_sans_fr(kb))
+    liste, cpt = candidats(series, eps, bz, etat, rangs, ent, recale=charger_recales(), prio=charger_prio(), sans_fr=series_sans_fr(kb),
+                           arrivees=charger_arrivees())
     par_jour = PAR_PASSAGE * PASSAGES_JOUR
     par_serie = {}
     for x in liste:
         par_serie[x["serie"]] = par_serie.get(x["serie"], 0) + 1
-    log("épisodes en VO : %d ; avec sous-titre français : %d ; sans : %d (dont en attente %d, abandonnés %d, cherchés par la file prioritaire %d) ; "
+    log("épisodes en VO : %d ; avec sous-titre français : %d ; sans : %d (dont en attente %d, abandonnés %d, cherchés par la file prioritaire %d, cherchés à l'arrivée depuis moins de %d h %d) ; "
         "sous-titre recalé (écartés) : %d ; VF seule (hors file) : %d ; absents de Bazarr : %d ; profil Bazarr sans français voulu "
         "(ST incrustés, animé en VF : hors file) : %d%s"
-        % (cpt["episodes_vo"], cpt["avec_fr"], cpt["sans_fr"], cpt["attente"], cpt["abandon"], cpt["prio"], cpt["recale"], cpt["vf_seule"],
+        % (cpt["episodes_vo"], cpt["avec_fr"], cpt["sans_fr"], cpt["attente"], cpt["abandon"], cpt["prio"], ARRIVEES_H, cpt["arrivees"], cpt["recale"], cpt["vf_seule"],
            cpt["absent_bazarr"], cpt["profil"], "  [simulation]" if simuler else ""))
     log("file : %d épisodes ; budget %d recherches par jour (%d passages de %d, %d s d'écart) : %d jours pour un premier tour"
         % (len(liste), par_jour, PASSAGES_JOUR, PAR_PASSAGE, PAUSE, -(-len(liste) // par_jour) if liste else 0))

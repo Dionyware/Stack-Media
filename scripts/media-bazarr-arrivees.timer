@@ -1,4 +1,4 @@
-# chaine-langues-20261228 : à copier dans /etc/systemd/system/ après la fusion. Retour : systemctl disable --now media-bazarr-arrivees.timer
+# chaine-langues-20261228 : installée le 28/12/2026 avec l'accord du propriétaire (copiée dans /etc/systemd/system/, active). Retour : systemctl disable --now media-bazarr-arrivees.timer
 [Unit]
 Description=Sous-titres a l'arrivee : recherche Bazarr ciblee, toutes les 10 minutes
 

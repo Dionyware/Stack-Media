@@ -21,8 +21,14 @@ Clean. Rien n'est lu si KODI-VERROU est présent, si une lecture est en cours (p
 2 min (lib_commun.kodi_libre) ; la lecture est revérifiée avant chaque appel. Box injoignable ou occupée : report, code 0.
 Station : seuls les dossiers que Kodi connaît sont parcourus (library/movies, library/tv, Films/ et Séries/ du Trident) ; les dossiers
 privés du Trident ne sont ni listés ni lus. Une racine indisponible (disque absent) = périmètre sauté et signalé, jamais « tout a disparu ».
-Code 0 : relevé fait (ou reporté) ; 1 : erreur ; 2 : usage. Les écarts ne sont pas une erreur : ils sont dans le rapport."""
-import collections, json, os, re, sys, time, urllib.parse
+Code 0 : relevé fait (ou reporté) ; 1 : erreur ; 2 : usage. Les écarts ne sont pas une erreur : ils sont dans le rapport.
+
+contre-lecture-20261229 (M2) : la plupart des fichiers de la bibliothèque sont des LIENS vers le montage AllDebrid (lecteur FUSE de
+Decypharr). Montage tombé ou figé, chaque lien paraissait mort : le rapport annonçait des milliers de fiches périmées qui ne l'étaient
+pas. Avant de juger une fiche liée au débrideur, le point de montage réel est contrôlé (montage_debrid : /proc/self/mountinfo, puis un
+« ls » de sa racine dans un sous-processus borné, comme controle-nuit.py : un montage figé ne fige pas le rapport). S'il ne répond pas,
+aucune cible n'est lue sur lui et le rapport dit « montage AllDebrid indisponible, fiches débrideur non jugées », avec leur nombre."""
+import collections, json, os, re, subprocess, sys, time, urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -37,6 +43,8 @@ PERIMETRES = [
     (f"smb://{STATION}/trident/series/", "/srv/media/trident/Séries/", "trident-series", "serie", ["/srv/media/trident/Séries"], "/srv/media/trident"),
 ]
 DEBRID = ("/mnt/debrid/", "/srv/media/debrid/")          # cible d'un lien vue du conteneur -> vue de l'hôte
+MONTAGE_DEBRID = "alldebrid"                             # point de montage réel du lecteur FUSE, sous DEBRID[1] (comme controle-nuit.py)
+SONDE_DELAI_S = 15
 VIDEOS = (".mkv", ".mp4", ".avi", ".m2ts", ".ts", ".iso", ".m4v", ".wmv", ".mov", ".mpg", ".divx", ".webm")
 BONUS = re.compile(r"(?:^|[-._ ])(trailer|sample|featurette|behindthescenes|deleted|deletedscene|interview|scene|short|extra|other|bonus)$", re.I)
 DOSSIERS_BONUS = {"extras", "trailers", "featurettes", "behind the scenes", "deleted scenes", "interviews", "scenes", "shorts", "other",
@@ -62,6 +70,60 @@ def local_de(chemin, perimetres):
         if chemin.startswith(p[0]):
             return p[2], p[1] + chemin[len(p[0]):]
     return None, None
+
+
+def cible_debrid(p):
+    """Lien vers le débrideur -> chemin de sa cible sur l'hôte ; None pour tout autre fichier. Rien n'est lu sur le montage."""
+    try:
+        if os.path.islink(p):
+            c = os.readlink(p)
+            for racine in DEBRID:
+                if c.startswith(racine):
+                    return DEBRID[1] + c[len(racine):]
+    except OSError:
+        pass
+    return None
+
+
+def montage_debrid(racine=None, delai=None, mountinfo="/proc/self/mountinfo", commande=None):
+    """-> "" si le montage AllDebrid répond, sinon la raison (texte court). Le point de montage est cherché dans /proc/self/mountinfo
+    (rien n'est lu sur le montage), puis sa racine est listée par « ls -1 -f » dans un sous-processus à part, tué au bout de `delai`
+    secondes et jamais attendu ensuite : un lecteur FUSE bloqué ne bloque pas le rapport."""
+    racine = (racine or DEBRID[1] + MONTAGE_DEBRID).rstrip("/")
+    try:
+        with open(mountinfo, encoding="utf-8", errors="replace") as f:
+            monte = any(len(l.split()) > 4 and l.split()[4].replace("\\040", " ") == racine for l in f)
+    except OSError:
+        monte = False
+    if not monte:
+        return "%s n'est pas monté" % racine
+    delai = SONDE_DELAI_S if delai is None else delai
+    try:
+        p = subprocess.Popen(commande or ["ls", "-1", "-f", "--", racine], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                             start_new_session=True, env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"})
+    except OSError as e:
+        return "sonde impossible (%s)" % type(e).__name__
+    try:
+        out, _ = p.communicate(timeout=delai)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(p.pid, 9)
+        except OSError:
+            pass
+        try:
+            p.stdout.close()
+        except OSError:
+            pass
+        try:
+            p.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            pass
+        return "figé : la racine ne répond pas en %g s" % delai
+    if p.returncode != 0:
+        return "illisible (ls : code %d)" % p.returncode
+    if not [x for x in out.split(b"\n") if x and x not in (b".", b"..")]:
+        return "monté mais vide"
+    return ""
 
 
 def existe(p):
@@ -101,7 +163,9 @@ def fichiers_station(p):
     return out
 
 
-def cause_absence(genre, rel, loc):
+def cause_absence(genre, rel, loc, debrid=""):
+    if debrid and cible_debrid(loc):
+        return "lien AllDebrid non jugé (montage indisponible)"
     if os.path.islink(loc) and not existe(loc):
         return "lien mort (cible introuvable)"
     if genre == "film":
@@ -111,9 +175,13 @@ def cause_absence(genre, rel, loc):
     return "à analyser (fiche .nfo présente)" if os.path.lexists(os.path.splitext(loc)[0] + ".nfo") else "à analyser (sans fiche .nfo)"
 
 
-def analyser(releve, perimetres=None, maintenant=None):
-    """Relevé Kodi + disques de la station -> rapport (dict sérialisable). Aucune requête réseau."""
+def analyser(releve, perimetres=None, maintenant=None, debrid=None):
+    """Relevé Kodi + disques de la station -> rapport (dict sérialisable). Aucune requête réseau.
+    debrid : "" = montage AllDebrid sain, texte = raison de son indisponibilité (les fiches liées au débrideur ne sont alors pas jugées) ;
+    None = contrôlé ici (montage_debrid)."""
     perimetres = PERIMETRES if perimetres is None else perimetres
+    debrid = montage_debrid() if debrid is None else debrid
+    non_jugees = 0
     films = (releve.get("movies") or {}).get("movies") or []
     series = (releve.get("tvshows") or {}).get("tvshows") or []
     saisons = (releve.get("seasons") or {}).get("seasons") or []
@@ -136,6 +204,9 @@ def analyser(releve, perimetres=None, maintenant=None):
                 hors += 1
                 continue
             par_perimetre[nom] += 1
+            if sain[nom] and debrid and cible_debrid(loc):
+                non_jugees += 1                     # montage indisponible : la cible n'est pas lue, la fiche n'est pas dite périmée
+                continue
             if sain[nom] and not existe(loc):
                 serie = noms.get(x.get("tvshowid"), "") if typ == "épisode" else ""
                 perimees.append({"type": typ, "titre": ((serie + " : ") if serie else "") + (x.get("label") or x.get("title") or "?"),
@@ -150,7 +221,7 @@ def analyser(releve, perimetres=None, maintenant=None):
                 if k not in connus:
                     rel = loc[len(p[1]):]
                     absents.append({"perimetre": p[2], "dossier": rel.split("/")[0] if "/" in rel else "(racine)", "fichier": rel,
-                                    "cause": cause_absence(p[3], rel, loc)})
+                                    "cause": cause_absence(p[3], rel, loc, debrid)})
         R["perimetres"][p[2]] = {"fiches_kodi": par_perimetre.get(p[2], 0), "fichiers_station": n_station, "sain": sain[p[2]]}
     groupes = collections.OrderedDict()
     for a in absents:
@@ -162,6 +233,7 @@ def analyser(releve, perimetres=None, maintenant=None):
                             "dossiers": sorted(({**g, "causes": dict(g["causes"])} for g in groupes.values()), key=lambda g: (-g["nombre"], g["dossier"])),
                             "fichiers": absents}
     R["fiches_perimees"] = {"nombre": len(perimees), "fiches": perimees}
+    R["montage_debrid"] = {"disponible": not debrid, "raison": debrid, "fiches_non_jugees": non_jugees}
     R["hors_perimetre"] = hors
 
     # 3 : illustrations
@@ -236,7 +308,8 @@ def analyser(releve, perimetres=None, maintenant=None):
                          if local_de(t.get("file") or "", perimetres)[0] and not (t.get("uniqueid") or {}).get("tmdb")])
     R["series_vides"] = [t.get("title") or t.get("label") for t in series if "episode" in t and not t.get("episode")]
     ef = R["episodes_fr"]["total"]
-    R["resume"] = {"absents_de_kodi": len(absents), "fiches_perimees": len(perimees), "illustrations_manquantes": len(manque),
+    R["resume"] = {"absents_de_kodi": len(absents), "fiches_perimees": len(perimees), "fiches_debrid_non_jugees": non_jugees,
+                   "illustrations_manquantes": len(manque),
                    "adresses_fautives": len(fautives), "images_locales_disparues": len(disparues),
                    "titres_generiques": ef.get("titre_generique", 0), "titres_anglais": ef.get("titre_anglais", 0),
                    "sans_resume": ef.get("sans_resume", 0), "resumes_anglais": ef.get("resume_anglais", 0),
@@ -271,6 +344,10 @@ def texte(R, detail=False):
              + (" (retirées par kodi-nettoyage-cible.py au prochain passage)" if p["nombre"] else ""))
     for f in p["fiches"][:None if detail else 10]:
         L.append("         %s : %s" % (f["type"], f["titre"]))
+    m = R.get("montage_debrid") or {}
+    if m.get("raison"):
+        L.append("   montage AllDebrid indisponible, fiches débrideur non jugées : %d (%s) ; les fiches périmées ci-dessus ne comptent que "
+                 "les fichiers hors débrideur" % (m.get("fiches_non_jugees", 0), m["raison"]))
     il = R["illustrations"]
     L.append("3. Illustrations : %s, %s, %s" % (pl(len(il["manquantes"]), "fiche sans affiche ou sans fond", "fiches sans affiche ou sans fond"),
                                               pl(len(il["adresses_fautives"]), "adresse refusée par Kodi (espace)", "adresses refusées par Kodi (espace)"),

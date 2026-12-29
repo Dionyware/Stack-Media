@@ -1,4 +1,4 @@
-# chaine-langues-20261228 : voir media-st-ocr-jour.service (proposé, non installé). Cinq passages de jour, hors soirée (17:00-23:00)
+# chaine-langues-20261228 : voir media-st-ocr-jour.service (installé le 28/12/2026, accord du propriétaire). Cinq passages de jour, hors soirée (17:00-23:00)
 # et hors nuit (la nuit reste à media-st-ocr.timer, 02:10). Retour : systemctl disable --now media-st-ocr-jour.timer
 [Unit]
 Description=OCR local de jour des sous-titres en image (08:40, 10:40, 12:40, 14:40, 16:40 ; rien pendant une lecture sur la box)

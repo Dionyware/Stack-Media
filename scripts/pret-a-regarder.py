@@ -12,13 +12,17 @@ première passe (la première passe ne notifie rien : pas de rattrapage du pass�
   - au bout de ATTENTE_MAX_H (6 h) sans sous-titre : on prévient quand même, avec la mention « sous-titres pas encore là » ;
   - REGROUPEMENT : un épisode attend SOSIE_MIN minutes après son arrivée ; tout ce qui est prêt au même passage forme UNE notification
     (un titre par série si une seule série, sinon « Prêt à regarder : N épisodes » avec une ligne par série).
-Doublons : l'envoi passe par lib_commun.ntfy, dont la politique (règle « pret-a-regarder ») ignore un épisode déjà annoncé dans les 24 h
-(« Disponible » de la page, « Nouvel épisode »). Quand media-pret-a-regarder.timer est posée, episodes-recents.py n'envoie plus son
+Doublons : l'envoi passe par lib_commun.ntfy, dont la politique (règle « pret-a-regarder ») ignore un épisode OU UN FILM déjà annoncé sur
+le téléphone dans les 24 h (« Disponible » de la page, « Nouvel épisode ») : rien n'est publié, il n'y a pas de fusion, et ntfy rend True
+(l'élément est noté « notifié »). Pour un film demandé depuis la page, « Disponible » part à l'import : « prêt à regarder » ne sonne donc
+plus une seconde fois (bilan-juste-20261229, I4 ; avant, lib_commun.objets ne reconnaissait pas le film). La nuit, rien ne sonne : les deux
+messages vont au bilan du matin. Quand media-pret-a-regarder.timer est posée, episodes-recents.py n'envoie plus son
 « Nouvel épisode » (ce serait annoncer trop tôt un épisode VO sans sous-titre) ; sa recherche des épisodes manquants continue.
 FILMS (chaine-langues-20261228, audit du 28/12) : un film EN VO (origine non française, aucune piste audio française) arrivé depuis
 moins de FENETRE_J jours est annoncé « <Titre (année)> : prêt à regarder » quand son sous-titre français est là (mêmes règles que pour
 un épisode), ou au bout de ATTENTE_MAX_H (6 h) avec la mention « sans sous-titres français pour l'instant ». Un film en VF ou français
-n'est pas annoncé ici (la page dit déjà « Disponible »). Nouveau film = identifiant Radarr jamais vu avec un fichier : la première
+n'est pas annoncé ici (la page dit déjà « Disponible ») ; un film en VO que la page a déjà dit « Disponible » dans les 24 h non plus
+(voir « Doublons »). Nouveau film = identifiant Radarr jamais vu avec un fichier : la première
 passe note tous les films présents sans rien annoncer, et un fichier REMPLACÉ (mise à niveau) n'est jamais annoncé. Une notification
 par film (3 au plus par passage), en plus de celle des épisodes.
 Lecture seule sur Sonarr, Radarr et Bazarr (GET). État : /var/lib/media-pret-a-regarder/etat.json (PRET_ETAT pour les essais).

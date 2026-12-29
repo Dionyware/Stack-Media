@@ -1,4 +1,4 @@
-/* affiche_suite.js (28/12/2026, session 947530fc) : la carte « Ma chaîne home cinéma » / « Ta chaîne d'image » des Réglages, sortie de
+/* affiche_suite.js (28/12/2026, session session-page) : la carte « Ma chaîne home cinéma » / « Ta chaîne d'image » des Réglages, sortie de
    affiche.js pour alléger le premier paquet. Chargée au second paquet. Code inchangé (lecture /w/home-cinema par window.afficheInterne,
    une seule lecture par ouverture comme avant). Les lignes « Image » et « Son » de la fiche restent dans affiche.js, à l'ouverture.
    Réglages déjà ouverts à l'arrivée de ce fichier : la carte y est ajoutée tout de suite (dernière ligne). */

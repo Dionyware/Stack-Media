@@ -5,6 +5,8 @@ incident puis « revenu », quarantaine, messages noyau du 20/12, tendance d'esp
 import importlib.util, json, os, sys, tempfile, time
 
 ICI = os.path.dirname(os.path.abspath(__file__))
+BRANCHE = "/essai/disques/grand"   # publication-hygiene-20261229 : disque du pool inventé (le script lit le vrai dans fstab ou compose.yaml)
+os.environ["DISQUES_POOL_BRANCHE"] = BRANCHE
 spec = importlib.util.spec_from_file_location("dv", os.path.join(ICI, "..", "disques-veille.py"))
 dv = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(dv)
@@ -45,7 +47,7 @@ noyau = {}
 
 
 def faux_montages(mountinfo=None):
-    m = {"/mnt/media/hdd-wd6t": ("/dev/sdc1", "ext4", {"rw"}), "/srv/media/library": ("media-pool", "fuse.mergerfs", {"rw"})}
+    m = {BRANCHE: ("/dev/sdc1", "ext4", {"rw"}), "/srv/media/library": ("media-pool", "fuse.mergerfs", {"rw"})}
     if etat_faux["monte"]:
         m[dv.DISQUES["trident"]["point"]] = (etat_faux.get("monte_depuis", etat_faux["source"]), "ntfs3", {"ro" if etat_faux["ro"] else "rw"})
     return m
@@ -55,11 +57,11 @@ def faux_montages(mountinfo=None):
 montages_vrai = dv.montages
 mi = os.path.join(tmp, "mountinfo")
 open(mi, "w").write("741 44 8:50 / /srv/media/trident ro,nosuid,nodev,noatime shared:1818 - ntfs3 /dev/sdd2 rw,uid=985\n"
-                    "742 44 8:33 / /mnt/media/hdd-wd6t ro,noatime - ext4 /dev/sdc1 ro,errors=remount-ro\n"
+                    "742 44 8:33 / /essai/disques/grand ro,noatime - ext4 /dev/sdc1 ro,errors=remount-ro\n"
                     "743 44 0:77 / /srv/media/avec\\040espace rw - tmpfs none rw\n")
 m0 = montages_vrai(mi)
 verifier("montage en ro par le bac à sable, système de fichiers rw : pas « lecture seule »", "ro" not in m0["/srv/media/trident"][2])
-verifier("système de fichiers repassé en ro : vu", "ro" in m0["/mnt/media/hdd-wd6t"][2])
+verifier("système de fichiers repassé en ro : vu", "ro" in m0[BRANCHE][2])
 verifier("espace dans un chemin", "/srv/media/avec espace" in m0)
 dv.montages = faux_montages
 dv.sonde = (lambda orig: (lambda chemin, temoin=None: orig(chemin, temoin) if chemin.startswith(tmp) else (True, "lisible")))(dv.sonde)
@@ -230,6 +232,31 @@ verifier("bilan : ligne « Disque Trident : incident »", "Disque Trident : inci
 verifier("bilan : quarantaine = point à regarder", "écritures suspendues sur le Trident" in (b13["action"] or ""))
 verifier("bilan : tendance dans la santé", "Trident saturé dans ~50 j" in b13["texte"])
 verifier("bilan : veille absente = rien", bm.disques_veille(0, os.path.join(tmp, "n-existe-pas")) is None)
+
+# 14. publication-hygiene-20261229 : disque du pool lu dans la configuration (fstab, puis compose.yaml et .env), aucun chemin de montage écrit
+verifier("branche : DISQUES_POOL_BRANCHE garde la priorité", dv.DISQUES["pool"]["branche"] == BRANCHE and dv.DISQUES["pool"]["fstab"] == BRANCHE)
+del os.environ["DISQUES_POOL_BRANCHE"]
+p14 = os.path.join(tmp, "pile-branche")
+os.makedirs(p14)
+f14 = os.path.join(tmp, "fstab-branche")
+open(f14, "w").write("# /essai/commentaire /essai/pool fuse.mergerfs defaults 0 0\nUUID=0000 /essai/disques/un ext4 defaults 0 2\n"
+                     "/essai/disques/un:/essai/disques/deux /essai/pool fuse.mergerfs defaults,nofail 0 0\n")
+open(os.path.join(p14, ".env"), "w").write("LIBRARY_ROOT=/essai/pool\n")
+open(os.path.join(p14, "compose.yaml"), "w").write("      - type: bind   # cache\n        source: /essai/disques/cache/.cache-debrid\n")
+verifier("branche : première branche du mergerfs de fstab", dv.branche_pool("/essai/pool", f14, p14) == "/essai/disques/un")
+verifier("branche : autre point de montage dans fstab -> compose.yaml (dossier du cache VFS)", dv.branche_pool("/essai/autre", f14, p14) == "/essai/disques/cache")
+sans = os.path.join(tmp, "fstab-absent")
+verifier("branche : fstab illisible -> compose.yaml", dv.branche_pool("/essai/pool", sans, p14) == "/essai/disques/cache")
+open(f14, "w").write("/essai/disques/* /essai/pool fuse.mergerfs defaults 0 0\n")
+verifier("branche : motif de branches (glob) dans fstab -> non deviné, compose.yaml", dv.branche_pool("/essai/pool", f14, p14) == "/essai/disques/cache")
+open(os.path.join(p14, "compose.yaml"), "w").write("        source: ${LIBRARY_ROOT}/.cache-debrid\n")
+verifier("branche : ${LIBRARY_ROOT} de compose.yaml remplacé par .env (copie publique)", dv.branche_pool("/essai/x", sans, p14) == "/essai/pool")
+os.remove(os.path.join(p14, "compose.yaml"))
+verifier("branche : sans compose.yaml -> LIBRARY_ROOT", dv.branche_pool("/essai/x", sans, p14) == "/essai/pool")
+os.remove(os.path.join(p14, ".env"))
+verifier("branche : aucune configuration -> le point du pool", dv.branche_pool("/essai/x", sans, p14) == "/essai/x")
+verifier("branche : plus aucun chemin de montage de disque dans le script",
+         "/mnt/" not in open(os.path.join(ICI, "..", "disques-veille.py"), encoding="utf-8").read())
 
 print("%d vérifications, %d réussies, %d en échec" % (OK + KO, OK, KO))
 sys.exit(1 if KO else 0)

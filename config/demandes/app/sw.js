@@ -1,13 +1,13 @@
 // chaine-page-20261228 : cache demandes-v94 (rangement bloqué dit avec sa raison : demandes.js v3, design.js v39 ; « La chaîne » dans le Bilan : chaine.js v1, /w/chaine)
-// 27/12 (intégration 947530fc, branche pwa/vague34 : vague 3, vague 4 « Prochains épisodes » et « Ton fichier », « Précédemment dans… », correctifs « Plus tard », garder, bande-annonce, Sintel, remédiations titre d'origine et « Ne plus attendre ») : cache demandes-v90 (un seul cran au-dessus de main, déjà en v89)
+// 27/12 (intégration session-page, branche pwa/vague34 : vague 3, vague 4 « Prochains épisodes » et « Ton fichier », « Précédemment dans… », correctifs « Plus tard », garder, bande-annonce, Sintel, remédiations titre d'origine et « Ne plus attendre ») : cache demandes-v90 (un seul cran au-dessus de main, déjà en v89)
 // 27/12 (vague 3 : corrections de l'audit, épisodes et sagas en français, « Choisir ensemble » notifié, « Où en es-tu ? », taille du texte, « Pas prêt pour ce soir », hors ligne de la fiche et de la médiathèque, second paquet et minuteur commun, suppression sans verrou de la box) : cache demandes-v89
-// 26/12 (agents 947530fc, vague 2 : progression disque et téléphone, signaler, notifications, voix, Salon, Ce soir, sagas complètes, soirée à deux, Ton mois, heures des enfants) : cache demandes-v88
+// 26/12 (agents session-page, vague 2 : progression disque et téléphone, signaler, notifications, voix, Salon, Ce soir, sagas complètes, soirée à deux, Ton mois, heures des enfants) : cache demandes-v88
 // 26/12 (progression des demandes) : cache demandes-v86 : barre, pourcentage et temps restant juste après « Demander », dans Plus › Demandes (détail par saison) et sur le rappel de l'accueil (progression.js v2, demandes.js v2, options.js v20, design.js v34 ; /w/progression?ids=…)
-// audits-20261227 (posé par-dessus la vague 2 de 947530fc, cache demandes-v89) : cache demandes-v86 (page.html : titre d'origine sur la fiche ; design.js v34 : barre du bas dans l'ordre du document ; remote.js v6 : « Box : … », « Vol − / Vol + » ;
+// audits-20261227 (posé par-dessus la vague 2 de session-page, cache demandes-v89) : cache demandes-v86 (page.html : titre d'origine sur la fiche ; design.js v34 : barre du bas dans l'ordre du document ; remote.js v6 : « Box : … », « Vol − / Vol + » ;
 //   accueil.js v5 : titres des paysages lisibles ; images tierces dans leur propre cache, demandes-img-tiers-v1, 200 au plus)
 //   Effet assumé (reprise après contre-vérification) : les affiches TMDb / TheTVDB déjà rangées dans demandes-img-v1 ne sont plus lues (on cherche dans
 //   demandes-img-tiers-v1, vide au départ) et partent au premier élagage du cache local ; hors ligne juste après la mise à jour, elles manquent une fois.
-// 26/12 (agents 947530fc : progression, santé des fichiers, vient de sortir, remise en état, décisions, profils, sagas, suivi) : cache demandes-v85 : progression.js (arrivée en cours sur la fiche, par film, saison et épisode ; /w/progression)
+// 26/12 (agents session-page : progression, santé des fichiers, vient de sortir, remise en état, décisions, profils, sagas, suivi) : cache demandes-v85 : progression.js (arrivée en cours sur la fiche, par film, saison et épisode ; /w/progression)
 // fleche-20261226 : cache demandes-v84 (design.js v33 : en fin de rangée, la dernière carte s'arrête avant la flèche → ; plus de bouton de note sous la flèche)
 // vague 3, lot 4 (26/12) : cache demandes-v83 (page.html : édition et langue du film possédé sous le titre, affichage seul)
 // vague 3, lot 12 (26/12) : cache demandes-v82 (options.js v19, vus.js v9, design.js v32 : « S1 · É2 » lu partout ; lien du Bilan à 44 px ; anciennes versions des scripts retirées du cache)
@@ -37,10 +37,13 @@
 // affiches TMDb gardées (200 au plus) pour une ouverture instantanée et hors ligne. Aucune donnée (API /w/*, /api/*, /a/*) n'est jamais mise en cache ici
 // (la page garde elle-même le dernier état lisible dans localStorage, pour le mode « hors ligne »).
 // vague 3, lot 5 (26/12) : le cache « donnees-v1 » (copies des listes et des fiches, rempli par la page) survit aux poses
-// 28/12 (947530fc) : correctifs du parcours (3562506) — « Pas pour moi », recherche, profil Enfants ; design v38, garder v9, gestes v2, vus v11
+// 28/12 (session-page) : correctifs du parcours (3562506) — « Pas pour moi », recherche, profil Enfants ; design v38, garder v9, gestes v2, vus v11
 // 28/12 (pertinence-20261228) : cache demandes-v93 (page.html : mots laissés de côté dits sous une recherche par phrase)
-// 28/12 (419d2f12, poids du premier paquet) : cache demandes-v95 (design.js v40, design_suite.js v2, bouchons.js v2 ; prochains.js, precedemment.js, fiche_claire.js v2 au second paquet ; page.html : pastille « Époque » et choix du mois du Bilan ronds en WebKit)
-const CACHE = "demandes-v95", IMG = "demandes-img-v1", MAX_IMG = 400, IMG_T = "demandes-img-tiers-v1", MAX_TIERS = 200;   // audits-20261227 : images locales et tierces, chacune son cache et son plafond
+// 28/12 (session-moonlight, poids du premier paquet) : cache demandes-v95 (design.js v40, design_suite.js v2, bouchons.js v2 ; prochains.js, precedemment.js, fiche_claire.js v2 au second paquet ; page.html : pastille « Époque » et choix du mois du Bilan ronds en WebKit)
+// 29/12 (session-page, coupure, posée à 01:36) : cache demandes-v97 (apercu.js retiré de page.html : retour à l'aperçu de la v95)
+// 29/12 (session-page, vague 6) : cache demandes-v98 (seconde passe du style Verre ; textes du Trident : trident.py, design.js, design_suite.js, demandes.js ; Enfants : Nouveau et Collections à l'accueil ; identifiants de session retirés des commentaires, ?v= des 8 scripts touchés)
+// 28/12 (session-moonlight, seconde passe du style Verre, après la vague 5 en v96) : cache demandes-v97 (page.html seul : bloc #verre-20261228 ; aucun script changé)
+const CACHE = "demandes-v98", IMG = "demandes-img-v1", MAX_IMG = 400, IMG_T = "demandes-img-tiers-v1", MAX_TIERS = 200;   // audits-20261227 : images locales et tierces, chacune son cache et son plafond
 // pwa-suite-20261224 lot À voir ensemble : ensemble.js (proposer un titre à l'autre adulte, réponse, liste commune, « Ce soir » à deux)
 // pwa-suite-20261224 lot Ce soir : ce_soir.js (« Ce soir », équipe et même réalisateur sur la fiche), collec.js (rayons montés au défilement, retour)
 // pwa-suite-20261224 lot Demandes : demandes.js (groupes, frise d'étapes, état vide)

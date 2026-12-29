@@ -487,6 +487,9 @@ services:
         read_only: true
         bind: { propagation: rslave, create_host_path: false }
       - { type: bind, source: /srv/media/mobile, target: /mobile, read_only: true, bind: { create_host_path: false } }
+      # 29/12/2026 (trident-textes) : propositions de fusion du Trident (propositions.json d'import-noms-debrid), LECTURE SEULE ; la page n'y écrit jamais.
+      # Le dossier doit être lisible par le groupe de la page (aujourd'hui root 700 : la page garde alors le texte « Rangement bloqué » d'avant).
+      - { type: bind, source: /var/lib/media-import-noms, target: /var/lib/media-import-noms, read_only: true, bind: { create_host_path: false } }
       # 19/12/2026 (assistant-20261219) : socket UNIX du relais media-assistant (modèle de langage LOCAL de la station, Ollama) ;
       # aucun port de l'hôte ouvert au réseau Docker, aucune règle de pare-feu. Lecture seule suffit pour se connecter à une socket.
       - type: bind

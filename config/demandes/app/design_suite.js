@@ -1,4 +1,4 @@
-/* design_suite.js (28/12/2026, session 947530fc) : deux morceaux de design.js qui ne servent qu'au toucher, sortis pour alléger le premier
+/* design_suite.js (28/12/2026, session session-page) : deux morceaux de design.js qui ne servent qu'au toucher, sortis pour alléger le premier
    paquet (cible : 165 000 octets compressés) ; chargé au second paquet, après tv_aide.js et avant lexique.js (même ordre d'enveloppe de
    window.ouvrirAide qu'avant : tv.js, design.js, lexique.js). Code inchangé, dans l'ordre de design.js : « Comment faire… » (contenu de
    l'aide), feuille « Raccourcis clavier ». Fonctions partagées de design.js par window.designInterne. */
@@ -44,7 +44,7 @@ function ouvrirTouches(){
 window.designTouches=ouvrirTouches;
 })();
 
-/* 28/12/2026 (419d2f12, poids du premier paquet) : quatre morceaux de design.js qui ne servent qu'après un geste, sortis pour regagner de la
+/* 28/12/2026 (session-moonlight, poids du premier paquet) : quatre morceaux de design.js qui ne servent qu'après un geste, sortis pour regagner de la
    marge sous les 170 000 octets compressés du premier paquet. Code inchangé (mêmes lignes), fonctions de design.js par window.designInterne :
    - liste des fonctions trouvables par la loupe (FONCTIONS : posée EN TÊTE, les entrées ajoutées par design.js restent après, même ordre) ;
    - feuille « Réglages » (window.designReglages ; bouchon de bouchons.js jusqu'ici) ;
@@ -110,7 +110,7 @@ function ouvrirReglages(){
     <div class="d-liste"><button type="button" class="d-ligne" data-d-reg="aide">${ico("circle-help")}<span class="d-lib">Comment faire…<small>Les tâches courantes pas à pas</small></span></button></div>`;
   c.onclick=e=>{if(window.lisibleClic&&window.lisibleClic(e,c))return;   /* vague 3, lot 11 : taille du texte (lisible.js) */
     const u=e.target.closest("[data-une-auto]");if(u){try{localStorage.setItem("une-auto",u.dataset.uneAuto)}catch(x){}c.querySelectorAll("[data-une-auto]").forEach(x=>x.setAttribute("aria-checked",String(x===u)));if(u.dataset.uneAuto==="1")uneSuivante();else uneArret();return}
-    const sv=e.target.closest("[data-style-v]");if(sv){window.designStyle.choisir(sv.dataset.styleV);c.querySelectorAll("[data-style-v]").forEach(x=>x.setAttribute("aria-checked",String(x===sv)));return}   /* style-verre-419d2f12 */
+    const sv=e.target.closest("[data-style-v]");if(sv){window.designStyle.choisir(sv.dataset.styleV);c.querySelectorAll("[data-style-v]").forEach(x=>x.setAttribute("aria-checked",String(x===sv)));return}   /* style-verre-session-moonlight */
     const b=e.target.closest("[data-theme-v]");if(b){window.designTheme.choisir(b.dataset.themeV);c.querySelectorAll("[data-theme-v]").forEach(x=>x.setAttribute("aria-checked",String(x===b)));return}
     const r=e.target.closest("[data-d-reg]");if(!r)return;f.close();
     setTimeout(()=>{if(r.dataset.dReg==="profil"){const a=$("#d-avatar");if(a)a.click()}else if(r.dataset.dReg==="profils"){if(window.profilsGerer)window.profilsGerer()}else{const a=$("#b-aide");if(a)a.click()}},60)};
@@ -178,7 +178,7 @@ function suiviColis(d,pourquoi){
     {t:"Demandé",s:d.demande_le?"le "+d.demande_le:""},
     {t:avenir?"En attente de la sortie":"Recherche d'une version",s:avenir?(sortie||"date pas encore connue"):code==="introuvable"?"Pas encore trouvée":code==="pause"?"En pause":ici===1?"La station cherche la meilleure version":""},
     {t:"Version choisie",s:code==="attente"?"Attente d'une version encore meilleure (30 min au plus)":d.repli&&ici>2?"Version de repli : une meilleure est recherchée":""},
-    {t:"Récupération",s:code==="telechargement"?dl:code==="import"?"Vérification et rangement dans la médiathèque":code==="echec"?"Échec de la récupération":code==="bloque"?"Rangement bloqué":""},
+    {t:"Récupération",s:code==="telechargement"?dl:code==="import"?"Vérification et rangement dans la médiathèque":code==="echec"?"Échec de la récupération":code==="bloque"?(d.trident&&typeof d.trident.court==="string"&&d.trident.court?d.trident.court:"Rangement bloqué"):""},
     {t:"Prêt à regarder",s:code==="partiel"?"En partie : des épisodes manquent encore":ici===4?"Sur la TV et sur ce téléphone":""}];
   const li=E5.map((x,i)=>{const cl=i<ici||(i===4&&ici===4)?"fait":i===ici?(mauvais?"en mauvais":"en"):"avenir";
     return `<li class="${cl}"${i===ici?' aria-current="step"':""}><span class="d-c-t">${esc(x.t)}</span>${x.s?`<span class="d-c-s">${esc(x.s)}</span>`:""}</li>`}).join("");

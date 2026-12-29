@@ -6,6 +6,7 @@ Aucun réseau : fonctions pures seulement, faux épisodes Sonarr / Bazarr, dossi
 import importlib.util, json, os, re, sys, tempfile
 PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")   # essais-racine-20261227 : racine essayable (arbre de travail), défaut inchangé
 os.environ["BAZARR_SERIES_VO_ETAT"] = tempfile.mkdtemp(prefix="bazarr-series-vo-")
+os.environ["BAZARR_ARRIVEES_ETAT"] = os.environ["BAZARR_SERIES_VO_ETAT"] + "/arrivees"   # contre-lecture-st-20261229 : jamais le vrai état de bazarr-arrivees
 sys.path.insert(0, PILE + "/scripts")
 sp = importlib.util.spec_from_file_location("bsv", PILE + "/scripts/bazarr-series-vo.py"); B = importlib.util.module_from_spec(sp); sp.loader.exec_module(B)
 ok = ko = 0

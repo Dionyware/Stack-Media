@@ -67,6 +67,7 @@ SERIES = [
     ("qualite-classement", [PY, "-I", PILE + "/scripts/qualite/preuve/banc-classement.py", "--hors-ligne"], 120, True, "nuit"),   # qualite-preuve-20261223 : référence de jmorin + classement des scripts de remplacement sur 69 noms figés (aucun réseau)
     ("dv-cm", [PY, "-I", TESTS + "/dv-cm-test.py"], 120, True, "nuit"),   # dv-cm-20261224 : version CM 2.9 / 4.0, profils, niveaux sur RPU factices (dovi_tool generate), gardes de lecture / transfert / disques, choix des titres, inventaire temporaire
     ("planning-nuit", [PY, "-I", TESTS + "/planning-nuit-test.py"], 60, True, "nuit"),   # planning-nuit-20261228 : horaires décalés, verrou commun flock /run/media-nuit-gpu.lock, code 75 = passage sauté
+    ("attente-unite-en-cours", ["/usr/bin/env", "-i", "PATH=/usr/bin:/bin", "MEDIA_STACK_RACINE=" + PILE, PY, "-I", TESTS + "/attente-unite-en-cours-test.py"], 120, True, "nuit"),   # attente-unite-en-cours-20261229 : lib_commun.unite_en_cours (oneshot « activating » vu en cours, attente d'un verrou flock non comptée), faux systemctl, faux /proc ; son-animation / remux-file sans interblocage
     ("ecran-noir-afbc", [PY, "-I", TESTS + "/ecran-noir-afbc-test.py"], 120, True, "nuit"),   # audits-20261227 (I7.12) : gardes « écran noir » sous R10 et p3i T5a (faux ssh, pile jetable)
     ("pistes-langue-corriger", ["/usr/bin/env", "TMPDIR={travail}", PY, "-I", TESTS + "/pistes-langue-corriger-test.py"], 300, True, "nuit"),   # audits-20261227 (I7.12) : langue des pistes de sous-titres ; vidéo fabriquée par « docker run -v » : TMPDIR hors du /tmp privé de l'unité
     ("sonarr-memoire", [PY, "-I", TESTS + "/sonarr-memoire-test.py"], 60, True, "nuit"),   # audits-20261227 (I7.12) : sonarr-memoire-nuit.py (gardes, docker, systemctl et horloge remplacés)
@@ -84,8 +85,12 @@ SERIES = [
     ("st-rythme", [PY, "-I", TESTS + "/st-rythme-test.py"], 60, True, "nuit"),   # st-rythme-20261228 : 6 puis 20 traductions par nuit selon les contrôles du matin
     ("st-nuit-memoire", [PY, "-I", TESTS + "/st-nuit-memoire-test.py"], 60, True, "nuit"),   # audit-6-7-20261228 (point 6) : seul le passage de nuit écrit derniere_nuit ; un essai --hors-nuit la lit sans la modifier (faux Bazarr, état temporaire)
     ("st-traduire-budget", [PY, "-I", TESTS + "/st-traduire-budget-test.py"], 60, True, "nuit"),   # st-suite-20261228 : heure limite de prise de la traduction (02:30, --jusqua) sous le verrou commun de nuit ; horloge fabriquée, faux Bazarr, état temporaire
+    ("st-traduire-debit", [PY, "-I", TESTS + "/st-traduire-debit-test.py"], 60, True, "nuit"),   # st-debit-20261229 : passages de jour de la traduction (plafond borné, box, station, mémoire de la nuit intacte), fichier .en.ass extrait retiré après contrôle, --menage-residus (faux Bazarr, faux Lingarr, disque temporaire)
     ("precedemment", [PY, "-I", TESTS + "/precedemment-test.py"], 120, True, "nuit"),   # precedemment-20261227 (faux modèle, faux relais) ; audit-6-7-20261228 (point 7) : Sonarr muet, HTTP 500 ou réponse inattendue = precedemment.json gardé, code non nul (faux Sonarr local)
     ("st-calage", ["/usr/bin/python3", TESTS + "/st-calage-test.py"], 120, True, "nuit"),   # st-calage-20261228 : calage des sous-titres sur la parole
+    ("st-suspects", ["/usr/bin/python3", TESTS + "/st-suspects-test.py"], 120, True, "nuit"),   # srt-suspects-20261228 : sous-titres qui dépassent la vidéo ou tronqués, classés ; seuls cadence et décalage constant corrigés
+    ("st-retour-tenu", ["/usr/bin/python3", TESTS + "/st-retour-tenu-test.py"], 120, True, "nuit"),   # contre-lecture-st-20261229 (I1) : un --retour de st-suspects ou de st-calage n'est plus défait au passage suivant (correction, retour, passage : fichier laissé)
+    ("unites-entetes", [PY, "-I", TESTS + "/unites-entetes-test.py"], 30, True, "nuit"),   # contre-lecture-st-20261229 (I2) : en-têtes des unités installées le 28/12 (st-suspects, bazarr-arrivees, st-ocr-jour) et mentions de kit.py, fichiers du dépôt seulement
     ("st-controle-langue", [PY, "-I", TESTS + "/st-controle-langue-test.py"], 60, True, "nuit"),   # st-qualite-20261228 : mots douteux signalés dans les traductions de nuit
     ("bazarr-profil-vf", [PY, "-I", TESTS + "/bazarr-profil-vf-test.py"], 60, True, "nuit"),   # profil-vf-20261228 : pistes étiquetées français, langue inconnue de Bazarr
     ("st-films", [PY, "-I", TESTS + "/st-films-20261228-test.py"], 60, True, "nuit"),   # st-films-20261228 : file par paliers (séries en cours, films à voir ou récents, reste), 2 films par nuit, bilan des films
@@ -99,7 +104,7 @@ SERIES = [
     ("garde-reparation", [PY, "-I", TESTS + "/garde-reparation-test.py"], 120, True, "nuit"),   # auto-reparation-20261226 : garde-canal, relance bornée, cause de l'essai (faux docker)
     ("menage-systeme", [PY, "-I", TESTS + "/menage-systeme-test.py"], 120, True, "nuit"),   # menage-systeme-20261228 : ménage hebdomadaire du disque système (faux dépôt git, faux /proc, faux docker / journalctl / apt-get, interdits, --retour)
     ("menage-pool", [PY, "-I", TESTS + "/menage-pool-test.py"], 120, True, "nuit"),   # menage-pool-20261228 : ménage du pool (faux pool, fausse corbeille, faux Radarr / Sonarr en fichier ; jamais de suppression, .srt et dossiers privés intouchés, --retour)
-    ("trident-identifier", [PY, "-I", TESTS + "/trident-identifier-test.py"], 120, True, "nuit"),   # trident-identifier-20261228 : fichiers du Trident absents de Kodi (faux Trident, faux relevé Kodi, fausse base de fiches ; dossiers privés jamais listés, nfo seulement « sûr » et coché, --retour)
+    ("trident-identifier", [PY, "-I", TESTS + "/trident-identifier-test.py"], 120, True, "nuit"),   # trident-identifier-20261228 : fichiers du Trident absents de Kodi (faux Trident, faux relevé Kodi, fausse base de fiches ; dossiers privés jamais listés, nfo seulement « sûr » et coché, --retour ; sortie-privee-20261229 : zéro demande sans liste validée, seuls les titres cochés de A-VALIDER.txt partent)
     ("liens-telephone", [PY, "-I", TESTS + "/liens-telephone-test.py"], 60, True, "nuit"),   # liens-tailscale-20261225 : aucun lien envoyé au téléphone ne garde l'adresse de la maison (faux ntfy local)
     ("doublons-liens", [PY, "-I", TESTS + "/doublons-liens-test.py"], 60, True, "nuit"),   # liens-tailscale-20261225 : doublons-liste.py ignore les liens symboliques (dossier fictif)
     ("adresses-tailscale", [PY, "-I", TESTS + "/adresses-tailscale-test.py"], 60, True, "nuit"),   # liens-tailscale-20261225 : règles du contrôle des adresses servies par Tailscale (doublures) ; le vrai passage est dans controle-nuit.py (06:25)
@@ -128,6 +133,7 @@ SERIES = [
     ("bazarr-prioritaires", [PY, "-I", TESTS + "/bazarr-prioritaires-test.py"], 60, True, "nuit"),   # audits-20261227 (I5.7) : sous-titres FR des épisodes en cours (faux Bazarr, Kodi et Sonarr locaux, horloge simulée), plafond --n
     ("chaine-langues", [PY, "-I", TESTS + "/chaine-langues-20261228-test.py"], 60, True, "nuit"),   # chaine-langues-20261228 : bilan et calage, VF entendue, ST incrustés hors file, série stérile, films « prêts », sous-titres à l'arrivée, couverture
     ("bazarr-prioritaires-relance", [PY, "-I", TESTS + "/bazarr-prioritaires-relance-test.py"], 60, True, "nuit"),   # sous-titres-20261227 : relance espacée après 3 échecs, couverture FR
+    ("bazarr-arrivees", [PY, "-I", TESTS + "/bazarr-arrivees-test.py"], 60, True, "nuit"),   # contre-lecture-st-20261229 (I3) : Bazarr muet = code 0, délai de 120 s et budget sous le TimeoutStartSec, « echec-delai » repris une fois, pas de recherche en double avec series-vo et prioritaires (faux Bazarr, horloge simulée)
     ("garder-vf-series", [PY, "-I", TESTS + "/garder-vf-series-test.py"], 30, True, "nuit"),   # qualite-lot-20261225 : autre version d une série prise en gardant la VF À CÔTÉ (dossier voisin, accompagnants, épisodes prouvés seulement, refus si occupé ou autre disque, image 4:3 progressive)
     ("corbeille-jours", [PY, "-I", TESTS + "/corbeille-jours-test.py"], 30, True, "nuit"),   # qualite-lot-20261225 point 3 : durée réelle de la corbeille Radarr/Sonarr lue à un endroit (repli 14), « Revenir » jamais promis après la purge
     ("kodi-nfo", [PY, "-I", TESTS + "/kodi-nfo-test.py"], 60, True, "nuit"),   # kodi-nfo-20261225 : NFO d'épisode des nouveaux fichiers sans fiche (numérotation inconnue de TMDb), rattrapage sans remise en file sans fin (faux Kodi, faux Sonarr)
@@ -232,6 +238,7 @@ SERIES = [
     ("st-ocr-echecs", [PY, "-I", TESTS + "/st-ocr-echecs-test.py"], 300, True, "nuit"),   # st-suite-20261228 : mémoire des échecs de l'OCR (reculs 1, 3, 7 jours, abandon au 4e, signalé) ; faux Sonarr, fausse box, faux mkvextract, horloge fournie
     ("pistes-defaut", [PY, "-I", TESTS + "/pistes-defaut-test.py"], 120, True, "nuit"),   # st-suite-20261228 : rapport des pistes par défaut contraires aux préférences (lecture seule) ; faux Radarr / Sonarr, faux ffprobe, cache, périmètre
     ("pistes-defaut-corriger", [PY, "-I", TESTS + "/pistes-defaut-corriger-test.py"], 180, True, "nuit"),   # pistes-defaut-corriger-20261228 : drapeaux default / forced des .mkv par mkvpropedit (petits .mkv fabriqués par mkvmerge, faux Radarr / Sonarr, fausse box, faux mkvpropedit pour les pannes, journal et --retour)
+    ("pistes-defaut-lot", [PY, "-I", TESTS + "/pistes-defaut-lot-test.py"], 180, True, "nuit"),   # pistes-nuit-20261229 : lot de nuit des pistes par défaut (unité, bac à sable comparé aux chemins écrits, cache rafraîchi, lot borné, résumé du matin ; petits .mkv fabriqués)
     ("pwa-sante2", [PY, "-I", TESTS + "/pwa-sante2-20261226-tests.py"], 90, True, "nuit"),   # Santé : chiffres justes et détail (hors ligne)
     ("pwa-disques", [PY, "-I", TESTS + "/pwa-disques-20261226-tests.py"], 600, True, "nuit"),   # « Mes disques » (hors ligne)
     ("pwa-tele", [PY, "-I", TESTS + "/pwa-tele-20261226-tests.py"], 120, True, "nuit"),   # séries de la télé sans TMDb (hors ligne)
@@ -285,11 +292,17 @@ SERIES = [
     ("controle-nuit", [PY, "-I", TESTS + "/controle-nuit-test.py"], 60, True, "nuit"),   # audits-20261227 : contrôle de 06:25 (secrets dans tous les journaux, mémoire des conteneurs, corbeilles, non urgents)
     ("images-diun", [PY, "-I", TESTS + "/images-diun-test.py"], 60, True, "nuit"),   # audits-20261227 : images épinglées et préparation Diun
     ("trident-propagation", [PY, "-I", TESTS + "/trident-propagation-test.py"], 60, True, "nuit"),   # audits-20261227 : propagation du montage Trident (root et unshare nécessaires, sinon 0 vérification = rouge)
-    ("publication-numeros-serie", [PY, "-I", TESTS + "/publication-numeros-serie-test.py"], 60, True, "nuit"),   # audits-20261227 : copie publique, numéros de série des disques retirés, manifeste explicite (hors ligne)
+    ("publication-numeros-serie", [PY, "-I", TESTS + "/publication-numeros-serie-test.py"], 60, True, "nuit"),   # audits-20261227 : copie publique, numéros de série des disques retirés, manifeste explicite, nom du compte du propriétaire absent des fichiers publiés hors exemptions nommées (hors ligne)
     ("suite-verrou", [PY, "-I", TESTS + "/suite-verrou-test.py"], 120, True, "nuit"),   # outillage-20261227 : une seule suite complète à la fois sur la machine (verrou machine, attente bornée, priorité basse)
     ("chaine-nuit", ["/usr/bin/env", "-i", "PATH=/usr/bin:/bin", "MEDIA_STACK_RACINE=" + PILE, PY, "-I", TESTS + "/chaine-nuit-test.py"], 120, True, "nuit"),   # chaine-nuit-perf-20261228 : ligne « Chaîne complète » (tâches de nuit sautées ou pas lancées), boucles de redémarrage (faux systemctl, faux docker)
     ("poser-sur-main", [PY, "-I", TESTS + "/poser-sur-main-test.py"], 120, True, "nuit"),   # outillage-20261227 : pose sur main sans écraser le travail en cours, manifeste complété, DEMANDES-VERROU (dépôt temporaire)
     ("essai-lourd", [PY, "-I", TESTS + "/essai-lourd-test.py"], 60, True, "nuit"),   # outillage-20261228 : essais lourds (navigateurs, bancs) sous le verrou machine des suites, priorité basse
+    ("trident-fusion", ["/usr/bin/env", "TMPDIR={travail}", PY, "-I", TESTS + "/trident-fusion-test.py"], 300, True, "nuit"),   # trident-fusion-20261228 : fusion d'un film du Trident avec la MULTi arrivée (petits mkv fabriqués par « docker run -v », décalage connu, faux Radarr, refus, retour)
+    ("import-noms-debrid", [PY, "-I", TESTS + "/import-noms-debrid-test.py"], 60, True, "nuit"),   # trident-fusion-20261228 : imports bloqués par un nom illisible, fusion seulement PROPOSÉE pour le Trident (faux Radarr / Sonarr, fausse simulation)
+    ("chaine-lib", [PY, "-I", TESTS + "/chaine-lib-test.py"], 60, True, "nuit"),   # contre-lecture-20261229 (I6, essai du 28/12 jamais inscrit) : chaine_lib.py, étapes de la file, raisons en français, client en lecture seule, pagination (faux Radarr / Sonarr en mémoire)
+    ("delais-chaine", [PY, "-I", TESTS + "/delais-chaine-test.py"], 60, True, "nuit"),   # contre-lecture-20261229 (I6) : délais demande -> prise -> arrivée -> sous-titres -> box, historique Bazarr page par page (faux historiques, faux Bazarr, journal Kodi temporaire)
+    ("demandes-en-route", [PY, "-I", TESTS + "/demandes-en-route-test.py"], 60, True, "nuit"),   # contre-lecture-20261229 (I6) : demandes en route et bloquées, raisons dites (faux Radarr / Sonarr en mémoire, GET seulement)
+    ("hors-cache-base", [PY, "-I", TESTS + "/hors-cache-base-test.py"], 60, True, "nuit"),   # contre-lecture-20261229 (I6) : hors-cache.py, base Prowlarr verrouillée un instant : la garde du quota ne saute plus (base sqlite d'essai, rien d'écrit)
     ("rapatriement-banc", [PY, "-I", TESTS + "/rapatriement/banc.py", "{travail}"], 3600, False, "semaine"),   # environnement-20261225 : 528 s sur 655 ; dimanche, ou dès que rapatrier.py, le banc ou l'unité changent (SEMAINE)
     ("telecommande+modele", [PY, "-I", TESTS + "/telecommande-tests.py"], 1200, True, "hebdo"),
     ("assistant-notes+modele", [PY, "-I", TESTS + "/assistant-notes-tests.py"], 1200, True, "hebdo"),
@@ -310,20 +323,25 @@ ECARTEES = [
 
 # audits-20261227 (I7.1) : catégorie de chaque série, pour compter la couverture (§11 de l'audit). Une série non citée ici est « unitaire »
 # (fonctions pures, lecture du code, dossiers temporaires). Affichée par --simuler et au rapport (table et compte par catégorie).
-CATEGORIES = ("unitaire", "faux-services", "contrat", "adaptateur", "persistance", "panne", "restauration", "sécurité")
+# bilan-juste-20261229 : « données-réelles » = série qui lit la VRAIE médiathèque (GET seulement, réseau de l'unité) : son rouge vient des
+# données du jour (un film possédé, une liste pas encore rendue), pas d'une régression du code. Le bilan du matin (scripts/bilan-matin.py,
+# CATEGORIE_DONNEES : même nom) le dit à part, sans point « tests en rouge ». Avant : listes-regles était comptée « unitaire » par défaut.
+CATEGORIES = ("unitaire", "faux-services", "contrat", "adaptateur", "persistance", "panne", "restauration", "sécurité", "données-réelles")
 _CATEGORIE = {
-    "faux-services": "pistes-defaut st-traduire-budget box-absence kodi-verrous vus pwa-routes telecommande tv-lg tvlg-pwa assistant-notes repli-series remplacements-langue "
+    "données-réelles": "listes-regles",
+    "faux-services": "pistes-defaut st-traduire-budget st-traduire-debit box-absence kodi-verrous vus pwa-routes telecommande tv-lg tvlg-pwa assistant-notes repli-series remplacements-langue "
                      "ecoute-langues versions pwa-vlc bilan-matin optimisation garder-trident ntfy-regroupe garde-reparation menage-systeme kodi-biblio-fiabilite "
-                     "arrivee-disques arrivee-identifier bazarr-films-vo bazarr-series-vo bazarr-synchro-lot bazarr-prioritaires marquage-sans-temps fonctions kit-images chaine-langues "
+                     "arrivee-disques arrivee-identifier bazarr-films-vo bazarr-series-vo bazarr-synchro-lot bazarr-prioritaires bazarr-arrivees marquage-sans-temps fonctions kit-images chaine-langues "
                      "kit-pret audit-fichiers integrite-pool sonarr-memoire ecran-noir-afbc pwa-assistant-action pwa-idees-sagas rapatriement-banc "
+                     "trident-fusion import-noms-debrid chaine-lib delais-chaine demandes-en-route attente-unite-en-cours "
                      "telecommande+modele assistant-notes+modele",
     "contrat": "push tickets-forme notifs-politique notifs-point-commun compose-config analyse-statique",
-    "adaptateur": "tmdbh-fr kodi-nfo pwa-liens kit-substitutions kit-box-hors-ligne liens-sous-titres mobile-st-image pistes-langue-corriger pistes-defaut-corriger dv-cm "
+    "adaptateur": "tmdbh-fr kodi-nfo pwa-liens kit-substitutions kit-box-hors-ligne liens-sous-titres mobile-st-image pistes-langue-corriger pistes-defaut-corriger pistes-defaut-lot dv-cm "
                   "chaine-image",
     "persistance": "notes gouts-profil journal-dites journal-sources journal-nuit notifications-centre corbeille-jours pwa-profils pwa-garde-donnees "
                    "erreurs-unites assistant-mesures trailers-echecs box-suivi",
     "panne": "st-ocr-echecs disques-veille rouge-bout-en-bout controle-sautees pwa-garde-nuit pwa-box-absente acces-services pwa-flux suppressions box-icones "
-             "pwa-journal-erreurs chaine-nuit",
+             "pwa-journal-erreurs chaine-nuit hors-cache-base",
     "restauration": "pieces-attendues sauvegardes",
     "sécurité": "durcissement liens-telephone adresses-tailscale guid-sans-cle pwa-lotd kit-diagnostic pwa-images pwa-enfants kodi-faux-hote",
 }

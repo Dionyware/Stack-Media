@@ -1,4 +1,4 @@
-# kodi-resumes-fr-20261228 : PRÉPARÉE, PAS INSTALLÉE (accord de jmorin attendu : --appliquer écrit dans les .nfo de la bibliothèque et du
+# kodi-resumes-fr-20261228 : PRÉPARÉE, PAS INSTALLÉE (accord du propriétaire attendu : --appliquer écrit dans les .nfo de la bibliothèque et du
 # Trident, puis dans la bibliothèque de la box).
 #   nfo-resumes-fr.py --appliquer : résumés d'épisode vides ou restés en anglais remplacés par le résumé FRANÇAIS de TMDb quand il existe
 #   (jamais de traduction), dans le .nfo puis dans la fiche Kodi (VideoLibrary.SetEpisodeDetails, plot seul, KODI-VERROU pris, rien pendant

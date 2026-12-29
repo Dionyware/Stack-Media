@@ -142,8 +142,22 @@ t2 = B.composer_profil(f2, "parent", "parent", SUJETS)["texte"]
 verifier("« Me prévenir » : le début d'une série de sa liste est dit à part", "Tu voulais être prévenu : Harry Potter (le début de la série), c'est arrivé." in t2)
 
 # ------------------------------------------------------------------ 3. points à regarder, mémoire des points déjà dits
-f3 = faits(sante=dict(faits()["sante"], tests=(18, 2, ["vus", "notes"])))
+# bilan-juste-20261229 : un essai rouge n'est un point « À regarder » qu'à partir de deux matins de suite ; la veille est donc posée ici
+_jour = lambda n: (datetime.datetime.fromtimestamp(FIN) + datetime.timedelta(days=n)).strftime("%Y-%m-%d")
+_lue = {B.ESSAIS_SUIVIS: {"premier": _jour(-1), "dernier": _jour(-1), "n": 1}}       # les essais ont été lus la veille
+_veille = dict({"essai:" + x: {"premier": _jour(-1), "dernier": _jour(-1), "n": 1} for x in ("vus", "notes")}, **_lue)
+f3 = faits(sante=dict(faits()["sante"], tests=(18, 2, ["vus", "notes"])), memoire=_veille)
 b1 = B.composer_profil(f3, "parent", "parent", SUJETS)
+b0 = B.composer_profil(dict(f3, memoire=_lue), "parent", "parent", SUJETS)
+verifier("essais rouges une seule nuit : mention dans « Santé », aucun point à regarder, titre sans point",
+         "À regarder" not in b0["texte"] and "point à regarder" not in b0["titre"] and b0["categorie"] == "nuit"
+         and "Santé : tests 16/18 (rouges cette nuit seulement : vus, notes) ; le reste va bien." in b0["texte"])
+verifier("essais rouges deux matins de suite : point nommé, avec le nombre de nuits",
+         "À regarder : tests en rouge plusieurs nuits de suite : vus (2 nuits), notes (2 nuits)." in b1["texte"]
+         and "Santé : tests 16/18 ; le reste va bien." in b1["texte"])
+verifier("mémoire : la suite de chaque essai rouge est gardée (clés « essai:… », 2 matins)",
+         all(b1["memoire"].get("essai:" + x, {}).get("n") == 2 and b1["memoire"]["essai:" + x]["premier"] == _jour(-1) for x in ("vus", "notes"))
+         and all(b0["memoire"].get("essai:" + x, {}).get("n") == 1 for x in ("vus", "notes")))
 verifier("un vrai point : titre « 1 point à regarder », l'action juste après la phrase d'ouverture, bouton vers la page d'accueil",
          b1["titre"] == "Bilan du matin : 1 point à regarder" and b1["texte"].splitlines()[1].startswith("À regarder : tests en rouge")
          and b1["texte"].splitlines()[0] == "2 nouveautés pour toi, 1 point à regarder." and b1["lien"] == lc.HOMEPAGE_PUBLIC and b1["categorie"] == "avoir")
@@ -159,7 +173,22 @@ for i in range(2, 8):
     mem = bx["memoire"]
 verifier("rappel une fois par semaine : le 8e jour le point est redit normalement", "À regarder : tests en rouge" in bx["texte"])
 b3 = B.composer_profil(dict(f3, fin=FIN + 3 * 86400, debut=FIN + 2 * 86400, memoire=b1["memoire"]), "parent", "parent", SUJETS)
-verifier("un point qui revient après une interruption est redit comme neuf", "À regarder : tests en rouge" in b3["texte"])
+verifier("un essai de nouveau rouge après une interruption repart d'une nuit : mention, pas de point",
+         "À regarder" not in b3["texte"] and "rouges cette nuit : vus, notes" in b3["texte"])
+f3s = faits(sante=dict(faits()["sante"], test_sauvegarde="echec"))
+s1 = B.composer_profil(f3s, "parent", "parent", SUJETS)
+s2 = B.composer_profil(dict(f3s, fin=FIN + 86400, debut=FIN, memoire=s1["memoire"]), "parent", "parent", SUJETS)
+s3 = B.composer_profil(dict(f3s, fin=FIN + 3 * 86400, debut=FIN + 2 * 86400, memoire=s1["memoire"]), "parent", "parent", SUJETS)
+verifier("un point qui revient après une interruption est redit comme neuf (test de la sauvegarde)",
+         all("À regarder : le test de la sauvegarde a échoué" in x["texte"] for x in (s1, s3)) and "À regarder" not in s2["texte"]
+         and "Déjà signalé, rien de neuf : le test de la sauvegarde a échoué" in s2["texte"])
+fd = faits(sante=dict(faits()["sante"], tests=(246, 2, ["listes-regles", "vus"], ["listes-regles"])),
+           memoire=dict(_lue, **{"essai:listes-regles": {"premier": _jour(-2), "dernier": _jour(-1), "n": 2}}))
+bd = B.composer_profil(fd, "parent", "parent", SUJETS)
+verifier("essai rouge à cause des données réelles : jamais un point « tests en rouge », dit à part avec sa date, même après 3 matins",
+         "À regarder" not in bd["texte"] and "point à regarder" not in bd["titre"] and bd["memoire"]["essai:listes-regles"]["n"] == 3
+         and "Santé : tests 244/246 (rouge cette nuit seulement : vus ; listes-regles : écart dans la médiathèque réelle, pas dans le code (depuis le %s/%s)) ; le reste va bien."
+         % (_jour(-2)[8:10], _jour(-2)[5:7]) in bd["texte"])
 f4 = faits(sante=dict(faits()["sante"], trident=None))
 u1 = B.composer_profil(f4, "parent", "parent", SUJETS)
 u2 = B.composer_profil(dict(f4, fin=FIN + 86400, debut=FIN, memoire=u1["memoire"]), "parent", "parent", SUJETS)
@@ -190,6 +219,7 @@ gros["messages"] += [{"time": T(7), "topic": "media-nuit", "title": "Sur le disq
 gros["messages"] += [{"time": T(8), "topic": "media-nuit", "title": "Sonarr - Manual Interaction", "message": "Lost - 4x14 - x", "tags": []}]
 gros["sante"] = dict(gros["sante"], tests=(18, 2, ["vus"]), sauvegarde_age_h=50, trident=(99, 20.0), unites_ko=["media-sauvegarde.service"],
                      disques_veille={"incidents": [("trident", ["lecture seule"], T(2), None)], "quarantaines": [], "tendance": {}, "libre": {}})
+gros["memoire"] = {"essai:vus": _veille["essai:vus"]}      # bilan-juste-20261229 : essai déjà rouge la veille = un point (sinon simple mention)
 bg = B.composer_profil(gros, "parent", "parent", SUJETS)
 print("--- journée chargée ---\n" + bg["texte"] + "\n---")
 verifier("journée chargée : 10 lignes au plus, l'action et les nouveautés gardées", len(bg["texte"].splitlines()) == 10 and "À regarder : " in bg["texte"].splitlines()[1]

@@ -126,6 +126,42 @@ verifier("boucle : conteneur reparti à chacun des 4 relevés de l'heure (docker
 verifier("boucle : une seule recréation dans l'heure (pose normale) -> pas une boucle",
          cn.boucles([serie[0], serie[0], serie[0], serie[3]], S0, C0, MATIN) == [] and cn.boucles(serie[:3], S0, C0, MATIN) == [])
 
+# ---------------------------------------------------------------- 3 bis. contre-lecture-st-20261229 (M1) : st-suspects et st-ocr-jour sous le verrou
+dtm = cn.durees()
+VN = tuple(getattr(dtm, "VERROU_NUIT", ()))
+verifier("verrou : durees-taches.py connaît st-suspects et st-ocr-jour (leurs sauts, code 75, sont vus)", "st-suspects" in VN and "st-ocr-jour" in VN, VN)
+verifier("verrou : la liste de secours de chaine-nuit.py est celle de durees-taches.py", set(cn.VERROU_SECOURS) == set(VN), set(cn.VERROU_SECOURS) ^ set(VN))
+MS = dict(MIN, **{"st-suspects": minuterie(T(6, 42)), "st-ocr-jour": minuterie(T(16, 42, -1))})
+TS = tuple(VN) + ("sauvegarde", "controle-nuit")
+c = cn.juger_chaine(TS, VN, MS, {}, EX + [execu("st-suspects", T(6, 42), 1800, code=75)], MATIN)
+verifier("chaîne : st-suspects JUGÉE, et sautée quand elle sort en code 75 (verrou pas obtenu)", c.get("st-suspects", {}).get("etat") == "sautee"
+         and c["st-suspects"].get("sous_verrou") is True, c.get("st-suspects"))
+c = cn.juger_chaine(TS, VN, MS, {}, EX + [execu("st-suspects", T(6, 42), 300)], MATIN)
+verifier("chaîne : st-suspects passée", c.get("st-suspects", {}).get("etat") == "passee", c.get("st-suspects"))
+c = cn.juger_chaine(TS, VN, {k: v for k, v in MS.items() if k != "st-suspects"}, {}, EX, MATIN)
+verifier("chaîne : minuterie de st-suspects absente -> pas lancée", c.get("st-suspects", {}).get("etat") == "pas-declenchee", c.get("st-suspects"))
+c = cn.juger_chaine(TS, VN, dict(MS, **{"st-suspects": minuterie(T(6, 42, -1))}), {}, EX, T(7, 29))
+verifier("chaîne : st-suspects déclenchée hier à 06:42 et pas cette nuit, 47 min après l'heure -> pas lancée", c.get("st-suspects", {}).get("etat") == "pas-declenchee",
+         c.get("st-suspects"))
+SAUTS_JOUR = [execu("st-ocr-jour", T(h, 42, j), 60, code=75, saute=True) for j in (-2, -1) for h in (8, 10, 12, 14, 16)]
+c = cn.juger_chaine(TS, VN, MS, {}, EX + SAUTS_JOUR, MATIN)
+verifier("chaîne : st-ocr-jour (tâche de jour) non jugée le matin, jamais « pas lancée »", c.get("st-ocr-jour", {}).get("etat") == "non-jugee", c.get("st-ocr-jour"))
+c = cn.juger_chaine(TS, VN, dict(MS, **{"st-ocr-jour": minuterie(T(16, 42))}), {}, EX + SAUTS_JOUR, T(18, 0))
+verifier("chaîne : st-ocr-jour non jugée le soir non plus", c.get("st-ocr-jour", {}).get("etat") == "non-jugee", c.get("st-ocr-jour"))
+verifier("nuits sautées : les sauts de JOUR de st-ocr-jour ne comptent pas comme des nuits", cn.nuits_sautees("st-ocr-jour", SAUTS_JOUR, MATIN) == 0)
+H2 = [execu("st-suspects", T(6, 42, -1), 1800, code=75), execu("st-suspects", T(6, 42), 1800, code=75)]
+verifier("nuits sautées : st-suspects sautée deux nuits de suite = 2", cn.nuits_sautees("st-suspects", H2, MATIN) == 2)
+MS2 = dict(MS, **{"integrite": minuterie(T(1, 15)), "sauvegarde-github": minuterie(T(5, 10)), "config-restauration": minuterie(T(4, 50)),
+                  "bazarr-synchro-lot": minuterie(T(3, 5)), "remux-file": minuterie(T(3, 10)), "son-animation": minuterie(T(3, 21)),
+                  "tests-nuit": minuterie(T(0, 6)), "skin-suivi": minuterie(T(5, 30)), "st-calage": minuterie(T(6, 20))})
+EX2 = EX + [execu(t, T(3, 0), 60) for t in ("integrite", "sauvegarde-github", "config-restauration", "bazarr-synchro-lot", "remux-file", "son-animation",
+                                             "tests-nuit", "skin-suivi", "st-calage")]
+e = cn.juger(MS2, {}, {}, EX2 + H2[1:], [], MATIN, VN)
+verifier("jugement : st-suspects sautée une nuit -> dite dans la ligne (« sautée », reprise la nuit prochaine), vert", e["niveau"] == "vert"
+         and e["chaine"].get("st-suspects", {}).get("etat") == "sautee" and "st-suspects" in e["ligne"] and "reprise la nuit prochaine" in e["ligne"], e["ligne"])
+e = cn.juger(MS2, {}, {}, EX2 + H2, [], MATIN, VN)
+verifier("jugement : st-suspects sautée deux nuits de suite -> orange, au bilan", e["niveau"] == "orange" and "st-suspects (2 nuits)" in (e["ligne_bilan"] or ""), e["ligne"])
+
 # ---------------------------------------------------------------- 4. jugement et ligne
 MINS = dict(MIN, **{"integrite": minuterie(T(1, 15)), "sauvegarde-github": minuterie(T(5, 10)), "config-restauration": minuterie(T(4, 50)),
                     "sonarr-memoire": minuterie(0, actif="inactive", fichier="disabled", date_fixe=True)})
@@ -217,7 +253,7 @@ except ValueError:
     e = {}
 verifier("relevé : --simuler --json lisible, rien d'écrit", r.returncode == 0 and e.get("niveau") and not os.path.exists(DOSSIER), (r.returncode, r.stdout[:300], r.stderr[-300:]))
 verifier("relevé : les %d tâches de la chaîne passées, 2 conteneurs, vert" % len(cn.VERROU_SECOURS + cn.HORS_VERROU),
-         e.get("niveau") == "vert" and all(v["etat"] == "passee" for v in e.get("chaine", {}).values()) and len(e.get("chaine", {})) == 15
+         e.get("niveau") == "vert" and all(v["etat"] == "passee" for v in e.get("chaine", {}).values()) and len(e.get("chaine", {})) == len(cn.VERROU_SECOURS + cn.HORS_VERROU) == 17
          and "2 conteneurs sains" in e.get("ligne", ""), e.get("ligne"))
 appels = open(DONNEES + ".appels").read()
 verifier("relevé : lecture seule (list-units, show, ps, inspect ; rien d'autre)",

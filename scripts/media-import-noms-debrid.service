@@ -3,6 +3,8 @@
 # Mode --signaler : API des *arr en GET seulement, une notification par élément nouveau, propositions dans
 # /var/lib/media-import-noms/propositions.json. AUCUN import n'est fait par cette unité : l'import (commande ManualImport du fichier déjà
 # téléchargé, avec la qualité et les langues de la version prise) reste un geste explicite : scripts/qualite/import-noms-debrid.py --appliquer.
+# trident-fusion-20261228 : pour un film rangé sur le Trident, la SIMULATION de scripts/qualite/trident-fusion.py (lecture seule, docker)
+# est lancée et son verdict noté sous « fusions » ou « refus » ; la fusion reste un geste du propriétaire (trident-fusion.py --appliquer).
 # Retour : systemctl disable --now media-import-noms-debrid.timer ; rm /etc/systemd/system/media-import-noms-debrid.{service,timer} ;
 # systemctl daemon-reload ; rm -r /var/lib/media-import-noms
 [Unit]
@@ -13,11 +15,18 @@ OnFailure=media-notifier-echec@%n.service
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/python3 -I /srv/media-stack/scripts/qualite/import-noms-debrid.py --signaler
-TimeoutStartSec=300
+# trident-fusion-20261228 : une simulation de fusion par passage (lecture de deux fichiers, dont un sur AllDebrid : jusqu'à 10 min)
+TimeoutStartSec=900
 Nice=10
 IOSchedulingClass=idle
+# droits-propositions-20261229 : la page (conteneur media-demandes, utilisateur et groupe « media ») lit propositions.json, et rien d'autre.
+# Group=media : systemd donne le dossier d'état à root:media à chaque démarrage (0750 : le groupe entre, sans écrire). Le script écrit
+# propositions.json en 0640 et etat.json, journal.log, verrou en 0600 ; UMask=0077 : tout fichier oublié naîtrait fermé.
+# Le processus reste root (docker, lecture de .env) : seul son groupe principal change.
+Group=media
+UMask=0077
 StateDirectory=media-import-noms
-StateDirectoryMode=0700
+StateDirectoryMode=0750
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=read-only

@@ -3,8 +3,8 @@
 # plafond de nuit ; --limite 10 fichiers par passage. Avant chaque fichier, le script s'arrête de lui-même si la box LIT (code 3) ; box en
 # pause d'absence, sans lecture, ou éteinte (--box-muette-ok : de jour, une box muette est une box éteinte) : il continue. Station chargée (moyenne 1 min > 8) depuis 15 min : arrêt (4).
 # Un seul passage à la fois : verrou du script (donnees/st-ocr/.verrou, code 2) et verrou commun /run/media-nuit-gpu.lock, attendu
-# 60 s seulement (une tâche lourde tourne : passage sauté, code 75). PROPOSÉ, NON INSTALLÉ : à copier dans /etc/systemd/system/ après
-# la fusion. Retour : systemctl disable --now media-st-ocr-jour.timer (les SRT déjà faits restent dans donnees/st-ocr).
+# 60 s seulement (une tâche lourde tourne : passage sauté, code 75). INSTALLÉ le 28/12/2026 avec l'accord du propriétaire (copié dans
+# /etc/systemd/system/, minuterie active). Retour : systemctl disable --now media-st-ocr-jour.timer (les SRT déjà faits restent dans donnees/st-ocr).
 [Unit]
 Description=OCR local de jour des sous-titres francais en image (PGS, VobSub) -> SRT pour le telephone, 10 fichiers au plus, box absente ou sans lecture
 Documentation=file:///srv/media-stack/plan/pgs-ocr-20261227/INTEGRATION.md

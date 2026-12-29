@@ -531,7 +531,7 @@ let coucheRech=null,DEPART=null;
 /* parcours-20261227 : « Annuler », Échap et le retour du téléphone rendent la page là où elle était ; « Aller à » et les onglets gardent leur propre position */
 function quitterRecherche(parRetour){
   const d=DEPART;fermerRecherche(parRetour);if(!d)return;
-  /* 28/12 (947530fc) : la page retrouve sa hauteur en plusieurs temps (résultats effacés, rangées redessinées) : on replace jusqu'à 1,2 s,
+  /* 28/12 (session-page) : la page retrouve sa hauteur en plusieurs temps (résultats effacés, rangées redessinées) : on replace jusqu'à 1,2 s,
      tant que la place n'est pas atteinte et que la personne n'a pas fait défiler elle-même */
   let fini=false;const stop=()=>{fini=true};addEventListener("touchstart",stop,{once:true,passive:true});addEventListener("wheel",stop,{once:true,passive:true});
   const f=()=>{if(fini||document.body.classList.contains("d-cherche")||(document.body.dataset.vue||"accueil")!==d.vue)return;
@@ -564,7 +564,7 @@ const allerPlus=v=>()=>{const a=document.querySelector(`#menu-plus [data-mv="${v
 /* L3-navigation (27/12) : feuille ouverte après la fermeture de la recherche (même délai que Réglages), si son script est chargé */
 const apresRech=(nom,...a)=>()=>{fermerRecherche();setTimeout(()=>{const f=window[nom];if(typeof f==="function")f(...a);else msg("Pas encore prêt : réessaie dans un instant.")},60)};
 /* j : absent du profil Enfants (cet écran n'existe pas chez lui) ; te : nom de l'onglet chez les enfants */
-const FONCTIONS=[];   /* 28/12 (419d2f12) : la liste des fonctions arrive avec design_suite.js (second paquet) : FONCTIONS.pret ; les push plus bas gardent leur place (après elle) */
+const FONCTIONS=[];   /* 28/12 (session-moonlight) : la liste des fonctions arrive avec design_suite.js (second paquet) : FONCTIONS.pret ; les push plus bas gardent leur place (après elle) */
 const nrm=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
 function raccourcis(){
   const z=panneau.querySelector(".d-raccourcis");if(!z)return;
@@ -696,6 +696,7 @@ function rendreUne(manuel){
 /* ---------- En cours : une ligne par demande ; détail (étapes, explication, actions) en feuille ---------- */
 const AVENIR=/^(Pas encore sorti|Au cinéma)/;
 function libelleEtat(d){
+  if(d.code==="bloque"&&d.trident&&typeof d.trident.court==="string"&&d.trident.court)return {t:d.trident.court,s:""};   /* trident-textes-20261229 */
   if(d.a_venir||(d.code==="introuvable"&&AVENIR.test(d.etat||"")))return {t:"À venir",s:d.etat};
   if(d.code==="introuvable")return {t:"Pas encore trouvé",s:""};
   return {t:d.etat,s:""};
@@ -721,6 +722,7 @@ function detailDemande(k,sans){
   else if(d.code==="introuvable")pourquoi=d.type==="movie"?AIDE_INTROUVABLE_FILM:"Pas encore trouvé : une nouvelle recherche est faite automatiquement et régulièrement ; rien à faire de ton côté.";
   else if(d.code==="attente")pourquoi="Une version a été trouvée ; la station attend 30 min au cas où une meilleure arrive, puis la prend.";
   else if(d.code==="echec")pourquoi="Le téléchargement a échoué. « Relancer la recherche » essaie une autre version.";
+  else if(d.code==="bloque"&&d.trident&&typeof d.trident.court==="string"&&d.trident.court)pourquoi=esc(d.trident.court)+"."+(typeof d.trident.detail==="string"&&d.trident.detail?" "+esc(d.trident.detail)+(/[.!?]$/.test(d.trident.detail)?"":"."):"");   /* trident-textes-20261229 : rien n'est fait sans toi */
   else if(d.code==="bloque")pourquoi=(d.blocage?"Le titre est arrivé mais n'a pas pu être rangé : "+esc(d.blocage)+". ":"Cette demande est bloquée. ")+"La station a besoin d'un coup de main : préviens l'administrateur."+(d.amelioration?" Ta copie actuelle reste en place.":"");   /* chaine-page-20261228 */
   if(d.repli)pourquoi+=(pourquoi?" ":"")+"Version de repli : une meilleure est recherchée ; elle remplacera celle-ci dès qu'elle sera trouvée.";
   let act=`<button type="button" class="ba" data-a="ba" data-k="${k}">${ico("play")} Bande-annonce</button><button type="button" data-a="fiche" data-k="${k}">${ico("info")} Fiche du titre</button>`;
@@ -1081,6 +1083,8 @@ html[data-theme="clair"]:root:root{color-scheme:light;
   --ok:#1E7A46;--warn:#8A5A00;--bad:#B3261E;--accent:#7A5710;--accent-txt:#FFFDF8;--info:#7A5710;
   --ombre:0 10px 30px rgba(60,45,20,.14);--sur-t1:#FFFDF8;
   --orange:#9A4A00;--violet:#5E3AA8;--b-ok:#DDF1E4;--b-info:#F3E6C4;--b-violet:#E8E0F7;--b-orange:#FBE3CF;--b-gris:#E4DED2;--b-tech:rgba(0,0,0,.66)}
+/* 29/12 : en clair, --laiton est un brun de texte (#7A5710) : les actions et pastilles dorées prennent le fond doré (texte foncé, 9:1 au lieu de 2,9:1) */
+html[data-theme="clair"] :is(.ge-dep-fin>button,.al-ch li.ok,.pf-bts .pf-ok-bt,.vx-act .vx-prim){background:var(--laiton-fond);color:var(--sur-laiton,#15100A);border-color:transparent}
 /* modules (vus.js, notes.js, remote.js, tv.js, page.html) : couleurs écrites en dur, remises sur les jetons en clair */
 html[data-theme="clair"] dialog.vu-feuille,html[data-theme="clair"] dialog#mes-notes,html[data-theme="clair"] dialog#tv,html[data-theme="clair"] dialog#aide,html[data-theme="clair"] dialog#as-dlg{background:var(--s1)!important;color:var(--t1)!important;border-color:var(--s3)!important}
 html[data-theme="clair"] dialog.vu-feuille *{border-color:var(--s3)}
@@ -1131,7 +1135,7 @@ document.body.insertAdjacentHTML("afterbegin",`<svg xmlns="http://www.w3.org/200
 <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
 <symbol id="i-sun-moon" viewBox="0 0 24 24"><path d="M12 8a2.83 2.83 0 0 0 4 4 4 4 0 1 1-4-4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.9 4.9 1.4 1.4"/><path d="m17.7 17.7 1.4 1.4"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.3 17.7-1.4 1.4"/><path d="m19.1 4.9-1.4 1.4"/></symbol>
 </svg>`);
-/* THEMES, STYLES et ouvrirReglages (feuille « Réglages ») : dans design_suite.js (28/12, 419d2f12) ; window.designReglages : bouchon (bouchons.js) jusqu'à son arrivée */
+/* THEMES, STYLES et ouvrirReglages (feuille « Réglages ») : dans design_suite.js (28/12, session-moonlight) ; window.designReglages : bouchon (bouchons.js) jusqu'à son arrivée */
 function themeChoisi(){try{return localStorage.getItem("theme")||"sombre"}catch(e){return "sombre"}}
 const mqClair=matchMedia("(prefers-color-scheme: light)");
 function appliquerTheme(){
@@ -1143,7 +1147,7 @@ function appliquerTheme(){
 mqClair.addEventListener("change",()=>{if(themeChoisi()==="auto")appliquerTheme()});
 appliquerTheme();
 window.designTheme={choisir:v=>{try{localStorage.setItem("theme",v)}catch(e){}appliquerTheme()},actuel:themeChoisi};
-/* style-verre-419d2f12 (28/12) : Réglages › Apparence › Style : Verre (par défaut) ou Classique (l'aspect d'avant), gardé sur l'appareil (localStorage « style-ui »).
+/* style-verre-session-moonlight (28/12) : Réglages › Apparence › Style : Verre (par défaut) ou Classique (l'aspect d'avant), gardé sur l'appareil (localStorage « style-ui »).
    Posé avant le premier affichage par le court script de page.html ; la feuille « Verre » (page.html, #verre-20261228) ne s'applique que sous html[data-style="verre"], jamais au profil Enfants (réglage masqué). */
 function styleChoisi(){try{return localStorage.getItem("style-ui")==="classique"?"classique":"verre"}catch(e){return "verre"}}
 function appliquerStyle(){const d=document.documentElement,s=styleChoisi();if(d.getAttribute("data-style")!==s)d.setAttribute("data-style",s)}
@@ -1158,7 +1162,7 @@ function entreeReglages(){
   a.addEventListener("click",()=>{fermerPlus();setTimeout(()=>window.designReglages(),60)});g.prepend(a);
 }
 entreeReglages();if(mp)new MutationObserver(()=>entreeReglages()).observe(mp,{childList:true});
-/* entrée « Réglages » de la loupe : dans design_suite.js (28/12, 419d2f12), après la liste, même ordre */
+/* entrée « Réglages » de la loupe : dans design_suite.js (28/12, session-moonlight), après la liste, même ordre */
 
 /* ======================================================================================================================
    Lot D9 : tablette et ordinateur (même PWA, mise en page adaptative)
@@ -1258,7 +1262,7 @@ document.addEventListener("keydown",e=>{
 });
 /* feuille « Raccourcis clavier » : dans design_suite.js (28/12) ; « ? » tapé avant son arrivée l'ouvre dès qu'elle est là (bouchons.js). */
 function ouvrirTouches(){return window.designTouches()}
-/* entrée « Raccourcis clavier » de la loupe : dans design_suite.js (28/12, 419d2f12) */
+/* entrée « Raccourcis clavier » de la loupe : dans design_suite.js (28/12, session-moonlight) */
 /* rangées : flèches de défilement au survol (souris) ; la molette verticale fait défiler la rangée quand Maj est tenue (comportement du navigateur) */
 function flechesRangees(){
   $$(".rangee:not([data-d-fl])").forEach(r=>{
@@ -1535,15 +1539,15 @@ function entreePlus(){
   g.insertBefore(a,g.firstChild);
 }
 setTimeout(entreePlus,50);addEventListener("load",()=>setTimeout(entreePlus,50));
-/* entrée « Pour toi » de la loupe : dans design_suite.js (28/12, 419d2f12) */
+/* entrée « Pour toi » de la loupe : dans design_suite.js (28/12, session-moonlight) */
 /* profil changé : on recharge la vue si elle est affichée */
 {let enf=enfants();new MutationObserver(()=>{const n=enfants();if(n===enf)return;enf=n;PT=null;if(vueCour==="pour-toi")chargerPT(true)}).observe(document.body,{attributes:true,attributeFilter:["class"]})}
 if((location.hash||"")==="#pour-toi")window.montrerVue("pour-toi");
 
-/* C2 (recherches récentes, filtres des résultats) : dans design_suite.js (28/12, 419d2f12) ; la recherche ouverte avant son arrivée la demande tout de suite */
+/* C2 (recherches récentes, filtres des résultats) : dans design_suite.js (28/12, session-moonlight) ; la recherche ouverte avant son arrivée la demande tout de suite */
 if((location.hash||"")==="#chercher")setTimeout(()=>{history.replaceState(null,"","#"+(vueCour||"accueil"));ouvrirRecherche()},0);   /* raccourci d'application « Rechercher » */
 
-/* C3 (suivi d'une demande, comme un colis : suiviColis) : dans design_suite.js (28/12, 419d2f12) ; detailDemande l'attend s'il manque */
+/* C3 (suivi d'une demande, comme un colis : suiviColis) : dans design_suite.js (28/12, session-moonlight) ; detailDemande l'attend s'il manque */
 
 /* ======================================================================================================================
    pwa-design-20261223b, lot F (audit produit du 23/12 : « l'écart avec Netflix est dans les fiches ») :
@@ -2106,7 +2110,7 @@ function poser(){st.textContent=CSS.join("\n");if(document.head.lastElementChild
 poser();
 new MutationObserver(()=>{if(document.head.lastElementChild!==st)document.head.appendChild(st)}).observe(document.head,{childList:true});
 window.designCSS=c=>{CSS.push(c);poser()};
-/* 28/12 (419d2f12) : fonctions de design.js dont se sert design_suite.js (second paquet) */
+/* 28/12 (session-moonlight) : fonctions de design.js dont se sert design_suite.js (second paquet) */
 Object.assign(window.designInterne,{$$,q,panneau,nrm,raccourcis,FONCTIONS,allerPT,enfants,allerVue,allerPlus,apresRech,fermerRecherche,libelleEtat,themeChoisi,styleChoisi,uneAuto,uneSuivante,uneArret:()=>clearTimeout(uneMin)});
 })();
 

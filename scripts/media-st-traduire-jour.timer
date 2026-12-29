@@ -1,0 +1,16 @@
+# st-debit-20261229 : voir media-st-traduire-jour.service (proposé, non installé). Trois passages de jour, chacun 35 min avant un passage
+# de l'OCR de jour (media-st-ocr-jour.timer : 08:40, 10:40, 12:40, 14:40, 16:40 ; passage du 28/12 à 16:41 : 1 h 07 sous le verrou commun) :
+# la traduction (4 épisodes : 9 à 14 min) a fini quand l'OCR part, et l'OCR précédent a fini quand elle part. Rien la nuit (01:30 :
+# media-st-traduire.timer) ni en soirée. Retour : systemctl disable --now media-st-traduire-jour.timer
+[Unit]
+Description=Traduction locale de jour des sous-titres (10:05, 12:05, 14:05 ; rien pendant une lecture sur la box ni quand la station travaille)
+
+[Timer]
+OnCalendar=*-*-* 10:05:00
+OnCalendar=*-*-* 12:05:00
+OnCalendar=*-*-* 14:05:00
+RandomizedDelaySec=3min
+Persistent=false
+
+[Install]
+WantedBy=timers.target

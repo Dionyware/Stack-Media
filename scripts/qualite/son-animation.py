@@ -25,7 +25,7 @@ Animés japonais (films Ghibli, accord du 24/12) : en fin de file ; VF meilleure
 usage :
   son-animation.py --preparer (--simuler | --appliquer)    liste, ordre, coût estimé en Go, nombre de nuits ; données sur disque, aucune recherche
   son-animation.py --simuler                              ce que ferait la prochaine nuit (ordre, gardes) ; aucune recherche, rien n'est écrit
-  son-animation.py --appliquer --nuit [--films N] [--ids film:ID,...]   passage réel (minuterie : fenêtre 03:20-03:50 pour une prise, fin 04:00)
+  son-animation.py --appliquer --nuit [--films N] [--ids film:ID,...]   passage réel (minuterie : fenêtre 03:02-03:32 pour une prise, fin 03:42)
   son-animation.py --etat | --reprendre | --retour film:ID [--appliquer]
   son-animation.py --mesure-series                        « etc » : séries d'animation et animés, mesure seule (rien en file)
 Données : config/qualite/file-son-animation.json (file) ; config/qualite/son-animation/ (état, journal, nuits, bilan.json pour le bilan du matin)."""
@@ -35,6 +35,8 @@ RACINE = '/srv/media-stack'
 sys.path.insert(0, RACINE + '/scripts/qualite')
 sys.dont_write_bytecode = True
 import qualite_lib as Q          # noqa: E402
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # scripts/ : lib_commun (attente-unite-en-cours-20261229)
+import lib_commun as lc         # noqa: E402
 
 DONNEES = os.environ.get('SA_DONNEES', Q.DONNEES + '/son-animation')
 os.environ['RL_DONNEES'] = DONNEES                      # le module importé écrit son état, son journal et ses nuits ICI, jamais chez lui
@@ -59,7 +61,7 @@ COUT_FILM = 2
 RETENTE_J = 90
 ESPACE_MIN_GO = max(300, Q.seuil_arret_trident_go())   # seuil d'arrêt commun (config/seuils-espace.json), jamais moins de 300
 ECHECS_ARRET = 2
-FENETRE = ((3, 20), (3, 50), (4, 0))
+FENETRE = ((3, 2), (3, 32), (3, 42))            # coherence-calendrier-20261229 : 03:20-03:50-04:00 avant (recouvrait le filet de rapatriement de 03:35) ; même heure que media-son-animation.timer
 SERVICES_PRIORITAIRES = ('media-qualite-audit.service', 'media-greys-saisons.service', 'media-slice-nuit.service', 'media-remplacements-langue.service',
                          'media-remux-file.service', 'media-series-montee.service',
                          # calendrier du 24/12 : integrite (01:15, jusqu'à 4 h 25) et rapatriement partagent le débrideur et le Trident : on attend
@@ -499,12 +501,22 @@ def espace_ok(ecrire=True):
     return ok_t and libre_p >= ESPACE_MIN_GO, 'Trident %.0f Go, pool %.0f Go libres (minimum %d)' % (libre_t, libre_p, ESPACE_MIN_GO)
 
 
+def service_prioritaire():
+    """Première unité de SERVICES_PRIORITAIRES qui TOURNE, sinon None. attente-unite-en-cours-20261229 : `systemctl is-active` ne voyait
+    jamais un oneshot en cours (« activating », code 3) : le son ne cédait à personne. lc.unite_en_cours le voit, et ne compte pas une unité
+    qui ne fait qu'attendre le verrou commun de nuit (remux-file à 03:10 attend le verrou que CE passage tient : il ne travaille pas)."""
+    for u in SERVICES_PRIORITAIRES:
+        if lc.unite_en_cours(u):
+            return u
+    return None
+
+
 def conditions(radarr, nuit, mes_prises):
     if nuit and not RL.dans_fenetre(prise=True):
         return 'hors fenêtre de nuit'
-    for u in SERVICES_PRIORITAIRES:
-        if RL.subprocess.run(['systemctl', 'is-active', '--quiet', u]).returncode == 0:
-            return u + ' en cours'
+    u = service_prioritaire()
+    if u:
+        return u + ' en cours'
     if A.tickets_actifs():
         return 'une demande « meilleure qualité » de jmorin est en cours'
     try:

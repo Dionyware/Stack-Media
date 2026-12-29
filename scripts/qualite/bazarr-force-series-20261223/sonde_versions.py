@@ -34,7 +34,7 @@ CIBLES = (('High School Musical: The Musical: The Series S01', 17, 1, 1),
           ('Scooby-Doo, Where Are You! S01', 36, 1, 1),
           ('Dr House S07', 10, 7, 1),
           ("L'Attaque des Titans S04 (E29-E30)", 23, 4, 29),
-          ('Boruto S01', 7, 1, 1),
+          ('Série Fictive S01', 7, 1, 1),
           ('Naruto Shippuden S01', 91, 1, 1),
           ('Naruto Shippuden S22', 91, 22, None))
 ST_FR = re.compile(r'(?i)\b(vostfr|subfrench|st[ .-]?fr|vost)\b')

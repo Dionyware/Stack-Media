@@ -48,11 +48,55 @@ CALME_EVENEMENT_S = 1800      # incident fait seulement d'erreurs noyau (disque 
 EVENEMENTIELLES = ("reconnecté sous un autre nom", "erreurs d'entrée/sortie", "nouvelle(s) erreur(s) ext4")
 sys.path.insert(0, os.path.join(PILE, "scripts"))
 
+POINT_POOL = "/srv/media/library"
+
+
+def branche_pool(point=POINT_POOL, fstab=None, pile=None):
+    """Point de montage du disque qui porte le pool, lu dans la configuration de la machine (publication-hygiene-20261229 : aucun chemin de
+    disque écrit ici). Dans l'ordre : DISQUES_POOL_BRANCHE ; la première branche du montage mergerfs de `point` dans fstab (« /a:/b  point
+    fuse.mergerfs … ») ; le dossier qui porte le cache VFS dans compose.yaml (« source: …/.cache-debrid », ${LIBRARY_ROOT} remplacé par sa
+    valeur de .env : même lecture que alertes-veille.corbeille_defaut) ; à défaut LIBRARY_ROOT (pool fait d'un seul disque, sans mergerfs)."""
+    forcee = os.environ.get("DISQUES_POOL_BRANCHE")
+    if forcee:
+        return forcee
+    try:
+        with open(fstab or FSTAB, encoding="utf-8") as fh:
+            for l in fh:
+                c = l.split()
+                if len(c) >= 3 and not c[0].startswith("#") and c[1] == point and c[2] == "fuse.mergerfs":
+                    b = c[0].split(":")[0].replace("\\040", " ").rstrip("/")
+                    if b.startswith("/") and not re.search(r"[*?\[]", b):
+                        return b
+    except OSError:
+        pass
+    pile = pile or PILE
+    racine_pool = ""
+    try:
+        with open(os.path.join(pile, ".env"), encoding="utf-8") as f:
+            for l in f:
+                g = re.match(r"""^\s*LIBRARY_ROOT\s*=\s*["']?([^"'#\s]+)""", l)
+                if g:
+                    racine_pool = g.group(1)
+    except OSError:
+        pass
+    racine_pool = racine_pool or point
+    try:
+        with open(os.path.join(pile, "compose.yaml"), encoding="utf-8") as f:
+            for l in f:
+                g = re.match(r"""^\s*source:\s*["']?(/[^"'#\s]*|\$\{LIBRARY_ROOT\}[^"'#\s]*)/\.cache-debrid["']?\s*(#.*)?$""", l)
+                if g:
+                    return g.group(1).replace("${LIBRARY_ROOT}", racine_pool)
+    except OSError:
+        pass
+    return racine_pool
+
+
+BRANCHE_POOL = branche_pool()
 DISQUES = {
     "trident": {"nom": "Trident", "point": "/srv/media/trident", "fstype": "ntfs3", "temoin": "Films",
                 "fstab": "/srv/media/trident", "dossiers_vides": ("Films", "Séries")},
-    "pool": {"nom": "pool (disque WD)", "point": "/srv/media/library", "fstype": "fuse.mergerfs", "temoin": None,
-             "branche": "/mnt/media/hdd-wd6t", "branche_fstype": "ext4", "fstab": "/mnt/media/hdd-wd6t"},
+    "pool": {"nom": "pool (disque WD)", "point": POINT_POOL, "fstype": "fuse.mergerfs", "temoin": None,
+             "branche": BRANCHE_POOL, "branche_fstype": "ext4", "fstab": BRANCHE_POOL},
 }
 # Messages noyau qui concernent un disque (le reste du journal est ignoré : le port SATA neutralisé « ata5 » n'en fait pas partie).
 MOTIF_NOYAU = re.compile(r"USB disconnect|device offline error|I/O error, dev (sd[a-z]+)|Buffer I/O error on dev (sd[a-z]+)|ntfs3\(|"

@@ -33,15 +33,32 @@ Trace : /var/lib/media-st-traduire/journal.log (et la sortie standard) ; état :
 usage : python3 -I st-traduire-nuit.py --simuler [--n N] [--tous]
         python3 -I st-traduire-nuit.py --simuler --couverture-films
         python3 -I st-traduire-nuit.py --appliquer [--n N] [--hors-nuit] [--jusqua HH:MM]
+        python3 -I st-traduire-nuit.py --appliquer --hors-nuit --jour [--n N]
+        python3 -I st-traduire-nuit.py --menage-residus [--simuler | --appliquer | --retour]
         python3 -I st-traduire-nuit.py --retour [--appliquer]
         python3 -I st-traduire-nuit.py --bilan --simuler | --bilan --appliquer
-  --simuler   : liste ce qui serait traduit cette nuit (et les raisons d'écart avec --tous) ; n'envoie rien.
+  --simuler   : liste ce qui serait traduit cette nuit (et les raisons d'écart avec --tous) ; n'envoie rien. Avec --jour : ce que
+                prendrait le prochain passage de jour.
   --couverture-films : (avec --simuler, lecture seule) couverture française des films en VO : FR texte, FR image (OCR de st-ocr-pgs.py
                 fait ou à faire), EN seul (dans la file de nuit ou pourquoi pas), EN en image seulement, rien.
   --appliquer : traduit. Hors de la nuit (07:00 -> 01:00), refuse sauf --hors-nuit (essai à la main).
   --jusqua HH:MM : heure limite de prise d'un nouvel élément (défaut HEURE_LIMITE 02:30, ou variable ST_TRADUIRE_JUSQUA) ; entre 01:00 et
                 06:30. « --jusqua 06:30 » rend le comportement d'avant (la traduction garde alors le verrou de nuit jusqu'au matin).
                 Sans effet avec --hors-nuit (essai à la main, hors du planning de nuit).
+  --jour      : (st-debit-20261229 ; minuterie media-st-traduire-jour.timer, 10:05, 12:05, 14:05) passage de JOUR, avec --hors-nuit :
+                N_JOUR (4) traductions au plus par passage (--n : N_JOUR_MAX 6 au plus), un film au plus, rien hors de 08:00 -> 17:30
+                (la nuit reste au passage de nuit, la soirée reste libre). Mêmes gardes que la nuit avant CHAQUE élément : station
+                libre d'après le relais (autre modèle chargé, images ComfyUI, mémoire vidéo ou GPU occupés : arrêt) et pas de lecture
+                sur la box (pause d'absence ou box muette : pas de lecture). N'écrit JAMAIS la mémoire de la nuit (derniere_nuit) :
+                ses échecs vont dans « jour » (etat.json), dits par le bilan du matin. Une traduction coupée parce que la station
+                s'est mise au travail ne compte pas comme un essai (reprise au passage suivant).
+  --menage-residus : (st-debit-20261229) fichiers anglais « <vidéo>.en.ass » que Bazarr a extraits d'une piste intégrée pour une
+                traduction et laissés à côté de la vidéo. Reconnus par le JOURNAL de ce script (ligne « source intégré piste N »,
+                fichier écrit pendant cette traduction-là) et par son état, jamais par leur seul nom ; traduction réussie et contrôlée
+                bonne seulement. --simuler (défaut) : liste. --appliquer : DÉPLACE vers la corbeille du Trident
+                (.corbeille-doublons/<horodatage>/, purge à 30 jours avec avertissement), rien n'est supprimé. --retour : remet en place.
+                Depuis ce chantier, le passage note lui-même le fichier extrait et le bilan du matin le supprime une fois la
+                traduction contrôlée bonne ; un fichier qui existait avant la demande n'est jamais touché.
   --retour    : arrête la minuterie media-st-traduire.timer et liste les traductions encore en place (marque Lingarr) ;
                 avec --appliquer, les fait aussi supprimer par Bazarr (DELETE, inscrit dans son historique) ; arrête aussi
                 media-st-traduire-bilan.timer.
@@ -52,7 +69,7 @@ usage : python3 -I st-traduire-nuit.py --simuler [--n N] [--tous]
                 Puis UNE notification « Sous-titres de la nuit : N traduits, R réussis, X retirés » avec les titres.
                 --simuler : contrôle et affiche, ne supprime rien, n'écrit rien, n'envoie rien.
                 Quand cette minuterie est posée, le passage de nuit n'envoie plus sa propre notification (une seule par matin)."""
-import datetime, json, os, re, subprocess, sys, time, unicodedata, urllib.error, urllib.parse, urllib.request
+import datetime, json, os, re, stat, subprocess, sys, time, unicodedata, urllib.error, urllib.parse, urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import langues_entendues as LE   # noqa: E402
@@ -82,7 +99,7 @@ FILM_RECENT_J = 30              # film « ajouté récemment » : entré sur le 
 #   media-st-ocr          02:10    2400 s             02:50   <- la plus proche : c'est elle qui fixe la limite
 #   bazarr-synchro-lot    02:50    3600 s             03:50
 #   media-remux-file      03:10    2700 s             03:55
-#   media-son-animation   03:20    1500 s             03:45
+#   media-son-animation   03:02    1500 s             03:27   (03:20 avant le 29/12, coherence-calendrier-20261229)
 #   media-skin-suivi      04:00    1800 s             04:30
 #   media-dv-cm           04:35    1800 s             05:05
 # Durées réelles (/var/lib/media-durees et etat.json de ce script, relevés du 27 et du 28/12) : un épisode traduit en 135 à 342 s,
@@ -94,12 +111,24 @@ FILM_RECENT_J = 30              # film « ajouté récemment » : entré sur le 
 HEURE_LIMITE = "02:30"          # défaut ; --jusqua HH:MM ou ST_TRADUIRE_JUSQUA pour régler
 DUREE_ELEMENT_MAX_MIN = 20      # temps laissé à l'élément en cours pour finir après l'heure limite (épisode)
 MARGE_FILM_LIMITE_MIN = 15      # aucun film commencé dans le quart d'heure avant l'heure limite (un film : 35 min comptées)
+# st-debit-20261229 : passages de JOUR (media-st-traduire-jour.timer). La file avance de N_DEFAUT par nuit (une quarantaine de nuits pour
+# 243 candidats) ; trois passages de jour de N_JOUR éléments la raccourcissent sans toucher au planning de nuit.
+N_JOUR, N_JOUR_MAX = 4, 6       # par passage de jour ; --n ne dépasse jamais N_JOUR_MAX
+FILMS_MAX_JOUR = 1              # un film au plus par passage de jour (une demi-heure de GPU en journée)
+JOUR_DEBUT, JOUR_FIN = "08:00", "17:30"   # rien de nouveau hors de cette fenêtre (nuit : passage de nuit ; soirée : laissée libre)
+JOUR_MEMOIRE = 12               # derniers passages de jour gardés dans etat["jour"] (jamais dans derniere_nuit)
+EN_COURS = "une traduction est en cours"   # raison du relais quand c'est NOTRE traduction qui tient le modèle
+# st-debit-20261229 : fichier anglais extrait par Bazarr d'une piste intégrée (« <vidéo>.en.ass ») et laissé à côté de la vidéo
+EXT_EXTRAITS = ("ass", "ssa", "srt", "vtt")
+CORBEILLES = [("/srv/media/trident", "/srv/media/trident/.corbeille-doublons")]   # (racine, corbeille du même disque) : scripts/trident
+MENAGE = DOSSIER + "/menage-residus.json"   # déplacements faits par --menage-residus --appliquer (pour --retour)
 PRIO_SERIES = os.environ.get("ST_TRADUIRE_PRIO_SERIES", "/var/lib/media-bazarr-prio/etat.json")   # ancres des séries vues (lecture)
 MA_LISTE = os.environ.get("ST_TRADUIRE_MA_LISTE", RACINE + "/config/demandes/data/ma-liste.json")  # « à voir » de tous les profils (lecture)
 PALIERS = {0: "série en cours", 1: "film à voir ou récent", 2: "reste"}
 # notifs-20261227 (point 3) : bilan du matin et contrôle de qualité des traductions
 BILAN_TIMER = "/etc/systemd/system/media-st-traduire-bilan.timer"   # posée : le passage de nuit ne notifie plus (le bilan le fait)
-BILAN_FENETRE_H = 20            # premier bilan (aucun bilan précédent) : traductions des 20 dernières heures
+BILAN_FENETRE_H = 26            # traductions à contrôler : depuis le bilan de la veille, passages de jour compris (st-debit-20261229 : 20 h
+                                # laissaient hors contrôle une traduction faite avant 11:05 la veille)
 SEUIL_ANGLAIS = (3, 0.03)       # au plus max(3 répliques, 3 %) restées en anglais (noms propres, chansons, onomatopées)
 SEUIL_LONGUEUR = (0.6, 2.0)     # longueur totale traduite / source
 SEUIL_ECARTS = (2, 0.02)        # répliques de longueur aberrante : au plus max(2, 2 %)
@@ -271,6 +300,12 @@ def limite_passee(maintenant=None, marge=0):
 def de_nuit(maintenant=None):
     t = datetime.datetime.fromtimestamp(maintenant or time.time())
     return HEURE_DEBUT <= t.hour < HEURE_FIN
+
+
+def de_jour(maintenant=None):
+    """st-debit-20261229 : dans la fenêtre des passages de jour (JOUR_DEBUT -> JOUR_FIN) ?"""
+    t = datetime.datetime.fromtimestamp(maintenant or time.time())
+    return JOUR_DEBUT <= "%02d:%02d" % (t.hour, t.minute) < JOUR_FIN
 
 
 # ------------------------------------------------------------------------------------------------------------------ choix
@@ -560,10 +595,13 @@ def ordonner(retenus):
     return sorted(retenus, key=lambda x: (x.get("palier", 2), x["rang"], not x.get("a_voir", False), recent[x["groupe"]], x["groupe"], x["ordre"]))
 
 
-def film_refuse(c, films, maintenant=None, hors_nuit=False):
-    """st-films-20261228 : raison de ne PAS prendre ce film cette nuit (None = permis). films : nombre de films déjà pris cette nuit."""
+def film_refuse(c, films, maintenant=None, hors_nuit=False, maxi=None):
+    """st-films-20261228 : raison de ne PAS prendre ce film cette nuit (None = permis). films : nombre de films déjà pris cette nuit.
+    maxi (st-debit-20261229) : plafond de films d'un passage de jour (FILMS_MAX_JOUR) ; None = celui de la nuit."""
     if c.get("type") != "movie":
         return None
+    if maxi is not None and films >= maxi:
+        return "déjà %d film(s) dans ce passage de jour (un film est long)" % maxi
     if films >= FILMS_MAX_NUIT:
         return "déjà %d film(s) cette nuit (un film est long)" % FILMS_MAX_NUIT
     if not hors_nuit and not avant_fin(maintenant, MARGE_FILM_MIN):
@@ -573,7 +611,7 @@ def film_refuse(c, films, maintenant=None, hors_nuit=False):
     return None
 
 
-def avec_source(liste, n, garder_ecartes=False, ecartes=None, maintenant=None, hors_nuit=True):
+def avec_source(liste, n, garder_ecartes=False, ecartes=None, maintenant=None, hors_nuit=True, films_max=None):
     """Ajoute la source anglaise aux premiers candidats (ffprobe seulement là où il le faut), jusqu'à n retenus, FILMS_MAX_NUIT films au plus
     (la simulation de jour ne juge pas l'heure : hors_nuit=True)."""
     out = []
@@ -583,7 +621,7 @@ def avec_source(liste, n, garder_ecartes=False, ecartes=None, maintenant=None, h
             break
         if c["chemin"] in vus:                    # deux épisodes dans un fichier : une seule traduction (comme le passage réel)
             continue
-        refus = film_refuse(c, sum(x.get("type") == "movie" for x in out), maintenant, hors_nuit)
+        refus = film_refuse(c, sum(x.get("type") == "movie" for x in out), maintenant, hors_nuit, films_max)
         if refus:
             if garder_ecartes and ecartes is not None:
                 ecartes.append((c["titre"], refus))
@@ -613,17 +651,25 @@ def travaux(bz):
     return [x for x in (j.get("data", j) if isinstance(j, dict) else j) if x]
 
 
-def attendre_travail(bz, debut, avant, video):
+def attendre_travail(bz, debut, avant, video, note=None):
     """Attend la fin de la traduction demandée. `avant` : plus grand job_id d'avant la demande. Le travail est reconnu une fois par son
-    nom parmi les nouveaux, puis suivi par son NUMÉRO (Bazarr le renomme en route). -> (completed|failed|introuvable|délai, détail)."""
+    nom parmi les nouveaux, puis suivi par son NUMÉRO (Bazarr le renomme en route). -> (completed|failed|introuvable|délai, détail).
+    note (st-debit-20261229) : dict où est noté, AU MOMENT où Bazarr l'annonce (« Extracted <vidéo>.en.ass »), le chemin du fichier
+    anglais qu'il extrait de la piste intégrée (clé « extrait », chemin vu du conteneur)."""
     limite = time.time() + ATTENTE_MAX_S
     vu = None
+    base = os.path.splitext(video or "")[0]
     while time.time() < limite:
         time.sleep(SONDE_S)
         try:
             jobs = travaux(bz)
         except Exception:
             continue
+        if note is not None and base and "extrait" not in note:
+            for j in jobs:
+                nom = j.get("job_name") or ""
+                if (j.get("job_id") or 0) > avant and nom.startswith("Extracted " + base + "."):
+                    note["extrait"] = nom[len("Extracted "):].strip()
         if vu is None:
             vu = max((j["job_id"] for j in jobs if (j.get("job_id") or 0) > avant and travail_de_traduction(j.get("job_name"), video)),
                      default=None)
@@ -640,6 +686,67 @@ def destination(c):
     return base + ".fr.srt"
 
 
+def empreinte(chemin):
+    """[taille, mtime en ns] d'un fichier ORDINAIRE (jamais un lien ni un dossier) ; None sinon."""
+    try:
+        s = os.lstat(chemin)
+    except OSError:
+        return None
+    return [s.st_size, s.st_mtime_ns] if stat.S_ISREG(s.st_mode) else None
+
+
+def voisins_anglais(chemin_video):
+    """{chemin hôte: empreinte} des fichiers « <vidéo>.en.<ass|ssa|srt|vtt> » présents à côté de la vidéo (chemin vu de Bazarr)."""
+    base = os.path.splitext(vers_hote(chemin_video))[0]
+    return {p: e for p, e in ((base + ".en." + x, empreinte(base + ".en." + x)) for x in EXT_EXTRAITS) if e}
+
+
+def extrait_du_passage(c, avant_ext, t0, note, tent):
+    """st-debit-20261229 : le fichier anglais que CE passage a fait extraire par Bazarr (piste intégrée), ou None. Il faut tout à la fois :
+    source intégrée ; fichier « <vidéo>.en.<ext> » ABSENT avant la demande et écrit depuis (ou bien c'est notre propre extrait d'un essai
+    précédent de ce même élément, inchangé à la demande : même chemin, même empreinte notée dans etat.json) ; si Bazarr a annoncé le
+    fichier (« Extracted … », noté pendant l'attente), c'est celui-là ; un seul fichier répond. Un .ass qui était là avant : jamais."""
+    if avant_ext is None:
+        return None
+    apres, ancien = voisins_anglais(c["chemin"]), tent.get("extrait") or {}
+    miens = [p for p, e in apres.items()
+             if p not in avant_ext and e[1] >= (t0 - 2) * 1e9 or p in avant_ext and ancien.get("chemin") == p and ancien.get("empreinte") == avant_ext[p]]
+    annonce = vers_hote((note or {}).get("extrait") or "")
+    if annonce:
+        miens = [p for p in miens if p == annonce]
+    return {"chemin": miens[0], "empreinte": apres[miens[0]]} if len(miens) == 1 else None
+
+
+def retirer_extrait(f, appliquer):
+    """st-debit-20261229 : supprime le fichier anglais noté à l'extraction (f["extrait"]) une fois la traduction f contrôlée bonne.
+    Seulement s'il est resté tel que noté (même taille, même date), à côté de SA vidéo ; modifié, remplacé ou déplacé : gardé."""
+    x = f.get("extrait")
+    if not isinstance(x, dict) or x.get("retire"):
+        return False
+    p, base = str(x.get("chemin") or ""), os.path.splitext(vers_hote(f.get("video") or ""))[0]
+    if not base or p not in [base + ".en." + e for e in EXT_EXTRAITS]:
+        log("    extrait anglais noté hors de sa vidéo : gardé")
+        return False
+    e = empreinte(p)
+    if e is None:
+        log("    extrait anglais déjà absent : %s" % os.path.basename(p))
+        return False
+    if e != x.get("empreinte"):
+        log("    extrait anglais modifié depuis l'extraction : gardé (%s)" % os.path.basename(p))
+        return False
+    if not appliquer:
+        log("    extrait anglais à supprimer (simulation : gardé) : %s" % os.path.basename(p))
+        return False
+    try:
+        os.unlink(p)
+    except OSError as err:
+        log("    extrait anglais non supprimé (%s) : %s" % (type(err).__name__, os.path.basename(p)))
+        return False
+    x["retire"] = int(time.time())
+    log("    extrait anglais supprimé (fait par ce script pour la traduction, traduction contrôlée bonne) : %s" % os.path.basename(p))
+    return True
+
+
 def traduire(bz, c, etat):
     t0 = time.time()
     dest = destination(c)
@@ -652,6 +759,8 @@ def traduire(bz, c, etat):
     tent["dernier"] = int(t0)
     tent.pop("relancer", None)
     sauver(etat)
+    # st-debit-20261229 : fichiers anglais déjà là AVANT la demande (ils ne seront jamais retirés) ; None = source externe, rien à noter
+    avant_ext, note = (voisins_anglais(c["chemin"]) if "subtitles_id" in c["champs"] else None), {}
     try:
         avant = max((j.get("job_id") or 0 for j in travaux(bz)), default=0)
         code = bz.patch("/api/subtitles", champs)
@@ -663,8 +772,11 @@ def traduire(bz, c, etat):
     if code not in (200, 204):
         log("  %s : Bazarr refuse la demande (HTTP %s)" % (c["titre"], code))
         return "echec"
-    statut, detail = attendre_travail(bz, t0, avant, c["chemin"])
+    statut, detail = attendre_travail(bz, t0, avant, c["chemin"], note)
     duree = time.time() - t0
+    extrait = extrait_du_passage(c, avant_ext, t0, note, tent)
+    if extrait:                                   # noté tout de suite, même en cas d'échec : l'essai suivant le reconnaîtra comme le nôtre
+        tent["extrait"] = extrait
     if statut == "completed" and os.path.exists(dest) and marque_lingarr(dest):
         n_src = compter_repliques(c["source_hote"]) if c.get("source_hote") else None
         n_dst = compter_repliques(dest) - 1          # moins la réplique de marque
@@ -675,6 +787,9 @@ def traduire(bz, c, etat):
                               "id": c["id"], "duree_s": int(duree),
                               # notifs-20261227 : source gardée pour le contrôle de qualité du bilan (chemins, jamais de texte)
                               "video": c["chemin"], "source": c.get("source") or "", "source_hote": c.get("source_hote")})
+        if extrait:                               # st-debit-20261229 : retiré par le bilan du matin, une fois la traduction contrôlée bonne
+            etat["faits"][-1]["extrait"] = tent.pop("extrait")
+            log("    fichier anglais extrait par Bazarr noté : %s (retiré après le contrôle du matin)" % os.path.basename(extrait["chemin"]))
         sauver(etat)
         return "ok"
     log("  %s : ÉCHEC (%s : %s) après %.1f min" % (c["titre"], statut, detail[:200], duree / 60))
@@ -709,8 +824,11 @@ def rythme(etat, maintenant):
     return N_RAPIDE, "%d traduction(s) contrôlée(s), toutes bonnes" % bons
 
 
-def passage(n, hors_nuit):
+def passage(n, hors_nuit, jour=False):
     maintenant = time.time()
+    if jour and not de_jour(maintenant):          # st-debit-20261229
+        log("passage de jour hors de %s -> %s : rien (la nuit reste au passage de nuit, la soirée reste libre)" % (JOUR_DEBUT, JOUR_FIN))
+        return 0
     if not de_nuit(maintenant) and not hors_nuit:
         log("hors de la nuit (%02d:00 -> %02d:00) : rien (--hors-nuit pour un essai à la main)" % (HEURE_DEBUT, HEURE_FIN))
         return 0
@@ -718,9 +836,12 @@ def passage(n, hors_nuit):
     if n is None:
         n, pourquoi = rythme(etat, maintenant)
         log("rythme : %d par nuit (%s)" % (n, pourquoi))
-    log("début : au plus %d traduction(s), arrêt à %02d:00%s" % (n, HEURE_FIN, "" if hors_nuit else
-        " ; rien de nouveau après %s (aucun film après %s) : verrou de nuit rendu aux tâches suivantes" % (limite_texte(), limite_texte(MARGE_FILM_LIMITE_MIN))))
-    faits, echecs, arret, films = [], [], "", 0
+    if jour:
+        log("début (passage de jour) : au plus %d traduction(s), dont %d film au plus ; rien de nouveau après %s" % (n, FILMS_MAX_JOUR, JOUR_FIN))
+    else:
+        log("début : au plus %d traduction(s), arrêt à %02d:00%s" % (n, HEURE_FIN, "" if hors_nuit else
+            " ; rien de nouveau après %s (aucun film après %s) : verrou de nuit rendu aux tâches suivantes" % (limite_texte(), limite_texte(MARGE_FILM_LIMITE_MIN))))
+    faits, echecs, arret, films, coupes = [], [], "", 0, []
     libre, raison = station_libre()
     lecture, detail = lecture_en_cours()
     if not libre or lecture:
@@ -736,7 +857,9 @@ def passage(n, hors_nuit):
             arret = "moins de %d min avant %02d:00" % (MARGE_MIN, HEURE_FIN); break
         if hors_nuit is False and limite_passee():   # st-suite-20261228 : budget de temps sous le verrou commun de nuit
             arret = "heure limite %s passée, %d candidat(s) laissé(s) à la nuit suivante" % (limite_texte(), len(liste) - rang_c); break
-        if film_refuse(c, films, None, hors_nuit):   # st-films-20261228 : 2 films au plus, aucun après 06:00 ; les épisodes continuent
+        if jour and not de_jour():                # st-debit-20261229 : la soirée reste libre
+            arret = "fin de la fenêtre de jour (%s), %d candidat(s) laissé(s) à la suite" % (JOUR_FIN, len(liste) - rang_c); break
+        if film_refuse(c, films, None, hors_nuit, FILMS_MAX_JOUR if jour else None):   # st-films-20261228 : 2 films au plus, aucun après 06:00 ; les épisodes continuent
             continue
         libre, raison = station_libre()
         if not libre:
@@ -755,8 +878,18 @@ def passage(n, hors_nuit):
         if r == "ok":
             faits.append(c["titre"])
         elif r == "echec":
-            echecs.append(c["titre"])
             libre, raison = station_libre()
+            if jour and not libre and raison != EN_COURS:
+                # st-debit-20261229 : de jour, la station s'est mise au travail pendant la traduction (le relais a refusé la suite) : ce
+                # n'est pas un échec de la traduction. L'essai est rendu (sinon ESSAIS_MAX coupures écartaient l'élément pour de bon,
+                # et une seule pour RELANCE_J jours) ; le passage s'arrête, l'élément revient au passage suivant.
+                tent = etat["tentatives"].setdefault(c["cle"], {"essais": 1})
+                tent.update(essais=max(0, tent.get("essais", 1) - 1), relancer=True, resultat="coupé (station occupée)")
+                sauver(etat)
+                coupes.append(c["titre"])
+                log("  %s : essai rendu, la station s'est mise au travail (%s)" % (c["titre"], raison))
+                arret = "station occupée (%s)" % raison; break
+            echecs.append(c["titre"])
             if not libre:
                 arret = "station occupée (%s)" % raison; break
             if len(echecs) >= 2:
@@ -765,7 +898,13 @@ def passage(n, hors_nuit):
     if os.path.exists(BILAN_TIMER):               # notifs-20261227 : le bilan de 07:05 fera UNE notification (contrôle compris)
         # audit-6-7-20261228 (point 6) : seul le passage de NUIT (minuterie, sans --hors-nuit) écrit la mémoire des échecs que lit
         # rythme() ; un essai à la main (--hors-nuit) la lit sans la modifier.
-        if hors_nuit:
+        if jour:
+            # st-debit-20261229 : mémoire À PART des passages de jour (échecs dits par le bilan du matin) ; rythme() ne la lit pas
+            etat["jour"] = [x for x in etat.get("jour") or [] if isinstance(x, dict)][-(JOUR_MEMOIRE - 1):] + [
+                {"quand": int(maintenant), "faits": len(faits), "echecs": echecs, "coupes": coupes, "arret": arret}]
+            sauver(etat)
+            log("passage de jour : mémoire de la nuit (derniere_nuit) laissée telle quelle")
+        elif hors_nuit:
             log("essai à la main (--hors-nuit) : mémoire de la nuit (derniere_nuit) laissée telle quelle")
         else:
             etat["derniere_nuit"] = {"quand": int(maintenant), "echecs": echecs, "arret": arret}
@@ -781,13 +920,13 @@ def heure_limite(marge):
     return "%02d:%02d" % (t.hour, t.minute)
 
 
-def simuler(n, tous):
+def simuler(n, tous, jour=False):
     bz, etat = Bazarr(), charger()
     if n is None:
         n, pourquoi = rythme(etat, time.time())
         print("Rythme : %d par nuit (%s)" % (n, pourquoi))
     liste, ecartes = candidats(bz, etat, time.time(), garder_ecartes=tous)
-    choisis = avec_source(liste, n, tous, ecartes)
+    choisis = avec_source(liste, n, tous, ecartes, films_max=FILMS_MAX_JOUR if jour else None)
     par_palier = {}
     for c in liste:
         par_palier[c.get("palier", 2)] = par_palier.get(c.get("palier", 2), 0) + 1
@@ -795,9 +934,13 @@ def simuler(n, tous):
         "libre" if station_libre()[0] else "occupée (%s)" % station_libre()[1], lecture_en_cours()[1]))
     print("%d candidat(s) avant contrôle des sous-titres anglais (%s)" % (len(liste), ", ".join(
         "%s : %d" % (PALIERS[k], par_palier[k]) for k in sorted(par_palier))))
-    print("Cette nuit (au plus %d, dont %d film(s) au plus, aucun film après %s, rien de nouveau après %s : heure limite, verrou de nuit "
-          "rendu aux tâches suivantes) :" % (n, FILMS_MAX_NUIT, min(heure_limite(MARGE_FILM_MIN), limite_texte(MARGE_FILM_LIMITE_MIN)),
-                                             min(heure_limite(MARGE_MIN), limite_texte())))
+    if jour:                                      # st-debit-20261229
+        print("Au prochain passage de jour (au plus %d, dont %d film au plus, entre %s et %s, box sans lecture et station libre) :" % (
+            n, FILMS_MAX_JOUR, JOUR_DEBUT, JOUR_FIN))
+    else:
+        print("Cette nuit (au plus %d, dont %d film(s) au plus, aucun film après %s, rien de nouveau après %s : heure limite, verrou de nuit "
+              "rendu aux tâches suivantes) :" % (n, FILMS_MAX_NUIT, min(heure_limite(MARGE_FILM_MIN), limite_texte(MARGE_FILM_LIMITE_MIN)),
+                                                 min(heure_limite(MARGE_MIN), limite_texte())))
     for c in choisis:
         print("  - %s [%s ; %s] source %s -> %s" % (c["titre"], PALIERS.get(c.get("palier"), "?"), c["raison"], c["source"],
                                                    os.path.basename(destination(c))))
@@ -814,7 +957,8 @@ def simuler(n, tous):
 def retour(appliquer):
     subprocess.run(["systemctl", "disable", "--now", "media-st-traduire.timer"], check=False)
     subprocess.run(["systemctl", "disable", "--now", "media-st-traduire-bilan.timer"], check=False, stderr=subprocess.DEVNULL)   # notifs-20261227
-    log("retour : minuteries media-st-traduire.timer et media-st-traduire-bilan.timer arrêtées")
+    subprocess.run(["systemctl", "disable", "--now", "media-st-traduire-jour.timer"], check=False, stderr=subprocess.DEVNULL)    # st-debit-20261229
+    log("retour : minuteries media-st-traduire.timer, media-st-traduire-jour.timer et media-st-traduire-bilan.timer arrêtées")
     bz, etat = Bazarr(), charger()
     for f in etat.get("faits", []):
         p = f["fichier"]
@@ -1016,6 +1160,7 @@ def bilan(appliquer):
             log("  %s : bonne%s" % (f["titre"], "" if avec else " (source introuvable : comparaison aux horodatages impossible)"))
             f["controle"] = "ok"
             reussis.append(f["titre"])
+            retirer_extrait(f, appliquer)         # st-debit-20261229 : le .en.ass extrait pour cette traduction, pas un autre
             relire, douteux = signaler_langue(f)
             f["mots_douteux"] = len(douteux)
             if relire:
@@ -1038,15 +1183,22 @@ def bilan(appliquer):
         f.update(controle="rate", retire=True, defauts=defauts)
         if essais < ESSAIS_MAX:
             tent["relancer"] = True
+            if isinstance(f.get("extrait"), dict):   # st-debit-20261229 : l'essai suivant reconnaîtra son propre extrait (rien n'est supprimé ici)
+                tent["extrait"] = {k: f["extrait"].get(k) for k in ("chemin", "empreinte")}
         retires.append((f["titre"], defauts[0], suite))
     nuit = etat.get("derniere_nuit") or {}
     echecs = nuit.get("echecs") or [] if maintenant - nuit.get("quand", 0) <= BILAN_FENETRE_H * 3600 and not nuit.get("signale") else []
+    # st-debit-20261229 : échecs des passages de jour depuis le dernier bilan (mémoire à part, jamais derniere_nuit)
+    jours = [p for p in etat.get("jour") or [] if isinstance(p, dict) and not p.get("signale") and maintenant - p.get("quand", 0) <= BILAN_FENETRE_H * 3600]
+    echecs_jour = [t for p in jours for t in p.get("echecs") or []]
     if appliquer:
         if nuit:
             nuit["signale"] = True
+        for p in jours:
+            p["signale"] = True
         sauver(etat)
     n = len(reussis) + len(retires) + len(restants)
-    if not n and not echecs:
+    if not n and not echecs and not echecs_jour:
         log("bilan : rien à dire, aucune notification")
         return 0
     titre = "Sous-titres de la nuit : %d traduit%s, %d réussi%s, %d retiré%s" % (n, "s" if n > 1 else "", len(reussis), "s" if len(reussis) > 1 else "",
@@ -1065,6 +1217,8 @@ def bilan(appliquer):
         lignes.append("Pas traduits (échec de Bazarr ou Lingarr) : %s." % liste_titres(echecs))
     if nuit.get("arret") and echecs:
         lignes.append("Arrêt : %s." % nuit["arret"])
+    if echecs_jour:
+        lignes.append("Pas traduits de jour (échec de Bazarr ou Lingarr) : %s." % liste_titres(echecs_jour))
     msg = "\n".join(lignes)
     if not appliquer:
         print("SIMULATION, notification non envoyée :\n  " + titre + "\n  " + msg.replace("\n", "\n  "))
@@ -1172,15 +1326,144 @@ def raison_hors_file(f, m, etat, maintenant, entendues=None):
     return "autre raison"
 
 
+# ------------------------------------------------------------------------------------------------------------------ ménage des résidus (st-debit-20261229)
+RE_J_SOURCE = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) (.+) \([^()]*, source intégré piste (\d+) \((\w+)\)\)$")
+RE_J_FIN = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)   (.+?) : (?:TRADUIT|ÉCHEC)\b")
+
+
+def extractions_du_journal(lignes):
+    """Journal de ce script -> [(titre, « intégré piste N (codec) », début, fin)] : une entrée par traduction demandée sur une piste
+    intégrée ; début = la ligne « <titre> (…, source intégré piste N (codec)) », fin = sa ligne TRADUIT ou ÉCHEC (sinon début +
+    ATTENTE_MAX_S). Bazarr écrit le fichier extrait entre les deux. Pure (essai hors ligne)."""
+    def heure(t):
+        return time.mktime(time.strptime(t, "%Y-%m-%d %H:%M:%S"))
+    out, ouvert = [], None
+    for l in lignes:
+        l = l.rstrip("\n")
+        g = RE_J_SOURCE.match(l)
+        if g:
+            ouvert = [g.group(2), "intégré piste %s (%s)" % (g.group(3), g.group(4)), heure(g.group(1)), heure(g.group(1)) + ATTENTE_MAX_S]
+            out.append(ouvert)
+            continue
+        g = RE_J_FIN.match(l)
+        if g and ouvert and g.group(2) == ouvert[0]:
+            ouvert[3], ouvert = heure(g.group(1)), None
+    return [tuple(x) for x in out]
+
+
+def residus(etat, lignes):
+    """-> [{chemin, titre, pourquoi, retirer, raison}] : fichiers anglais extraits par Bazarr pour une traduction de ce script et restés
+    à côté de la vidéo. Deux preuves possibles, jamais le seul nom : (1) le JOURNAL : une traduction de piste intégrée de ce titre, et
+    le fichier « <vidéo>.en.<ext> » de la vidéo notée dans l'état a été écrit pendant cette traduction-là (à 2 s près) ; (2) l'ÉTAT :
+    chemin et empreinte notés à l'extraction (passages d'après ce chantier), fichier inchangé. « retirer » seulement si la traduction
+    française est en place (marque Lingarr) et contrôlée bonne par le bilan."""
+    out, vus = [], set()
+
+    def ajouter(f, p, pourquoi):
+        if p in vus:
+            return
+        vus.add(p)
+        bonne = f.get("controle") == "ok" and os.path.exists(f.get("fichier") or "") and marque_lingarr(f["fichier"])
+        out.append({"chemin": p, "titre": f.get("titre") or "?", "pourquoi": pourquoi, "retirer": bonne,
+                    "raison": "" if bonne else "traduction française absente ou pas encore contrôlée bonne : gardé"})
+
+    faits = [f for f in etat.get("faits") or [] if isinstance(f, dict) and f.get("video")]
+    for titre, source, debut, fin in extractions_du_journal(lignes):
+        for f in faits:
+            if f.get("titre") != titre or f.get("source") != source:
+                continue
+            for p, e in voisins_anglais(f["video"]).items():
+                if debut - 2 <= e[1] / 1e9 <= fin + 2:
+                    ajouter(f, p, "journal : traduction du %s, %s, fichier écrit à %s" % (
+                        time.strftime("%d/%m %H:%M:%S", time.localtime(debut)), source, time.strftime("%H:%M:%S", time.localtime(e[1] / 1e9))))
+    for f in faits:
+        x = f.get("extrait")
+        if isinstance(x, dict) and not x.get("retire") and x.get("chemin") in voisins_anglais(f["video"]) and empreinte(x["chemin"]) == x.get("empreinte"):
+            ajouter(f, x["chemin"], "état : fichier noté à l'extraction, inchangé")
+    return out
+
+
+def corbeille_de(chemin, lot):
+    """Destination dans la corbeille existante du même disque (CORBEILLES), chemin relatif conservé ; None si ce disque n'en a pas."""
+    for racine, corb in CORBEILLES:
+        if chemin.startswith(racine + "/") and not chemin.startswith(corb + "/"):
+            return os.path.join(corb, lot, chemin[len(racine) + 1:])
+    return None
+
+
+def menage_residus(appliquer, retour=False):
+    if retour:
+        faits_ = lire_json(MENAGE) or []
+        n = 0
+        for d in faits_:
+            if not d.get("remis") and os.path.exists(d["vers"]) and not os.path.lexists(d["de"]):
+                os.rename(d["vers"], d["de"])
+                d["remis"] = int(time.time()); n += 1
+                log("ménage des résidus, retour : %s remis à sa place" % os.path.basename(d["de"]))
+        if n:
+            with open(MENAGE + ".tmp", "w", encoding="utf-8") as fh:
+                json.dump(faits_, fh, ensure_ascii=False, indent=1)
+            os.replace(MENAGE + ".tmp", MENAGE)
+        print("%d fichier(s) remis en place" % n)
+        return 0
+    SIMULATION[0] = not appliquer
+    try:
+        with open(JOURNAL, encoding="utf-8", errors="replace") as fh:
+            lignes = fh.readlines()
+    except OSError:
+        lignes = []
+    liste = residus(charger(), lignes)
+    lot = time.strftime("%Y%m%d-%H%M%S")
+    print("%s : %d fichier(s) anglais extrait(s) par Bazarr pour une traduction de ce script et resté(s) à côté de la vidéo" % (
+        "APPLICATION" if appliquer else "SIMULATION (rien n'est déplacé)", len(liste)))
+    faits_, n = (lire_json(MENAGE) or []) if appliquer else [], 0
+    for r in liste:
+        dest = corbeille_de(r["chemin"], lot) if r["retirer"] else None
+        e = empreinte(r["chemin"]) or [0, 0]
+        print("  - %s\n      %s ; %d octets ; %s" % (r["chemin"], r["titre"], e[0], r["pourquoi"]))
+        if not r["retirer"]:
+            print("      GARDÉ : %s" % r["raison"]); continue
+        if not dest:
+            print("      GARDÉ : pas de corbeille connue sur ce disque (rien n'est supprimé)"); continue
+        print("      -> corbeille : %s" % dest)
+        if not appliquer:
+            continue
+        try:
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            if os.path.lexists(dest):
+                raise FileExistsError(dest)
+            os.rename(r["chemin"], dest)          # même disque : renommage ; jamais de copie ni de suppression
+        except OSError as err:
+            print("      NON DÉPLACÉ (%s)" % type(err).__name__); continue
+        n += 1
+        faits_.append({"de": r["chemin"], "vers": dest, "quand": int(time.time()), "titre": r["titre"]})
+        log("ménage des résidus : %s déplacé vers la corbeille (%s)" % (os.path.basename(r["chemin"]), os.path.dirname(dest)))
+    if appliquer and n:
+        os.makedirs(DOSSIER, mode=0o700, exist_ok=True)
+        with open(MENAGE + ".tmp", "w", encoding="utf-8") as fh:
+            json.dump(faits_, fh, ensure_ascii=False, indent=1)
+        os.replace(MENAGE + ".tmp", MENAGE)
+    if appliquer:
+        print("%d fichier(s) déplacé(s). Retour : python3 -I %s --menage-residus --retour" % (n, os.path.abspath(__file__)))
+    else:
+        print("Pour déplacer vers la corbeille : --menage-residus --appliquer (retour : --menage-residus --retour)")
+    return 0
+
+
 def main(a):
     if a and a[0] == "--bilan" and len(a) > 1 and a[1] in ("--simuler", "--appliquer"):   # notifs-20261227 (point 3)
         return bilan(a[1] == "--appliquer")
+    if a and a[0] == "--menage-residus":             # st-debit-20261229 : --simuler par défaut
+        return menage_residus("--appliquer" in a, "--retour" in a)
     if not a or a[0] not in ("--simuler", "--appliquer", "--retour"):
         print(__doc__.split("usage :")[1] if "usage :" in __doc__ else "", file=sys.stderr)
         return 2
     n = None                                      # rythme() décide selon les contrôles du matin ; --n force
     if "--n" in a:
         n = max(1, min(int(a[a.index("--n") + 1]), 20))
+    jour = "--jour" in a                          # st-debit-20261229 : passage de jour, plafond borné
+    if jour:
+        n = min(n or N_JOUR, N_JOUR_MAX)
     if "--jusqua" in a:                           # st-suite-20261228 : heure limite de prise (budget de temps sous le verrou de nuit)
         v = lire_limite(a[a.index("--jusqua") + 1] if a.index("--jusqua") + 1 < len(a) else "")
         if v is None:
@@ -1190,9 +1473,11 @@ def main(a):
     if a[0] == "--simuler" and "--couverture-films" in a:   # st-films-20261228 : lecture seule
         return couverture_films()
     if a[0] == "--simuler":
-        return simuler(n, "--tous" in a)
+        return simuler(n, "--tous" in a, True) if jour else simuler(n, "--tous" in a)
     if a[0] == "--retour":
         return retour("--appliquer" in a)
+    if jour:
+        return passage(n, True, True)
     return passage(n, "--hors-nuit" in a)
 
 

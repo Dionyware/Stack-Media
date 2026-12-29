@@ -1,0 +1,24 @@
+# srt-suspects-20261228 : INSTALLÉE le 28/12/2026 avec l'accord du propriétaire (minuterie active). Origine = scripts/media-st-suspects.service du dépôt.
+# Pose (faite le 28/12) : cp scripts/media-st-suspects.{service,timer} /etc/systemd/system/ ; systemctl daemon-reload ; systemctl enable --now media-st-suspects.timer
+# Retour : systemctl disable --now media-st-suspects.timer ; python3 -I /srv/media-stack/scripts/st-suspects.py --retour
+[Unit]
+Description=Sous-titres français suspects (dépassent la vidéo, tronqués) : diagnostic et correction des cas sûrs (originaux gardés)
+Documentation=file:///srv/media-stack/scripts/st-suspects.py
+After=media-stack.service network-online.target
+OnFailure=media-notifier-echec@%n.service
+ConditionPathExists=/srv/media-stack/scripts/st-suspects.py
+ConditionPathExists=/var/lib/media-st-couverture/couverture.json
+ConditionPathIsMountPoint=/srv/media/trident
+ConditionPathIsMountPoint=/srv/media/library
+
+[Service]
+Type=oneshot
+# verrou commun de nuit (planning-nuit-20261228) : une tâche lourde à la fois ; attente de 30 min au plus (derrière le calage de 06:20),
+# puis code 75 = passage sauté sans échec. Au plus 8 corrections (cadence, décalage constant) et 40 mesures par nuit.
+ExecStartPre=+/usr/bin/touch /run/media-nuit-gpu.lock
+ExecStart=/usr/bin/flock -o --verbose -w 1800 -E 75 /run/media-nuit-gpu.lock /usr/bin/python3 -I /srv/media-stack/scripts/st-suspects.py --appliquer --limite 8 --n 40
+SuccessExitStatus=75
+StateDirectory=media-st-suspects
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=75min

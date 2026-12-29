@@ -52,8 +52,11 @@ CODE_SAUTE = 75
 # Tâches hors verrou qui font partie de la chaîne de nuit (une par nuit, toutes les nuits).
 HORS_VERROU = ("sauvegarde", "sauvegarde-github", "config-restauration", "integrite", "controle-nuit")
 # Tâches du verrou commun : reprises de durees-taches.py (VERROU_NUIT) au chargement ; cette liste ne sert que s'il est illisible.
+# contre-lecture-st-20261229 : st-suspects (06:40 : jugée chaque nuit) et st-ocr-jour. Cette dernière est une tâche de JOUR (08:40 à
+# 16:40) : la chaîne, jugée de 00:00 à 07:30, la laisse « non jugée » (jamais « pas lancée ») ; ses passages sautés sont marqués par
+# durees-taches.py et ne comptent ni comme nuits sautées ni comme exécutions lentes.
 VERROU_SECOURS = ("st-traduire", "st-ocr", "bazarr-synchro-lot", "remux-file", "son-animation", "dv-cm", "tests-nuit", "pwa-garde",
-                  "skin-suivi", "st-calage")
+                  "skin-suivi", "st-calage", "st-suspects", "st-ocr-jour")
 NOM_SUR = re.compile(r"^[A-Za-z0-9@_.:-]{1,120}$")
 
 

@@ -5,7 +5,7 @@ GET /w/accueil (identifiants web) -> {ok, enfants, reprendre[], nouveau{phrase, 
 Sources, toutes sous /data/fonctions/, écrites par media-fonctions et lues de façon TOLÉRANTE (fichier absent, vide, abîmé ou d'un autre
 type : le rayon manque, jamais une erreur) : reprises.json, nouveau.json, pour-toi.json, sagas.json, fiches/index.json.
 Carte : {type movie|tv, tmdb, titre, annee, poster (image locale d'abord, repli : adresse d'origine), ligne, raison…}.
-Profil Enfants : seulement des titres marqués « enfants » (index de la médiathèque), rayons Dessins animés, Séries, Films.
+Profil Enfants : seulement des titres marqués « enfants » (index de la médiathèque), rayons Dessins animés, Séries, Films ; Reprendre, Nouveau et Collections (29/12) filtrés de même.
 Autres modules : reprises(pid) sert aussi à la une (une.py)."""
 import json, os, re, sys, threading, time
 
@@ -371,6 +371,17 @@ def _connues():
         return None
 
 
+def _connues_enfants():
+    """Collections que le profil Enfants peut ouvrir : celles que collec.liste('enfants') garde (titres autorisés par la même règle que l'écran Collections,
+    au moins deux). Sans le calcul des collections, ou en cas d'erreur : aucune (dans le doute, rien n'est montré aux enfants)."""
+    c = sys.modules.get("collec")
+    try:
+        r = d_(c.liste("enfants", limite=1, court=True)) if c else {}
+        return {t_(d_(x).get("id")) for x in l_(r.get("collections"))} if r.get("pret") else set()
+    except Exception:
+        return set()
+
+
 def rayons(pid, enfants):
     def sur(f, defaut):
         try:
@@ -382,6 +393,9 @@ def rayons(pid, enfants):
          "nouveau": None, "rayons": [], "collections": []}
     if enfants:
         v["rayons"] = sur(lambda: rayons_enfants(pid), [])
+        # 29/12 : « Nouveau » et « Collections » sont aussi montrés aux enfants, avec les filtres d'âge (marque « enfants » ; filtre_enfants à la sortie ;
+        # collections : seulement celles que l'écran Collections garde pour eux, donc jamais vides)
+        v.update(nouveau=sur(lambda: nouveau(True), None), collections=sur(lambda: collections(pid, _connues_enfants(), True), []))
     else:
         g_ = sys.modules.get("gestes")
         v.update(nouveau=sur(nouveau, None), rayons=sur(lambda: pour_toi(pid), []), collections=sur(lambda: collections(pid, _connues()), []))

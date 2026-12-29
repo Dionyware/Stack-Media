@@ -42,9 +42,9 @@ import fiche_complete as FC, dispo, portail as P  # noqa: E402
 v("texte coupé à un mot entier, avec le signe de coupe", FC.coupe("un deux trois quatre", 12) == "un deux…" and dispo.coupe("un deux trois quatre", 12) == "un deux…")
 v("texte court inchangé", FC.coupe("Un film.", 420) == "Un film." and dispo.coupe(None, 5) == "")
 v("âge en mots ou en nombre", [FC.age(x) for x in ("TP", "U", "12", "-16", "TV-MA", "TV-14", "TV-Y7", "PG", "NR", None)] == ["Tous publics", "Tous publics", "12", "16", "17", "14", "7", "Accord parental", "", ""])
-cast = [{"nom": "堀絢子", "role": "Naruto Uzumaki (voice)"}, {"nom": "김상중", "role": "Inconnu"}, {"nom": "Tom Hanks", "role": "Lui-même"}]
-r = FC.noms_latins(cast, {"Junko Takeuchi": "Uzumaki Naruto", "A": "Double", "B": "Double"})
-v("nom japonais remplacé pour le même rôle ; sans rôle égal : inchangé ; liste reçue intacte", [x["nom"] for x in r] == ["Junko Takeuchi", "김상중", "Tom Hanks"] and cast[0]["nom"] == "堀絢子", r)
+cast = [{"nom": "架空花子", "role": "Akira Fictif (voice)"}, {"nom": "김가상", "role": "Inconnu"}, {"nom": "Acteur Latin", "role": "Lui-même"}]
+r = FC.noms_latins(cast, {"Hanako Kaku": "Fictif Akira", "A": "Double", "B": "Double"})
+v("nom japonais remplacé pour le même rôle ; sans rôle égal : inchangé ; liste reçue intacte", [x["nom"] for x in r] == ["Hanako Kaku", "김가상", "Acteur Latin"] and cast[0]["nom"] == "架空花子", r)
 v("deux noms pour un même rôle : rien n'est deviné", FC.noms_latins([{"nom": "堀", "role": "Double"}], {"A": "Double", "B": "Double"})[0]["nom"] == "堀")
 
 ecrire("fonctions/fiches/film-7.json", {"titre": "Local", "classification": "10", "realisateurs": ["R1"], "distribution": ["A1"], "roles": {"A1": "Héros"}, "duree_min": 90, "genres": ["Drame"]})
@@ -114,12 +114,12 @@ v("titre générique anglais en français", (FI.titre_vo("Episode 4"), FI.titre_
 os.makedirs(T + "/config/sonarr", exist_ok=True)
 b = sqlite3.connect(T + "/config/sonarr/sonarr.db")
 b.executescript("create table Series(Id integer, Title text, TmdbId integer, Actors text); create table Episodes(TvdbId integer, SeriesId integer, SeasonNumber integer, EpisodeNumber integer, Title text)")
-b.execute("insert into Series values (1,'Show',100,?)", (json.dumps([{"name": "Yuko Sanpei", "character": "Boruto"}, {"x": 1}]),))
+b.execute("insert into Series values (1,'Show',100,?)", (json.dumps([{"name": "Actrice Fictive", "character": "Héros Fictif"}, {"x": 1}]),))
 b.execute("insert into Series values (2,'Abîmée',200,'pas du json')")
 b.execute("insert into Series values (3,'Tom',43513,'[]')")
 b.executemany("insert into Episodes values (?,?,?,?,?)", [(11, 1, 1, 1, "The Start & More"), (12, 1, 1, 2, "Second"), (13, 1, 1, 3, "Third"), (31, 3, 1, 1, "House")])
 b.commit()
-v("distribution des séries lue dans la base de Sonarr ; valeur abîmée écartée", RL.acteurs_series() == {1: [["Yuko Sanpei", "Boruto"]]})
+v("distribution des séries lue dans la base de Sonarr ; valeur abîmée écartée", RL.acteurs_series() == {1: [["Actrice Fictive", "Héros Fictif"]]})
 lus = []
 RL.api = lambda base, cle, ch, delai=60: lus.append(ch) or [{"type": "cast", "personName": "Neuf", "character": "R", "order": 0}]
 ecrire("etat/roles.json", {"1": [["Vieux", "R"]], "2": []})
@@ -127,18 +127,18 @@ RL.ROLES = T + "/etat/roles.json"
 RL.roles([{"tmdb": 1, "id": 1, "fichier": True}, {"tmdb": 2, "id": 2, "fichier": True}], False)
 v("distribution vide relue, distribution connue gardée", lus == ["credit?movieId=2"] and json.load(open(RL.ROLES))["2"] == [["Neuf", "R"]], lus)
 ecrire("etat/releve.json", {"radarr": {"films": [{"tmdb": 5, "id": 5, "titre": "Seul", "fichier": True, "duree": 240, "duree_fichier": 113, "genres": []}]},
-                            "sonarr": {"series": [{"id": 1, "tmdb": 100, "titre": "Space Goofs", "annee": 1997, "episodes_fichiers": 1, "acteurs": [["Yuko Sanpei", "Boruto"]], "genres": []}]}})
+                            "sonarr": {"series": [{"id": 1, "tmdb": 100, "titre": "Space Invented", "annee": 1997, "episodes_fichiers": 1, "acteurs": [["Actrice Fictive", "Héros Fictif"]], "genres": []}]}})
 ecrire("config/demandes/data/collections/collections.json", {"films": {}, "collections": []})
 ecrire("config/demandes/data/collections/credits.json", {"5": {"r": ["Réalisatrice"], "a": ["Actrice"]}})
 d = sqlite3.connect(T + "/config/demandes/data/dispo.db")
 d.execute("create table meta (cle text primary key, maj integer, json text)")
-d.execute("insert into meta values ('tv:100',1,?)", (json.dumps({"titre": "Les Zinzins de l'espace", "resume": "Le texte est dans la langue.", "note": 7}),))
+d.execute("insert into meta values ('tv:100',1,?)", (json.dumps({"titre": "Les Inventés de l'espace", "resume": "Le texte est dans la langue.", "note": 7}),))
 d.commit()
 D = donnees.Donnees()
 f, s = D.film(5), D.serie(100)
 v("film hors de toute collection : réalisation et distribution retrouvées", (f["realisateurs"], f["acteurs"]) == (["Réalisatrice"], ["Actrice"]), f)
 v("durée du fichier, plus celle de la base", f["duree_min"] == 113)
-v("série : titre français de la page, distribution de Sonarr", (s["titre"], s["acteurs"]) == ("Les Zinzins de l'espace", ["Yuko Sanpei"]), s)
+v("série : titre français de la page, distribution de Sonarr", (s["titre"], s["acteurs"]) == ("Les Inventés de l'espace", ["Actrice Fictive"]), s)
 
 ep = lambda n, j: {"seasonNumber": 1, "episodeNumber": n, "airDate": j}
 fr = lambda *js: {(1, i + 1): {"titre": "T%d" % (i + 1), "date": j} for i, j in enumerate(js)}
@@ -153,8 +153,8 @@ v("nouvel épisode arrivé : relue dès la nuit suivante", E.a_relire(base, dict
 v("ancien cache sans compte de fichiers : pas de relecture générale", not E.a_relire({k: x for k, x in base.items() if k != "fichiers"}, sr, 1001))
 
 # ---------------------------------------------------------------- 4. la mesure
-fi = {"film-5": {"genre": "movie", "titre": "Seul", "annee": 2000, "duree_min": 113, "genres": ["Drame"], "classification": None, "distribution": ["堀絢子"], "realisateurs": []},
-      "serie-100": {"genre": "tv", "titre": "Les Zinzins", "annee": 1997, "duree_min": 12, "genres": ["Animation"], "classification": "TV-Y7", "distribution": ["Y"],
+fi = {"film-5": {"genre": "movie", "titre": "Seul", "annee": 2000, "duree_min": 113, "genres": ["Drame"], "classification": None, "distribution": ["架空花子"], "realisateurs": []},
+      "serie-100": {"genre": "tv", "titre": "Les Inventés", "annee": 1997, "duree_min": 12, "genres": ["Animation"], "classification": "TV-Y7", "distribution": ["Y"],
                     "saisons": [{"episodes": [{"e": 1, "etat": "au_niveau", "titre": "Épisode 1"}, {"e": 2, "etat": "dessous", "titre": "Two"}, {"e": 3, "etat": "absent", "titre": "Three"}]}]}}
 R = CP.calculer(fi, {"film-5": {"affiche": {"petite": "x"}}}, CP.metas(), {"historique": {"2026-01-01": {"films": {}, "series": {}}}})
 v("mesure : remplis, manquants et cause", R["films"]["age"]["remplis"] == 0 and R["films"]["age"]["manquants"] == ["film-5"] and "Radarr" in R["films"]["age"]["cause"]

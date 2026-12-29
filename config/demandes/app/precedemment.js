@@ -56,6 +56,6 @@ async function serie(){
 const f=$("#fiche");
 if(f){new MutationObserver(()=>{clearTimeout(serie.t);serie.t=setTimeout(()=>serie().catch(()=>{}),250)}).observe(f,{childList:true,subtree:true});
   f.addEventListener("close",()=>{const x=$("#pr-bloc");if(x)x.remove()})}
-/* 28/12 (419d2f12) : arrive avec le second paquet : une fiche déjà ouverte à son arrivée reçoit le bloc tout de suite (rien si aucune fiche) */
+/* 28/12 (session-moonlight) : arrive avec le second paquet : une fiche déjà ouverte à son arrivée reçoit le bloc tout de suite (rien si aucune fiche) */
 serie().catch(()=>{});
 })();

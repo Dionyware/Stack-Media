@@ -198,6 +198,55 @@ class T(unittest.TestCase):
                 k.fermer()
         self.assertFalse(lc.kodi_libre(120, hote="127.0.0.1:9", timeout=2))   # injoignable : pas libre
 
+    def test_ligne_bilan_accords(self):
+        """bilan-juste-20261229 : accord et ordre des mots des lignes « À voir sans urgence » (le 28/12 : « 7 avec une langue manquante titres »)."""
+        self.assertEqual(lc.ligne_bilan("Langues : 7 nouveau(x) defaut(s)", "7 regle(s) de langue violee(s)"), "7 titres avec une langue manquante")
+        self.assertEqual(lc.ligne_bilan("Langues : 1 nouveau(x) defaut(s)", "x"), "1 titre avec une langue manquante")
+        self.assertEqual(lc.ligne_bilan("Santé des fichiers : 3 nouveaux", "tronqué : 2"), "3 fichiers à vérifier (dont 2 incomplets)")
+        self.assertEqual(lc.ligne_bilan("Santé des fichiers : 1 nouveau", "tronqué : 1"), "1 fichier à vérifier (dont 1 incomplet)")
+        self.assertEqual(lc.ligne_bilan("Santé des fichiers : 12 nouveaux", ""), "12 fichiers à vérifier")
+        self.assertEqual(lc.ligne_bilan("Santé des fichiers", ""), "des fichiers à vérifier")
+        # aucune ligne ne finit par un nom orphelin après son complément (« … manquante titres ») ni ne compte « 1 » au pluriel
+        cas = [("Langues : %d nouveau(x) defaut(s)" % n, "") for n in (1, 2, 30)] + [("Santé des fichiers : %d nouveau%s" % (n, "x" * (n > 1)), "tronqué : %d" % n) for n in (1, 2)]
+        for t, m in cas:
+            l = lc.ligne_bilan(t, m)
+            self.assertNotRegex(l, r"(manquante|vérifier) (titres?|fichiers?)$", l)
+            self.assertNotRegex(l, r"\b1 (titres|fichiers|incomplets)\b", l)
+
+    def test_objets_film_pret_a_regarder(self):
+        """bilan-juste-20261229 (I4) : le film en VO « X (2024) : prêt à regarder » est le même objet que le « Disponible » de la page."""
+        dispo = lc.objets("Disponible", "Sonic 3 (2024) est disponible.")
+        self.assertEqual(dispo, {"f:sonic 3 (2024)"})
+        self.assertEqual(lc.objets("Sonic 3 (2024) : prêt à regarder", "Film en version originale, sous-titres français prêts. Tu peux le regarder sur la TV ou sur ton téléphone."), dispo)
+        self.assertEqual(lc.objets("Sonic 3 (2024) : prêt à regarder", "Film en version originale, sans sous-titres français pour l'instant : ils arriveront tout seuls."), dispo)
+        # un épisode reste un épisode ; les titres au pluriel sans épisode reconnu ne deviennent pas des films
+        self.assertEqual(lc.objets("Serie VF : prêt à regarder", "Saison 3, épisode 5. Tu peux le regarder."), {"e:serie vf:3:5"})
+        self.assertEqual(lc.objets("A : 2 épisodes prêts à regarder", ""), set())
+        self.assertEqual(lc.objets("A : nouvel épisode", ""), set())
+        self.assertEqual(lc.objets("Prêt à regarder : 5 épisodes", ""), set())
+
+    def test_film_vo_pas_annonce_deux_fois(self):
+        """bilan-juste-20261229 (I4), effet réel : après le « Disponible » de la page (24 h), « prêt à regarder » du même film n'est PAS publié
+        (ntfy rend True sans rien envoyer : pas de fusion, le second message est supprimé) ; un autre film part normalement."""
+        s = Serveur()
+        anciens = (lc._recents, lc.heures_calmes_maintenant, lc.politique_coupee, lc.en_essai)
+        lc._recents = lambda *a, **k: [{"id": "x1", "time": 1, "event": "message", "title": "Disponible", "message": "Sonic 3 (2024) est disponible.", "tags": []}]
+        lc.heures_calmes_maintenant = lambda *a, **k: False
+        lc.politique_coupee = lambda: False
+        lc.en_essai = lambda *a, **k: ""               # sinon tout part sur le sujet d'essai, sans dédoublonnage (faux serveur local de toute façon)
+        os.environ["NOTIFS_POLITIQUE"] = "force"       # la politique ne s'applique d'elle-même qu'au vrai serveur ntfy
+        try:
+            url = "http://" + s.hote + "/"
+            self.assertTrue(lc.ntfy("Sonic 3 (2024) : prêt à regarder", "Film en version originale, sous-titres français prêts.", 3, ["movie_camera"], categorie="ajout", url=url))
+            self.assertEqual(s.recu, [])
+            self.assertTrue(lc.ntfy("Autre film (2023) : prêt à regarder", "Film en version originale, sous-titres français prêts.", 3, ["movie_camera"], categorie="ajout", url=url))
+            self.assertEqual(len(s.recu), 1)
+            self.assertEqual(s.recu[0][1]["Priority"], "3")            # il sonne : c'est bien la voie « sonne » qui a été essayée
+        finally:
+            lc._recents, lc.heures_calmes_maintenant, lc.politique_coupee, lc.en_essai = anciens
+            os.environ.pop("NOTIFS_POLITIQUE", None)
+            s.fermer()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

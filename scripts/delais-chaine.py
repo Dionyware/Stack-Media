@@ -9,7 +9,10 @@ Données seulement (JSON et texte), aucun affichage dans la page, aucune notific
   - échec     : événement « downloadFailed » du même identifiant ;
   - st        : premier sous-titre français noté par Bazarr pour ce film ou l'un de ces épisodes, après l'arrivée ;
   - box       : premier passage de la bibliothèque Kodi sur le dossier après l'arrivée (sauvegardes/kodi-biblio-file/AAAAMMJJ.jsonl).
-Une ligne par téléchargement (un film, un épisode ou un pack). Appels : 1 GET /history/since par application, 2 GET à Bazarr.
+Une ligne par téléchargement (un film, un épisode ou un pack). Appels : 1 GET /history/since par application ; Bazarr : une page de
+BAZARR_PAGE lignes par historique (films, épisodes), puis les suivantes tant que la fenêtre demandée n'est pas couverte, BAZARR_PAGES_MAX
+pages au plus par historique (contre-lecture-20261229 M4 : avant, 400 lignes en tout : sur une fenêtre chargée, les sous-titres les plus
+anciens manquaient sans que rien ne le dise). Borne atteinte avant la fenêtre : dit dans « erreurs ».
 
 usage : python3 -I delais-chaine.py [--jours N] [--texte | --json] [--ecrire]
   --jours N  : fenêtre (défaut 7)
@@ -33,23 +36,48 @@ ETAPES = (("demande_prise_s", "demande", "prise"), ("prise_arrivee_s", "prise", 
           ("arrivee_box_s", "arrivee", "box"))
 
 
-def bazarr_historique(longueur=400):
-    """{('radarr', id film) | ('sonarr', id épisode): [dates des sous-titres français]}. Bazarr donne l'heure locale « MM/JJ/AA HH:MM:SS »."""
+BAZARR_PAGE, BAZARR_PAGES_MAX = 400, 25      # 10 000 lignes au plus par historique (films, épisodes)
+
+
+def _bazarr_date(x):
+    try:
+        return time.mktime(datetime.datetime.strptime(x.get("parsed_timestamp") or "", "%m/%d/%y %H:%M:%S").timetuple())
+    except (ValueError, AttributeError):
+        return None
+
+
+def bazarr_historique(depuis=None, longueur=None, pages_max=None, avertir=None):
+    """{('radarr', id film) | ('sonarr', id épisode): [dates des sous-titres français]}. Bazarr donne l'heure locale « MM/JJ/AA HH:MM:SS »,
+    du plus récent au plus ancien. Lu page par page jusqu'à dépasser `depuis` (début de la fenêtre ; None : une seule page), la fin de
+    l'historique, ou `pages_max` pages ; dans ce dernier cas une phrase est ajoutée à `avertir` (liste)."""
+    longueur, pages_max = longueur or BAZARR_PAGE, pages_max or BAZARR_PAGES_MAX
     cle = os.environ.get("CHAINE_BAZARR_CLE") or lc.env("BAZARR_API_KEY")
     sortie = {}
     for chemin, app, champ in (("/movies/history", "radarr", "radarrId"), ("/episodes/history", "sonarr", "sonarrEpisodeId")):
-        req = urllib.request.Request("%s%s?start=0&length=%d" % (BAZARR, chemin, longueur), headers={"X-API-KEY": cle})
-        with urllib.request.urlopen(req, timeout=60) as r:
-            d = json.load(r)
-        for x in d.get("data") or []:
-            if ((x.get("language") or {}).get("code2") != "fr" or (x.get("language") or {}).get("forced") or not x.get("subtitles_path")
-                    or x.get(champ) is None):
-                continue
-            try:
-                t = time.mktime(datetime.datetime.strptime(x.get("parsed_timestamp") or "", "%m/%d/%y %H:%M:%S").timetuple())
-            except ValueError:
-                continue
-            sortie.setdefault((app, x[champ]), []).append(t)
+        debut, pages, couvert, plus_ancien = 0, 0, False, None
+        while not couvert and pages < pages_max:
+            req = urllib.request.Request("%s%s?start=%d&length=%d" % (BAZARR, chemin, debut, longueur), headers={"X-API-KEY": cle})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                d = json.load(r)
+            pages += 1
+            lignes = (d.get("data") if isinstance(d, dict) else None) or []
+            for x in lignes:
+                t = _bazarr_date(x)
+                if t is None:
+                    continue
+                plus_ancien = t if plus_ancien is None else min(plus_ancien, t)
+                if ((x.get("language") or {}).get("code2") != "fr" or (x.get("language") or {}).get("forced") or not x.get("subtitles_path")
+                        or x.get(champ) is None):
+                    continue
+                sortie.setdefault((app, x[champ]), []).append(t)
+            debut += len(lignes)
+            total = d.get("total") if isinstance(d, dict) else None
+            couvert = (depuis is None or len(lignes) < longueur or (isinstance(total, int) and debut >= total)
+                       or (plus_ancien is not None and plus_ancien < depuis))
+        if not couvert and avertir is not None:
+            avertir.append("Bazarr : historique des %s lu sur %d lignes seulement (jusqu'au %s) : sous-titres plus anciens non comptés" % (
+                "films" if app == "radarr" else "épisodes", debut,
+                time.strftime("%d/%m %H:%M", time.localtime(plus_ancien)) if plus_ancien else "date inconnue"))
     return sortie
 
 
@@ -130,7 +158,7 @@ def releve(jours=7, maintenant=None, arrs=None, st=None, kodi=None):
     erreurs, lignes = [], []
     if st is None:
         try:
-            st = bazarr_historique()
+            st = bazarr_historique(debut - 3600, avertir=erreurs)      # une heure de marge (heure locale de Bazarr, changement d'heure)
         except Exception as e:
             st, _ = {}, erreurs.append("Bazarr illisible (%s)" % type(e).__name__)
     kodi = kodi_passages(debut) if kodi is None else kodi

@@ -49,6 +49,7 @@ import ameliorer as A            # noqa: E402
 import choix_manuel as CM        # noqa: E402
 sys.path.insert(0, RACINE + '/scripts')
 import langues_entendues as LE   # noqa: E402  (langue entendue par l'étape d'écoute : bazarr-etiquettes-20261223)
+import lib_commun as lc          # noqa: E402  (attente-unite-en-cours-20261229 : lc.unite_en_cours)
 try:                                                             # ia-autour-20261225 : la décision est DITE (journal de nuit), jamais devinée
     sys.path.append('/srv/media-stack/scripts/intelligence'); import journal_ecrire as JE
 except Exception:                                                # le journal ne doit jamais empêcher la tâche de tourner
@@ -109,7 +110,7 @@ INCONNUS_FILMS = {35: 'Aladdin et le Roi des voleurs (1996)', 53: 'Fantasia (194
                   985: 'Blanche-Neige et le chasseur (2012)'}
 INCONNUES_SAISONS = {(58, 1): 'The OA S01', (65, 2): 'Fear the Walking Dead S02', (91, 13): 'Naruto Shippuden S13'}   # saisons de langue inconnue (audit)
 SERIES_EXCLUES = {23: "L'Attaque des Titans : copie sur disque en cours", 96: 'Naruto (VF) : plus tard (jmorin)', 91: 'Naruto Shippuden : plus tard (jmorin)',
-                  75: 'Dragon Ball Z (VF) : plus tard (jmorin)', 32: 'Pokémon (VF) : plus tard (jmorin)', 7: 'Boruto : animé, plus tard'}
+                  75: 'Dragon Ball Z (VF) : plus tard (jmorin)', 32: 'Pokémon (VF) : plus tard (jmorin)', 7: 'Série Fictive : animé, plus tard'}
 FILMS_EXCLUS = {1096: 'Tears of Steel : fichier de test, aucune VF existante'}
 SANS_VF = {'film:881', 'film:144', 'film:803', 'film:1027', 'film:62', 'film:390', 'serie:36:1'}   # 8 titres enfants sans VF (§ 3 de l'audit) ; Tears of Steel exclu
 
@@ -596,7 +597,7 @@ def conditions(radarr, sonarr, cout, prise=True, nuit=False):
     if nuit and not dans_fenetre(prise=prise):
         return 'hors fenêtre de nuit'
     for u in ('media-qualite-audit.service', 'media-greys-saisons.service', 'media-slice-nuit.service'):
-        if subprocess.run(['systemctl', 'is-active', '--quiet', u]).returncode == 0:
+        if lc.unite_en_cours(u):          # attente-unite-en-cours-20261229 : is-active ne voyait pas un oneshot en cours
             return u + ' en cours'
     if A.tickets_actifs():
         return 'une demande « meilleure qualité » de jmorin est en cours (elle passe d\'abord)'

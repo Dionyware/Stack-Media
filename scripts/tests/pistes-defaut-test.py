@@ -3,7 +3,7 @@
 Jamais la vraie bibliothèque : faux Radarr et faux Sonarr HTTP sur la boucle locale (GET seulement, toute autre méthode est notée),
 faux ffprobe (carte chemin -> pistes, appels tracés), dossier de données temporaire, fausse écoute des langues.
 
-1. règles : mêmes catégories et même langue voulue que scripts/pistes-audio.py (parité) ; préférences de jmorin
+1. règles : mêmes catégories et même langue voulue que scripts/pistes-audio.py (parité) ; préférences de la maison
 2. jugement d'un fichier : contredit, sans drapeau, langue absente, non jugé, commentaire, français forcé, langue entendue
 3. bout à bout : rapport, épisodes regroupés, AllDebrid non lu, hors périmètre jamais lu, cache (2e passage : aucun ffprobe ; fichier
    changé : relu seul), --limite, --sans-cache, --simuler n'écrit pas de rapport, --appliquer l'écrit, panne d'ensemble non mise en cache,

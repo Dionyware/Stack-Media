@@ -1,0 +1,66 @@
+# pistes-nuit-20261229 : PRÉPARÉE, NON INSTALLÉE (attend l'accord du propriétaire). Origine = scripts/media-pistes-defaut-lot.service du dépôt.
+# Chaque nuit : rafraîchit le cache de pistes-defaut.py (AllDebrid jamais lu), puis corrige les drapeaux default / forced d'un lot borné
+# de .mkv (mkvpropedit, en-tête seulement ; gardes, vérification mkvmerge -J et journal de pistes-defaut-corriger.py).
+# Taille du lot : 40 fichiers corrigés par nuit ; pour la changer, un fichier d'ajustement
+#   /etc/systemd/system/media-pistes-defaut-lot.service.d/20-lot.conf :  [Service]  puis  Environment=PISTES_LOT_N=80
+# Pose : cp scripts/media-pistes-defaut-lot.{service,timer} /etc/systemd/system/ ; systemctl daemon-reload ;
+#        systemctl enable --now media-pistes-defaut-lot.timer
+# Retour : systemctl disable --now media-pistes-defaut-lot.timer ; rm /etc/systemd/system/media-pistes-defaut-lot.{service,timer} ;
+#          systemctl daemon-reload ; drapeaux d'une nuit : python3 -I /srv/media-stack/scripts/qualite/pistes-defaut-corriger.py --retour
+#          /var/lib/autre-service/sauvegardes/pistes-defaut-corriger/journal-<date>-<pid>.jsonl (chemin exact au journal de l'unité et au résumé)
+[Unit]
+Description=Pistes par défaut : lot de nuit (cache rafraîchi, puis drapeaux default/forced d'au plus N .mkv corrigés, journal et retour)
+Documentation=file:///srv/media-stack/scripts/qualite/pistes-defaut-corriger.py
+After=media-stack.service docker.service network-online.target srv-media-trident.mount srv-media-library.mount
+# un disque démonté pendant le passage arrête la tâche (comme 40-disques-20261223.conf des unités d'écriture)
+PartOf=srv-media-trident.mount srv-media-library.mount
+OnFailure=media-notifier-echec@%n.service
+ConditionPathExists=/srv/media-stack/scripts/qualite/pistes-defaut-corriger.py
+ConditionPathIsMountPoint=/srv/media/trident
+ConditionPathIsMountPoint=/srv/media/library
+
+[Service]
+Type=oneshot
+Environment=PISTES_LOT_N=40
+Environment=LANG=C.UTF-8
+# garde « disques présents » (fiabilite-disques-20261223) : disque en incident, en quarantaine ou en lecture seule = passage SAUTÉ sans
+# échec. « + » : la garde voit le vrai système. Pas de box-absence-condition.sh : l'unité ne commande rien à la box (une seule question,
+# Player.GetActivePlayers, que l'outil ne pose pas pendant la pause d'absence) et la box absente est le meilleur moment pour écrire.
+ExecCondition=+/usr/bin/python3 -I /srv/media-stack/scripts/disques-veille.py --garde trident pool
+# verrou commun de nuit (planning-nuit-20261228) : une tâche lourde à la fois ; attente de 15 min au plus (jusqu'à 05:40, avant
+# media-pwa-garde de 05:45), puis code 75 = passage sauté sans échec. Code 3 = la box lit : passage sauté ou arrêté, repris la nuit suivante.
+ExecStartPre=+/usr/bin/touch /run/media-nuit-gpu.lock
+ExecStartPre=+/usr/bin/install -d -m 0700 /var/lib/autre-service/sauvegardes/pistes-defaut-corriger
+ExecStart=/usr/bin/flock -o --verbose -w 900 -E 75 /run/media-nuit-gpu.lock /usr/bin/python3 -I /srv/media-stack/scripts/qualite/pistes-defaut-corriger.py --appliquer --nuit --limite ${PISTES_LOT_N} --exiger-st-fr
+SuccessExitStatus=75 3
+# cache de pistes-defaut.py et résumé du passage (corriger-resume.json, lu par le bilan du matin)
+StateDirectory=media-pistes-defaut
+StateDirectoryMode=0755
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=45min
+# Bac à sable. Écritures : les vidéos du pool et du Trident PUBLIC (Films, Séries : jamais ses dossiers privés, en lecture seule comme
+# tout le reste), le cache, le dossier des journaux. /srv/media/debrid est invisible : aucun fichier d'AllDebrid ne peut être lu.
+# Laissés exprès : /dev (la garde du Trident de l'outil relit /dev/disk/by-uuid), /proc entier et CAP_SYS_PTRACE (la garde « fichier
+# ouvert » lit /proc/*/fd de smbd et des autres lecteurs : sans cette capacité elle ne verrait rien et ne refuserait plus), le réseau
+# (Radarr, Sonarr et la box en lecture ; ffprobe par « docker exec media-bazarr », socket Unix de Docker).
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/srv/media/library /srv/media/trident/Films "/srv/media/trident/Séries" /var/lib/autre-service/sauvegardes/pistes-defaut-corriger
+# InaccessiblePaths= : dossiers propres à la station d'origine, retirés de la copie publique (à adapter chez soi si besoin)
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SYS_PTRACE
+SystemCallFilter=@system-service
+SystemCallArchitectures=native

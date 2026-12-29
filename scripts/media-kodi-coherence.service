@@ -1,4 +1,4 @@
-# chaine-kodi-20261228 : PRÉPARÉE, PAS INSTALLÉE (accord de jmorin attendu : le premier pas écrit dans la bibliothèque de la box).
+# chaine-kodi-20261228 : PRÉPARÉE, PAS INSTALLÉE (accord du propriétaire attendu : le premier pas écrit dans la bibliothèque de la box).
 #   1. kodi-art-reparer.py --appliquer : réencode les adresses d'illustrations avec un espace que Kodi refuse (VideoLibrary.Set*Details,
 #      KODI-VERROU pris, rien pendant une lecture). Les 34 adresses réparées à la main le 18/12 étaient revenues après l'actualisation des
 #      séries du 19/12 : repassé chaque nuit, une actualisation ne les laisse plus fautives que jusqu'au lendemain.

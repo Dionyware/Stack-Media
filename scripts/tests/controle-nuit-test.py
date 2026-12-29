@@ -10,7 +10,7 @@ aucun vrai service joint (faux cgroups, faux journaux, faux Radarr/Sonarr, faux 
   5. bilan du matin : lancements par jour des minuteries à intervalle court (fausse sortie de systemctl show), dits seulement si neufs,
      changés ou une fois par semaine ; « à voir » des contrôles du 27/12 repris pour l'administrateur ;
   6. erreur interne d'un contrôle « à voir » : jamais urgente (lib_commun.CONTROLES_NON_URGENTS) ;
-  7. (chaine-nuit-perf-20261228) imports en attente avec avertissement depuis plus de 6 h (cas réel « Boruto Naruto - Film.mkv ») ;
+  7. (chaine-nuit-perf-20261228) imports en attente avec avertissement depuis plus de 6 h (cas réel « Série Fictive - Film.mkv ») ;
   9. (chaine-nuit-perf-20261228) racine du montage AllDebrid lue dans un sous-processus borné : un montage figé ne fige plus le contrôle ;
   8. (chaine-nuit-perf-20261228) fournisseurs Bazarr en pause (faux Bazarr) : « à voir », nom et statut seulement, jamais d'identifiant ;
  10. (fiabilite-suite-20261228) sonde restée bloquée après le rapport : l'unité a KillMode=process et l'enveloppe fait « exec » (le
@@ -277,21 +277,21 @@ verifier("politique : une vraie panne reste urgente", lc.controles_urgents("• 
 # ---------------------------------------------------------------- 7. imports en attente avec avertissement (chaine-nuit-perf-20261228)
 T7 = 1798466400                                    # 28/12/2026 14:00 UTC
 iso = lambda h: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(T7 - h * 3600))
-BORUTO = {"title": "Boruto Naruto - Film.mkv", "trackedDownloadState": "importPending", "trackedDownloadStatus": "warning", "added": iso(11.75),
-          "statusMessages": [{"title": "Boruto Naruto - Film.mkv", "messages": ["Unable to parse file"]}]}
-b = cn.imports_bloques([BORUTO], T7)
-verifier("imports : importPending + warning depuis plus de 6 h -> bloqué (cas réel Boruto)", len(b) == 1 and b[0].startswith("Boruto Naruto - Film.mkv"), b)
+IMPORT_FICTIF = {"title": "Série Fictive - Film.mkv", "trackedDownloadState": "importPending", "trackedDownloadStatus": "warning", "added": iso(11.75),
+          "statusMessages": [{"title": "Série Fictive - Film.mkv", "messages": ["Unable to parse file"]}]}
+b = cn.imports_bloques([IMPORT_FICTIF], T7)
+verifier("imports : importPending + warning depuis plus de 6 h -> bloqué (cas réel, titre inventé)", len(b) == 1 and b[0].startswith("Série Fictive - Film.mkv"), b)
 verifier("imports : la raison de Radarr est dite", "Unable to parse file" in b[0], b)
-verifier("imports : importPending + warning depuis 2 h -> pas encore", cn.imports_bloques([dict(BORUTO, added=iso(2))], T7) == [])
+verifier("imports : importPending + warning depuis 2 h -> pas encore", cn.imports_bloques([dict(IMPORT_FICTIF, added=iso(2))], T7) == [])
 verifier("imports : importPending sans avertissement (ok), même vieux -> pas bloqué",
-         cn.imports_bloques([dict(BORUTO, trackedDownloadStatus="ok")], T7) == [])
+         cn.imports_bloques([dict(IMPORT_FICTIF, trackedDownloadStatus="ok")], T7) == [])
 verifier("imports : téléchargement en cours avec avertissement (downloading) -> pas bloqué",
-         cn.imports_bloques([dict(BORUTO, trackedDownloadState="downloading")], T7) == [])
+         cn.imports_bloques([dict(IMPORT_FICTIF, trackedDownloadState="downloading")], T7) == [])
 verifier("imports : importBlocked, importFailed, failedPending et statut error toujours vus (comme avant)",
-         len(cn.imports_bloques([dict(BORUTO, trackedDownloadState=e, trackedDownloadStatus="ok", title=e) for e in cn.ETATS_BLOQUES]
-                                + [dict(BORUTO, trackedDownloadState="downloading", trackedDownloadStatus="error", title="err")], T7)) == 4)
+         len(cn.imports_bloques([dict(IMPORT_FICTIF, trackedDownloadState=e, trackedDownloadStatus="ok", title=e) for e in cn.ETATS_BLOQUES]
+                                + [dict(IMPORT_FICTIF, trackedDownloadState="downloading", trackedDownloadStatus="error", title="err")], T7)) == 4)
 verifier("imports : file vide, sans date ou mal formée -> rien, sans erreur",
-         cn.imports_bloques([], T7) == [] and cn.imports_bloques(None, T7) == [] and cn.imports_bloques([dict(BORUTO, added=None), "x", {}], T7) == [])
+         cn.imports_bloques([], T7) == [] and cn.imports_bloques(None, T7) == [] and cn.imports_bloques([dict(IMPORT_FICTIF, added=None), "x", {}], T7) == [])
 # chaine() n'est pas lancée ici (elle lit le vrai montage et de vrais fichiers) : on vérifie qu'elle passe bien par imports_bloques
 src = open(os.path.join(SCRIPTS, "controle-nuit.py"), encoding="utf-8").read().split("def chaine()")[1].split("\ndef ")[0]
 verifier("chaîne : la note « Imports » de Radarr et de Sonarr vient de imports_bloques", "bloques = imports_bloques(" in src and '"Imports %s"' in src, src[:200])

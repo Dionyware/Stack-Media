@@ -3,7 +3,7 @@
 Faux TMDb et faux Kodi (serveurs HTTP sur 127.0.0.1), fausse base Sonarr, faux secrets, .nfo d'essai dans un dossier temporaire : jamais la
 vraie box, jamais le vrai KODI-VERROU, jamais le vrai TMDb, aucun réseau hors de la boucle locale.
 usage : python3 -I kodi-resumes-fr-20261228-test.py"""
-import http.server, importlib.util, json, os, shutil, sqlite3, subprocess, sys, tempfile, threading, urllib.parse
+import http.server, importlib.util, json, os, shutil, signal, sqlite3, subprocess, sys, tempfile, threading, time, urllib.parse
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.dirname(ICI)
@@ -61,6 +61,7 @@ class FauxTmdb(http.server.BaseHTTPRequestHandler):
 # ---------------------------------------------------------------- faux Kodi : JSON-RPC
 class FauxKodi(http.server.BaseHTTPRequestHandler):
     lecture, apres, occupe = False, None, False
+    partiel, lent = None, 0             # contre-lecture-20261229 (I7) : relevé partiel (« absent », « court », « vide », « erreur ») ; écriture lente
     episodes, appels, ecrits, verrou_vu = [], [], [], []
 
     def log_message(self, *a):
@@ -77,10 +78,21 @@ class FauxKodi(http.server.BaseHTTPRequestHandler):
             r = [{"playerid": 1}] if K.lecture or (K.apres is not None and len(K.ecrits) >= K.apres) else []
         elif m == "XBMC.GetInfoBooleans":
             r = {b: not K.occupe for b in p["booleans"]}
+        elif m == "VideoLibrary.GetEpisodes" and K.partiel == "absent":
+            r = None                                                    # réponse sans résultat
+        elif m == "VideoLibrary.GetEpisodes" and K.partiel == "court":
+            r = {"episodes": [dict(x) for x in K.episodes[:2]], "limits": {"start": 0, "end": 2, "total": len(K.episodes)}}
+        elif m == "VideoLibrary.GetEpisodes" and K.partiel == "vide":
+            r = {"limits": {"start": 0, "end": 0, "total": 0}}
+        elif m == "VideoLibrary.GetEpisodes" and K.partiel == "erreur":
+            b = json.dumps({"jsonrpc": "2.0", "id": 1, "error": {"code": -32100, "message": "Internal error."}}).encode()
+            self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b)
+            return
         elif m == "VideoLibrary.GetEpisodes":
             a, b = p["limits"]["start"], p["limits"]["end"]
             r = {"episodes": [dict(x) for x in K.episodes[a:b]], "limits": {"start": a, "end": min(b, len(K.episodes)), "total": len(K.episodes)}}
         elif m == "VideoLibrary.SetEpisodeDetails":
+            time.sleep(K.lent)
             K.ecrits.append(p); K.verrou_vu.append(os.path.exists(VERROU))
             assert set(p) == {"episodeid", "plot"}, p
             next(x for x in K.episodes if x["episodeid"] == p["episodeid"])["plot"] = p["plot"]
@@ -89,7 +101,10 @@ class FauxKodi(http.server.BaseHTTPRequestHandler):
             r = None
             K.ecrits.append({"interdit": m})
         b = json.dumps({"jsonrpc": "2.0", "id": 1, "result": r}).encode()
-        self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b)
+        try:
+            self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b)
+        except OSError:
+            pass                                    # client arrêté pendant l'écriture lente (essai du SIGTERM)
 
 
 def serveur(classe):
@@ -252,6 +267,42 @@ v("retour : contenu d'avant remis à l'octet, fiche modifiée depuis laissée", 
 v("retour : Kodi retrouve ses textes d'avant, sous verrou", kodi() == {x["episodeid"]: x["plot"] for x in KODI0} and all(FauxKodi.verrou_vu) and not os.path.exists(VERROU), kodi())
 v("aucune méthode autre que la lecture et SetEpisodeDetails", set(FauxKodi.appels) <= {"JSONRPC.Ping", "Player.GetActivePlayers", "XBMC.GetInfoBooleans", "VideoLibrary.GetEpisodes",
                                                                                       "VideoLibrary.SetEpisodeDetails"} and not any("interdit" in e for e in FauxKodi.ecrits), set(FauxKodi.appels))
+
+# ---------------------------------------------------------------- 6 bis. contre-lecture-20261229 (I7) : relevé partiel, SIGTERM
+raz(); FauxKodi.lecture = True
+code, s = lance("--appliquer")                      # les .nfo sont réécrits, la file est remplie, la box (occupée) n'est pas lue
+FauxKodi.lecture = False
+Q0 = json.load(open(T + "/sauv/kodi-file.json"))
+v("I7 : file remplie avant les relevés partiels", code == 0 and len(Q0) >= 4 and not FauxKodi.ecrits, s)
+raz(); FauxKodi.lent = 3
+proc = subprocess.Popen([sys.executable, "-I", SCRIPTS + "/nfo-resumes-fr.py", "--appliquer"], env=ENV, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+fin = time.time() + 30
+while time.time() < fin and not os.path.exists(VERROU):
+    time.sleep(0.05)
+pose = os.path.exists(VERROU)
+proc.send_signal(signal.SIGTERM)                    # systemctl stop, TimeoutStartSec : pendant une écriture, verrou tenu
+try:
+    s = proc.communicate(timeout=30)[0]
+except subprocess.TimeoutExpired:
+    proc.kill(); s = proc.communicate()[0]
+v("I7 : SIGTERM pendant le portage : sortie propre (143), KODI-VERROU rendu, la file n'est pas vidée",
+  pose and proc.returncode == 143 and not os.path.exists(VERROU) and json.load(open(T + "/sauv/kodi-file.json")) == Q0, (pose, proc.returncode, s))
+if os.path.exists(VERROU):
+    os.unlink(VERROU)                               # verrou orphelin (code d'avant) : retiré pour que la suite de l'essai reste lisible
+time.sleep(3.5)                                     # l'écriture en cours chez le faux Kodi se termine
+FauxKodi.lent = 0
+for mode, dit in (("absent", "relevé partiel (réponse sans résultat"), ("court", "relevé partiel (2 fiches lues sur 5 annoncées"),
+                  ("vide", "relevé partiel (Kodi n'annonce aucun épisode"), ("erreur", "relevé impossible")):
+    raz(); FauxKodi.partiel = mode
+    json.dump(Q0, open(T + "/sauv/kodi-file.json", "w"))            # chaque cas part de la même file
+    code, s = lance("--appliquer")
+    v("I7 : relevé %s : RIEN n'est retiré de la file, rien n'est écrit dans Kodi, aucun verrou, c'est dit" % mode,
+      code == 0 and json.load(open(T + "/sauv/kodi-file.json")) == Q0 and not FauxKodi.ecrits and not os.path.exists(VERROU) and dit in s
+      and "absente de Kodi" not in s, s)
+FauxKodi.partiel = None; raz()
+code, s = lance("--appliquer")
+v("I7 : relevé complet ensuite : la file est portée puis vidée comme avant", code == 0 and json.load(open(T + "/sauv/kodi-file.json")) == {}
+  and not os.path.exists(VERROU), s)
 
 # ---------------------------------------------------------------- 7. sans clé, clé refusée, usage
 raz(); os.unlink(T + "/etat/tmdb-fr.json"); os.rename(T + "/secrets/tmdb.env", T + "/secrets/tmdb.env.mis-de-cote")

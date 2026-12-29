@@ -26,7 +26,7 @@ def verifier(nom, cond, detail=""):
     ok, ko = ok + bool(cond), ko + (not cond)
 
 
-SRC = open(APP + "/design.js", encoding="utf-8").read() + "\n" + open(APP + "/design_suite.js", encoding="utf-8").read()   # 28/12 (419d2f12) : C2, C3 et la liste des fonctions au second paquet (design_suite.js)
+SRC = open(APP + "/design.js", encoding="utf-8").read() + "\n" + open(APP + "/design_suite.js", encoding="utf-8").read()   # 28/12 (session de la page) : C2, C3 et la liste des fonctions au second paquet (design_suite.js)
 
 
 def fonction(nom):

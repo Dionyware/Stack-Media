@@ -99,6 +99,9 @@ appels = []
 c.recents, c.lecture_en_cours = lambda j: [p], lambda: (lambda: (False, ""))
 vrai_examiner = c.examiner
 c.examiner = lambda f: appels.append(f) or {"etat": "DECALE", "accepte": True, "paliers": "0:00 +2.0", "contenu": r}
+c.passage(False, 3, 9, [])
+verif("fichier remis par --retour et inchangé : laissé, pas remesuré (contre-lecture-st-20261229)", not appels and c.charger(c.ETAT, {})[p].get("remis") is True)
+os.utime(p, (1700000000, 1700000000))        # le fichier change (nouvelle arrivée de Bazarr) : la marque « remis » ne vaut plus
 c.passage(False, 3, 9, []); avant = open(p, "rb").read()
 c.passage(True, 3, 9, []); c.passage(True, 3, 9, [])
 verif("simuler n'écrit rien, appliquer remplace une seule fois", avant == src and open(p, "rb").read() == r and len(appels) == 2, len(appels))

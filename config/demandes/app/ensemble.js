@@ -150,7 +150,7 @@ function toucher(e){
   const li=b.closest("[data-en-k]"),x=li&&CARTES_[li.dataset.enK];if(!x)return;
   if(b.hasAttribute("data-en-fiche")){if(typeof window.ouvrirFiche==="function")window.ouvrirFiche({type:x.type,tmdb:+x.tmdb,titre:T(x.titre),annee:x.annee||null,poster:U(x.poster),_m:"ensemble"});return}
   if(b.dataset.en)geste(b.dataset.en,{type:x.type,tmdb:+x.tmdb})}
-window.ensembleOuvrir=ouvrir;
+window.ensembleOuvrir=ouvrir;window.ensembleGeste=geste;window.ensembleNom=autre;   /* 28/12 : aperçu à l'appui long (apercu.js) */
 
 /* ---------- 4. « Choisir ensemble » (idée C, 26/12) ---------- */
 let S=null,LS_=0,OCC_S=false,POLL=0;

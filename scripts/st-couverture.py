@@ -3,7 +3,7 @@
 """st-couverture.py (chaine-langues-20261228) : rapport « couverture des sous-titres français », film par film et série par série,
 avec la RAISON de chaque manque, et la liste des sous-titres français externes tronqués ou qui dépassent la vidéo.
 
-Préférences de la maison (jmorin) et ce que le rapport en fait :
+Préférences de la maison et ce que le rapport en fait :
   - film ou série d'origine française : VF, aucun sous-titre attendu (hors rapport, compté) ;
   - prise de vues réelles en VO : sous-titres français ; sinon sous-titres anglais ; sinon VF ;
   - animé japonais : japonais avec sous-titres français ;
@@ -20,7 +20,7 @@ Aucun ffprobe : le codec d'une piste intégrée vient du cache de st-ocr-pgs.py 
 usage : python3 -I st-couverture.py --simuler [--tout]     affiche le résumé (et tous les titres avec --tout) ; n'écrit rien
         python3 -I st-couverture.py --appliquer            écrit couverture.json et couverture.md dans /var/lib/media-st-couverture
         python3 -I st-couverture.py --retour               arrête la minuterie (les rapports restent)
-Minuterie media-st-couverture.timer (07:40, après le bilan des traductions de 07:05). ST_COUVERTURE_ETAT pour les essais."""
+Minuterie media-st-couverture.timer (07:15 : après le bilan des traductions de 07:05, avant le bilan du matin de 07:30, qui le lit). ST_COUVERTURE_ETAT pour les essais."""
 import importlib.util, json, os, re, subprocess, sys, time
 
 ICI = os.path.dirname(os.path.abspath(__file__))
@@ -105,9 +105,11 @@ def juger(cat, son, subs, codecs=None):
 
 
 def fin_srt(octets):
-    """Fin (s) de la dernière réplique lue dans la queue d'un .srt, ou None."""
+    """Fin (s) de la réplique la plus tardive lue dans la queue d'un .srt, ou None. srt-suspects-20261228 : la plus tardive, pas la
+    dernière écrite : un crédit ajouté en fin de fichier avec un horodatage de début (House 8x05, Stargate Atlantis 3x16) faisait dire
+    « tronqué, dernière réplique à 0 min »."""
     f = re.findall(rb"-->\s*(\d+):(\d+):(\d+)", octets or b"")
-    return int(f[-1][0]) * 3600 + int(f[-1][1]) * 60 + int(f[-1][2]) if f else None
+    return max(int(h) * 3600 + int(m) * 60 + int(x) for h, m, x in f) if f else None
 
 
 def duree_s(texte):

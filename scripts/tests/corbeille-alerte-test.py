@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Essai hors ligne (notifications-20261228, audit 419d2f12) : l'alerte « corbeille Radarr » de bilan-media.sh ne part plus tous les jours.
+"""Essai hors ligne (notifications-20261228, audit des notifications) : l'alerte « corbeille Radarr » de bilan-media.sh ne part plus tous les jours.
 Corbeille à 7 jours alimentée chaque jour, 21 passages quotidiens simulés : au plus un récapitulatif par semaine ; purge en échec = alerte
 à chaque passage ; rien de notable = aucune alerte ; état écrit seulement hors simulation. Aucun réseau, aucune notification (dossier temporaire)."""
 import importlib.util, json, os, re, subprocess, sys, tempfile, time

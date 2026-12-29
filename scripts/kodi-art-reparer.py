@@ -6,6 +6,7 @@ existe une fois l'adresse encodée (cas des « seasonthumb » de fanart.tv : « 
 l'adresse, vérifie que l'image répond (HEAD 200, type image), puis la réécrit par VideoLibrary.Set*Details. Rien n'est supprimé.
 
   kodi-art-reparer.py --simuler | --appliquer
+  kodi-art-reparer.py --retour FICHIER [--simuler]     remet les adresses d'avant notées dans FICHIER (sauvegardes/kodi-art-reparer/<date>.json)
 
 chaine-kodi-20261228 (constat : les 34 adresses réparées le 18/12 à 18:31 étaient de nouveau fautives le 28/12, mêmes saisons, plus 8
 autres : l'actualisation des séries du 19/12, kodi-series-fr.py, a relu fanart.tv et reposé les adresses d'origine) :
@@ -18,7 +19,15 @@ autres : l'actualisation des séries du 19/12, kodi-series-fr.py, a relu fanart.
   - les saisons sont lues en UN appel (VideoLibrary.GetSeasons sans tvshowid) au lieu d'un appel par série (100 appels pour 100 séries).
 Garde-fous : Kodi injoignable = report sans erreur, image introuvable une fois encodée = adresse laissée telle quelle et signalée.
 Les valeurs d'origine sont journalisées dans /srv/media-stack/sauvegardes/kodi-art-reparer/ avant écriture (retour : réécrire « avant »
-par la même méthode). KODI_ART_SANS_CONTROLE=1 : pas de contrôle HEAD de l'image (essais hors ligne seulement)."""
+par la même méthode). KODI_ART_SANS_CONTROLE=1 : pas de contrôle HEAD de l'image (essais hors ligne seulement).
+
+contre-lecture-20261229 (M3) : mêmes gardes que les autres écrivains de la bibliothèque :
+  - box AU REPOS seulement (lib_commun.kodi_libre : aucune lecture, pause comprise, et télécommande au repos depuis 2 min) : avant, seule
+    une lecture en cours reportait le passage ;
+  - la lecture de la bibliothèque est gardée : box qui cesse de répondre ou réponse sans résultat = report, code 0, pas d'erreur brute ;
+  - --retour FICHIER : remet l'adresse « avant » de chaque ligne du journal, par la même méthode, sous les mêmes gardes (KODI-VERROU
+    respecté puis pris, box au repos, arrêt si une lecture démarre). Une adresse qui n'est plus celle que le script avait écrite
+    (« apres ») est laissée : rien d'autre n'est défait. Rien à remettre = aucune écriture, aucun verrou."""
 import json, os, sys, time, urllib.parse, urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -94,21 +103,103 @@ def trier(cibles):
     return a_faire, introuvables
 
 
-def main():
-    if len(sys.argv) != 2 or sys.argv[1] not in ("--simuler", "--appliquer"):
-        print("usage : kodi-art-reparer.py --simuler | --appliquer", file=sys.stderr); return 2
-    appliquer = sys.argv[1] == "--appliquer"
+METHODES = {"VideoLibrary.SetMovieDetails": "movieid", "VideoLibrary.SetTVShowDetails": "tvshowid", "VideoLibrary.SetSeasonDetails": "seasonid"}
+USAGE = "usage : kodi-art-reparer.py --simuler | --appliquer | --retour FICHIER [--simuler]"
+
+
+def box_prete():
+    """-> None si la bibliothèque peut être lue, sinon la raison du report. Aucune requête si KODI-VERROU est présent."""
     if os.path.exists(kv.chemin()):
-        print("KODI-VERROU présent (%s) : reporté" % kv.porteur()); return 0
+        return "KODI-VERROU présent (%s)" % kv.porteur()
     try:
         rpc("JSONRPC.Ping", delai=8)
         lecture = rpc("Player.GetActivePlayers", delai=10)
     except Exception as e:
-        print(f"Kodi injoignable ({type(e).__name__}) : reporté"); return 0
+        return f"Kodi injoignable ({type(e).__name__})"
     if lecture:
-        print("lecture en cours : la bibliothèque n'est pas lue, reporté"); return 0
-    cibles = lire_cibles()
-    a_faire, introuvables = trier(cibles)
+        return "lecture en cours : la bibliothèque n'est pas lue"
+    if not lc.kodi_libre():
+        return "box occupée (télécommande utilisée depuis moins de 2 min, ou lecture qui démarre) : la bibliothèque n'est pas lue"
+    return None
+
+
+def ecrire_sous_verrou(motif, ecritures, journal=None):
+    """ecritures : [(méthode, clé, identifiant, type d'art, adresse à écrire)]. KODI-VERROU pris par création exclusive, arrêt si une
+    lecture démarre. -> (nombre d'écritures faites, raison de l'arrêt ou None)."""
+    verrous.sigterm()                                   # SIGTERM -> SystemExit : le bloc finally rend le verrou
+    tient = kv.prendre("kodi-art-reparer", motif)
+    if not tient:
+        return 0, "KODI-VERROU pris entre-temps (%s) : reporté" % kv.porteur()
+    faits = 0
+    try:
+        if journal:
+            journal()
+        for meth, cle, ident, k, adresse in ecritures:
+            if rpc("Player.GetActivePlayers", delai=10):
+                return faits, "lecture démarrée"
+            rpc(meth, {cle: ident, "art": {k: adresse}}, 30)
+            faits += 1
+    finally:
+        kv.rendre(tient)
+    return faits, None
+
+
+def retour(fichier, simuler=False):
+    """Remet les adresses d'avant d'un journal. Seules les adresses encore égales à celle que le script avait écrite sont remises."""
+    try:
+        with open(fichier, encoding="utf-8") as f:
+            lignes = json.load(f)
+        if not isinstance(lignes, list):
+            raise ValueError("liste attendue")
+        prevues = []
+        for x in lignes:
+            cle = METHODES[x["methode"]]
+            if not (isinstance(x[cle], int) and all(isinstance(x[c], str) and x[c] for c in ("art", "avant", "apres"))):
+                raise ValueError("ligne incomplète")
+            prevues.append((x["methode"], cle, x[cle], x.get("libelle") or "?", x["art"], x["avant"], x["apres"]))
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        print(f"journal illisible ({type(e).__name__}) : {fichier}", file=sys.stderr); return 2
+    raison = box_prete()
+    if raison:
+        print(raison + " : reporté"); return 0
+    try:
+        actuel = {(meth, ident, k): v for meth, _, ident, _, k, v in lire_cibles()}
+    except Exception as e:
+        print(f"lecture de la bibliothèque impossible ({type(e).__name__}) : reporté"); return 0
+    a_remettre, laissees = [], 0
+    for meth, cle, ident, lib, k, avant, apres in prevues:
+        if brute(actuel.get((meth, ident, k)) or "") == apres:
+            a_remettre.append((meth, cle, ident, k, brute(avant)))
+            print(f"  à remettre : {lib} [{k}] {brute(avant)}")
+        else:
+            laissees += 1
+            print(f"  laissée (absente, ou changée depuis la réparation) : {lib} [{k}]")
+    print(f"{len(prevues)} ligne(s) au journal ; {len(a_remettre)} adresse(s) à remettre ; {laissees} laissée(s)")
+    if simuler or not a_remettre:
+        return 0
+    faits, arret = ecrire_sous_verrou("retour des adresses d'illustrations", a_remettre)
+    if arret and not faits and "KODI-VERROU" in arret:
+        print(arret); return 0
+    print(f"lecture démarrée : {faits} adresse(s) remise(s), relancer la même commande pour la suite" if arret
+          else f"terminé : {faits} adresse(s) remise(s)")
+    return 0
+
+
+def main():
+    a = sys.argv[1:]
+    if a[:1] == ["--retour"] and len(a) in (2, 3) and not a[1].startswith("--") and a[2:] in ([], ["--simuler"]):
+        return retour(a[1], simuler=len(a) == 3)
+    if len(a) != 1 or a[0] not in ("--simuler", "--appliquer"):
+        print(USAGE, file=sys.stderr); return 2
+    appliquer = a[0] == "--appliquer"
+    raison = box_prete()
+    if raison:
+        print(raison + (", reporté" if raison.startswith("lecture") else " : reporté")); return 0
+    try:
+        cibles = lire_cibles()
+        a_faire, introuvables = trier(cibles)
+    except Exception as e:                              # box qui cesse de répondre, réponse sans résultat : report, pas une erreur brute
+        print(f"lecture de la bibliothèque impossible ({type(e).__name__}) : reporté"); return 0
     print(f"{len(cibles)} illustrations examinées ; {len(a_faire)} à réparer ; {len(introuvables)} dont l'image reste introuvable")
     for x in introuvables:
         print(f"  introuvable, laissée : {x[3]} [{x[4]}] {brute(x[5])}")
@@ -116,12 +207,8 @@ def main():
         print(f"  à réparer : {x[3]} [{x[4]}] … {x[6].rsplit('/', 1)[1]}")
     if not appliquer or not a_faire:
         return 0
-    verrous.sigterm()                                   # SIGTERM -> SystemExit : le bloc finally rend le verrou
-    tient = kv.prendre("kodi-art-reparer", "adresses d'illustrations")
-    if not tient:
-        print("KODI-VERROU pris entre-temps (%s) : reporté" % kv.porteur()); return 0
-    faits = 0
-    try:
+
+    def journal():
         os.makedirs(JOURNAL, exist_ok=True)
         nom, n = f"{JOURNAL}/{time.strftime('%Y%m%d-%H%M%S')}", 0
         while os.path.exists(nom + (f"-{n}" if n else "") + ".json"):      # jamais d'écrasement d'un journal d'avant
@@ -129,13 +216,13 @@ def main():
         with open(nom + (f"-{n}" if n else "") + ".json", "x", encoding="utf-8") as j:
             json.dump([{"methode": x[0], x[1]: x[2], "libelle": x[3], "art": x[4], "avant": x[5], "apres": x[6]} for x in a_faire],
                       j, ensure_ascii=False, indent=1)
-        for meth, cle, ident, lib, k, v, e in a_faire:
-            if rpc("Player.GetActivePlayers", delai=10):
-                print(f"lecture démarrée : {faits} adresse(s) réparée(s), la suite au prochain passage"); return 0
-            rpc(meth, {cle: ident, "art": {k: e}}, 30)
-            faits += 1
-    finally:
-        kv.rendre(tient)
+        print(f"valeurs d'avant : {j.name} (retour : kodi-art-reparer.py --retour {j.name})")
+
+    faits, arret = ecrire_sous_verrou("adresses d'illustrations", [(x[0], x[1], x[2], x[4], x[6]) for x in a_faire], journal)
+    if arret and "KODI-VERROU" in arret:
+        print(arret); return 0
+    if arret:
+        print(f"lecture démarrée : {faits} adresse(s) réparée(s), la suite au prochain passage"); return 0
     print(f"terminé : {faits} adresse(s) réparée(s)")
     return 0
 
