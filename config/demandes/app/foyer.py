@@ -646,6 +646,10 @@ def route(h, meth, chemin_):
         if not _post_ok(h, strict=chemin_ == "/w/tv/profil"):
             return True
         c = h.corps_json() or {}
+        if (h.profil_impose() == "enfants" or enfant(qui() or "")) and connu(str(c.get("profil") or "")) and not enfant(str(c.get("profil"))):
+            # revue-code 29/12 (constat 11) : même règle que /w/profils ; depuis le profil Enfants, la TV ne repasse pas sur un adulte
+            h.envoyer(403, {"ok": False, "message": "Le profil de la TV se change depuis un profil adulte."})
+            return True
         code, r = tv_choisir(str(c.get("profil") or ""), c.get("par") or ("box" if chemin_.startswith("/api/") else "pwa"))
         h.envoyer(code, r)
         return True

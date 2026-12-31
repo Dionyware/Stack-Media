@@ -149,13 +149,39 @@ verifier("chaîne : st-ocr-jour (tâche de jour) non jugée le matin, jamais « 
 c = cn.juger_chaine(TS, VN, dict(MS, **{"st-ocr-jour": minuterie(T(16, 42))}), {}, EX + SAUTS_JOUR, T(18, 0))
 verifier("chaîne : st-ocr-jour non jugée le soir non plus", c.get("st-ocr-jour", {}).get("etat") == "non-jugee", c.get("st-ocr-jour"))
 verifier("nuits sautées : les sauts de JOUR de st-ocr-jour ne comptent pas comme des nuits", cn.nuits_sautees("st-ocr-jour", SAUTS_JOUR, MATIN) == 0)
+# minuteries-finitions-20261229 : pistes-defaut-lot (05:25) et st-traduire-jour (de jour), installées le 29/12/2026, sous le même verrou
+verifier("verrou : durees-taches.py connaît pistes-defaut-lot et st-traduire-jour", "pistes-defaut-lot" in VN and "st-traduire-jour" in VN, VN)
+MP = dict(MS, **{"pistes-defaut-lot": minuterie(T(5, 27)), "st-traduire-jour": minuterie(T(14, 6, -1))})
+c = cn.juger_chaine(TS, VN, MP, {}, EX + [execu("pistes-defaut-lot", T(5, 27), 420)], MATIN)
+verifier("chaîne : pistes-defaut-lot passée (lot fait)", c.get("pistes-defaut-lot", {}).get("etat") == "passee" and c["pistes-defaut-lot"].get("sous_verrou") is True,
+         c.get("pistes-defaut-lot"))
+c = cn.juger_chaine(TS, VN, MP, {}, EX + [execu("pistes-defaut-lot", T(5, 27), 3, code=3)], MATIN)
+verifier("chaîne : pistes-defaut-lot sortie en code 3 (la box lit) -> passée, pas « sautée faute de verrou »", c.get("pistes-defaut-lot", {}).get("etat") == "passee",
+         c.get("pistes-defaut-lot"))
+c = cn.juger_chaine(TS, VN, MP, {}, EX + [execu("pistes-defaut-lot", T(5, 27), 900, code=75)], MATIN)
+verifier("chaîne : pistes-defaut-lot sautée quand elle sort en code 75 (verrou pas obtenu en 15 min)", c.get("pistes-defaut-lot", {}).get("etat") == "sautee",
+         c.get("pistes-defaut-lot"))
+c = cn.juger_chaine(TS, VN, dict(MP, **{"pistes-defaut-lot": minuterie(0)}), {}, EX, T(6, 30))
+verifier("chaîne : pistes-defaut-lot jamais déclenchée depuis sa pose (installée dans la journée) -> non jugée, jamais « pas lancée »",
+         c.get("pistes-defaut-lot", {}).get("etat") == "non-jugee", c.get("pistes-defaut-lot"))
+c = cn.juger_chaine(TS, VN, {k: v for k, v in MP.items() if k != "pistes-defaut-lot"}, {}, EX, MATIN)
+verifier("chaîne : minuterie de pistes-defaut-lot retirée (--retour de l'installeur) -> pas lancée, dite", c.get("pistes-defaut-lot", {}).get("etat") == "pas-declenchee",
+         c.get("pistes-defaut-lot"))
+SAUTS_TJ = [execu("st-traduire-jour", T(h, 6, j), 60, code=75, saute=True) for j in (-2, -1) for h in (10, 12, 14)]
+c = cn.juger_chaine(TS, VN, MP, {}, EX + SAUTS_TJ, MATIN)
+verifier("chaîne : st-traduire-jour (tâche de jour) non jugée le matin, jamais « pas lancée »", c.get("st-traduire-jour", {}).get("etat") == "non-jugee", c.get("st-traduire-jour"))
+c = cn.juger_chaine(TS, VN, dict(MP, **{"st-traduire-jour": minuterie(T(14, 6))}), {}, EX + SAUTS_TJ, T(18, 0))
+verifier("chaîne : st-traduire-jour non jugée le soir non plus", c.get("st-traduire-jour", {}).get("etat") == "non-jugee", c.get("st-traduire-jour"))
+verifier("nuits sautées : les sauts de JOUR de st-traduire-jour ne comptent pas comme des nuits", cn.nuits_sautees("st-traduire-jour", SAUTS_TJ, MATIN) == 0)
 H2 = [execu("st-suspects", T(6, 42, -1), 1800, code=75), execu("st-suspects", T(6, 42), 1800, code=75)]
 verifier("nuits sautées : st-suspects sautée deux nuits de suite = 2", cn.nuits_sautees("st-suspects", H2, MATIN) == 2)
 MS2 = dict(MS, **{"integrite": minuterie(T(1, 15)), "sauvegarde-github": minuterie(T(5, 10)), "config-restauration": minuterie(T(4, 50)),
                   "bazarr-synchro-lot": minuterie(T(3, 5)), "remux-file": minuterie(T(3, 10)), "son-animation": minuterie(T(3, 21)),
-                  "tests-nuit": minuterie(T(0, 6)), "skin-suivi": minuterie(T(5, 30)), "st-calage": minuterie(T(6, 20))})
+                  "tests-nuit": minuterie(T(0, 6)), "skin-suivi": minuterie(T(5, 30)), "st-calage": minuterie(T(6, 20)),
+                  # minuteries-finitions-20261229 : lot des pistes (05:25, jugé chaque nuit) et traduction de jour (dernier passage la veille à 14:05)
+                  "pistes-defaut-lot": minuterie(T(5, 27)), "st-traduire-jour": minuterie(T(14, 6, -1))})
 EX2 = EX + [execu(t, T(3, 0), 60) for t in ("integrite", "sauvegarde-github", "config-restauration", "bazarr-synchro-lot", "remux-file", "son-animation",
-                                             "tests-nuit", "skin-suivi", "st-calage")]
+                                             "tests-nuit", "skin-suivi", "st-calage")] + [execu("pistes-defaut-lot", T(5, 27), 420)]
 e = cn.juger(MS2, {}, {}, EX2 + H2[1:], [], MATIN, VN)
 verifier("jugement : st-suspects sautée une nuit -> dite dans la ligne (« sautée », reprise la nuit prochaine), vert", e["niveau"] == "vert"
          and e["chaine"].get("st-suspects", {}).get("etat") == "sautee" and "st-suspects" in e["ligne"] and "reprise la nuit prochaine" in e["ligne"], e["ligne"])
@@ -253,7 +279,7 @@ except ValueError:
     e = {}
 verifier("relevé : --simuler --json lisible, rien d'écrit", r.returncode == 0 and e.get("niveau") and not os.path.exists(DOSSIER), (r.returncode, r.stdout[:300], r.stderr[-300:]))
 verifier("relevé : les %d tâches de la chaîne passées, 2 conteneurs, vert" % len(cn.VERROU_SECOURS + cn.HORS_VERROU),
-         e.get("niveau") == "vert" and all(v["etat"] == "passee" for v in e.get("chaine", {}).values()) and len(e.get("chaine", {})) == len(cn.VERROU_SECOURS + cn.HORS_VERROU) == 17
+         e.get("niveau") == "vert" and all(v["etat"] == "passee" for v in e.get("chaine", {}).values()) and len(e.get("chaine", {})) == len(cn.VERROU_SECOURS + cn.HORS_VERROU) == 19
          and "2 conteneurs sains" in e.get("ligne", ""), e.get("ligne"))
 appels = open(DONNEES + ".appels").read()
 verifier("relevé : lecture seule (list-units, show, ps, inspect ; rien d'autre)",

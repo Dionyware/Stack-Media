@@ -4,3 +4,6 @@ NE PAS RELANCER : ces scripts pointent encore vers l'ancien scratchpad. Le pilot
 États et journaux : /srv/media-stack/plan/trident/remplacement-vf-etat/ (pilote.json = fid0 d'origine, pilote.log, cand2.json,
 vague1.json, anim_state.json, anim_grab.log…). Accès SSH à la box : /srv/media-stack/scripts/trident/rssh.sh (mot de passe lu
 dans secrets/media.env via SSH_ASKPASS, rien en dur). Non copiés : scratchpad/.pw, scratchpad/rssh (sans .sh, cassé).
+29/12/2026 (vf-session-bilan-20261229) : pilote.py, anim_grab.py et anim_pre.py sont partis sous scripts/archives/2026-12-22-audit/remplacement-vf/
+(git mv, historique conservé) : chantier clos, plus aucun appelant, dossier de travail d'une session codé en dur. Restent ici les deux
+outils de clôture (pilote-cloture.py, srt-depuis-corbeille.py), qui ne lisent que plan/trident/remplacement-vf-etat/.

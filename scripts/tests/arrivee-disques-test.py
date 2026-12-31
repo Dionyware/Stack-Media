@@ -473,7 +473,7 @@ def essais():
     v("jusqu'ici : aucune adresse d'indexeur ou de téléchargement", {a[1] for a in APPELS} <= {"/r/movie", "/r/movie/lookup", "/r/movie/lookup/tmdb", "/s/series", "/s/series/lookup", "/s/episode"})
     n = len(APPELS)
     passer(ARRIVEE_RESCAN="1")
-    v("relecture demandée seulement avec ARRIVEE_RESCAN=1", [json.loads(a[2]) for a in APPELS[n:] if a[0] != "GET"] == [{"name": "RescanMovie", "movieIds": [8]}], APPELS[n:])
+    v("relecture demandée seulement avec ARRIVEE_RESCAN=1", [json.loads(a[2]) for a in APPELS[n:] if a[0] != "GET"] == [{"name": "RescanMovie", "movieId": 8}], APPELS[n:])
     poser("Alien (1979).mkv")
     open(DON + "/registre.json", "w").write("{abîmé")
     r = lancer("--appliquer")

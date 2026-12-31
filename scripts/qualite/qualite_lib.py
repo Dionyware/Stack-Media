@@ -873,7 +873,7 @@ def liberer_requetes(rid):
         _modifier_reservations(lambda l: [r for r in l if r.get('id') != rid])
 
 def pilote_actif():
-    # Pilote de remplacement VF terminé le 15/12/2026 03:35 (archive : scripts/remplacement-vf/).
+    # Pilote de remplacement VF terminé le 15/12/2026 03:35 (archive : scripts/archives/2026-12-22-audit/remplacement-vf/).
     # L'ancien test « pgrep -f 'scratchpad/pilote.py' » donnait des faux positifs (toute ligne de commande contenant
     # la chaîne : cat, tail, bash -c d'un agent). Revue du 18/12/2026 : toujours inactif. Copie d'avant :
     # sauvegardes/revue-20261218/automatisations/qualite_lib.py.avant

@@ -354,6 +354,9 @@ with contextlib.redirect_stdout(io.StringIO()):
     codes = [tf.principal(["--retour", lot], arr=radarr(True)), tf.principal(["--retour", "lot-inconnu"], arr=radarr(True)),
              tf.principal(["--retour", "../x"], arr=radarr(True))]
 verifier("retour : déjà fait, lot inconnu ou nom invalide -> refus (code 3)", codes == [3, 3, 3])
+code, j = lancer(["--retour", lot], radarr(True))      # trident-fusion-demandes-20261229 : le verdict du retour est aussi rendu en JSON
+verifier("retour --json : refus motivé rendu en JSON (verdict, raison « déjà fait », lot)",
+         code == 3 and j.get("verdict") == "refus" and "retour déjà fait" in j.get("raison", "") and j.get("lot") == lot)
 
 # ------------------------------------------------------------------------------------------------ séries (trident-fusion-series-20261229)
 R = tf.rapprocher
@@ -558,8 +561,14 @@ verifier("série, retour du premier lot : l'épisode 1 et son voisin reviennent 
          and os.path.isfile("%s/%s/fusion-retiree/%s" % (base1, SAISON, FINAL1))
          and os.path.getsize("%s/%s.mkv" % (DS, EP1)) == os.path.getsize(SRC + "/ancien.mkv"))
 verifier("série, retour : Sonarr relit la série, rien d'autre", [(x[0], x[1], x[2]) for x in s.ecritures()] == [("POST", "/command", {"name": "RescanSeries", "seriesId": 9})])
+sortie_retour = io.StringIO()
 with contextlib.redirect_stdout(io.StringIO()):
-    codes = [tf.principal(["--retour", lot1], arr=radarr(True), sonarr=sonarr(True)), tf.principal(["--retour", lot2], arr=radarr(True), sonarr=sonarr(True))]
+    codes = [tf.principal(["--retour", lot1], arr=radarr(True), sonarr=sonarr(True))]
+with contextlib.redirect_stdout(sortie_retour):
+    codes.append(tf.principal(["--retour", lot2, "--json"], arr=radarr(True), sonarr=sonarr(True)))
+jr = json.loads(sortie_retour.getvalue().strip().splitlines()[-1] or "{}")
+verifier("retour --json : retour fait rendu en JSON (verdict « retour fait », lot), une seule ligne sur la sortie",
+         jr.get("verdict") == "retour fait" and jr.get("lot") == lot2 and len(sortie_retour.getvalue().strip().splitlines()) == 1)
 verifier("série, retour : déjà fait -> refus (code 3) ; retour du second lot -> code 0, la saison est revenue à son état d'origine",
          codes == [3, 0] and sorted(os.listdir(DS)) == sorted([EP1 + ".mkv", EP1 + ".fr.srt", EP2 + ".mkv", EP2 + ".fr.srt"]))
 code, j, _ = lancer_s(["--simuler", "--download-id", "FEED5678AB"], sonarr())

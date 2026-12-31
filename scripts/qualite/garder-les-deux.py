@@ -195,6 +195,8 @@ def appliquer_plan(p, radarr):
 
 
 def publier_page(registre):
+    """Fichier lu par la page. « defaut » (garder-les-deux-rescan-20261229) : marque posée à la main dans le registre quand le propriétaire décide que la
+    version gardée est celle à lire par défaut (ex. version longue) ; elle est recopiée telle quelle, l'outil ne la pose ni ne l'enlève."""
     films = {}
     for e in registre.values():
         if e.get('etat') != 'en-place':
@@ -202,8 +204,30 @@ def publier_page(registre):
         v = next((f for f in e['fichiers'] if VIDEO.search(f['cible'])), None)
         films.setdefault(str(e['tmdb']), []).append({'version': e['version'], 'libelle': e['libelle'], 'radarr_id': e['radarr_id'],
                                                      'titre': e['titre'], 'taille_go': round(e['taille'] / 1e9, 1), 'depuis': e['quand'],
-                                                     'fichier': vers_conteneur(v['cible']) if v else None, 'id': e['id']})
+                                                     'fichier': vers_conteneur(v['cible']) if v else None, 'id': e['id'],
+                                                     **({'defaut': True} if e.get('defaut') is True else {})})
     ecrire(PAGE, {'genere': time.strftime('%Y-%m-%dT%H:%M:%S'), 'films': films})
+
+
+def films_a_relire(plans):
+    """Identifiants Radarr des films gardés, une fois chacun, dans l'ordre."""
+    ids = []
+    for p in plans:
+        i = p.get('radarr_id')
+        if isinstance(i, int) and not isinstance(i, bool) and i > 0 and i not in ids:
+            ids.append(i)
+    return ids
+
+
+def relire(radarr, plans):
+    """Radarr relit le dossier de CHAQUE film gardé, un film par commande. garder-les-deux-rescan-20261229 : RescanMovie ne connaît que
+    « movieId » (un entier) ; avec « movieIds », champ inconnu donc ignoré, movieId restait vide et Radarr relisait TOUS ses films (1095 le
+    29/12). Sans film à relire, rien n'est envoyé (une commande sans movieId relirait tout)."""
+    for i in films_a_relire(plans):
+        try:
+            radarr('POST', '/command', {'name': 'RescanMovie', 'movieId': i})
+        except Exception:
+            pass
 
 
 def tickets_choisis(args):
@@ -259,10 +283,7 @@ def garder(args, radarr=None):
                    "python3 -I scripts/qualite/garder-les-deux.py --retour %s" % (p['titre'], p['libelle'].lower(), id_), 2)
         ecrire(REGISTRE, registre)
     publier_page(registre)
-    try:
-        radarr('POST', '/command', {'name': 'RescanMovie', 'movieIds': [p['radarr_id'] for p in plans]})
-    except Exception:
-        pass
+    relire(radarr, plans)
     return 1 if erreurs else 0
 
 

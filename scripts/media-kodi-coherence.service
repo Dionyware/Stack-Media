@@ -1,10 +1,12 @@
-# chaine-kodi-20261228 : PRÉPARÉE, PAS INSTALLÉE (accord du propriétaire attendu : le premier pas écrit dans la bibliothèque de la box).
+# chaine-kodi-20261228 : INSTALLÉE le 28/12/2026 à 16:15 (accord du propriétaire : le premier pas écrit dans la bibliothèque de la box) ;
+# premier passage réussi le 29/12/2026 à 04:53.
 #   1. kodi-art-reparer.py --appliquer : réencode les adresses d'illustrations avec un espace que Kodi refuse (VideoLibrary.Set*Details,
 #      KODI-VERROU pris, rien pendant une lecture). Les 34 adresses réparées à la main le 18/12 étaient revenues après l'actualisation des
 #      séries du 19/12 : repassé chaque nuit, une actualisation ne les laisse plus fautives que jusqu'au lendemain.
 #   2. kodi-coherence.py --appliquer : rapport de cohérence station / Kodi (LECTURE SEULE de la box, quatre appels), écrit dans
 #      /srv/media-stack/sauvegardes/kodi-coherence/ (AAAAMMJJ.json et dernier.txt).
-# Pose : cp scripts/media-kodi-coherence.{service,timer} /etc/systemd/system/ ; systemctl daemon-reload ; systemctl enable --now media-kodi-coherence.timer
+# Pose (ou repose après une modification de ce fichier) : cp /srv/media-stack/scripts/media-kodi-coherence.{service,timer} /etc/systemd/system/ ;
+#        systemctl daemon-reload ; systemctl enable --now media-kodi-coherence.timer
 # Retour : systemctl disable --now media-kodi-coherence.timer ; rm /etc/systemd/system/media-kodi-coherence.{service,timer} ; systemctl daemon-reload
 #          (adresses d'illustrations : valeurs d'avant dans sauvegardes/kodi-art-reparer/<date>.json)
 [Unit]

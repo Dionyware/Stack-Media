@@ -12,7 +12,8 @@ R = os.path.join(TMP, "pile")
 MAINTENANT = datetime.datetime(2026, 12, 25, 7, 14).timestamp()
 os.environ.update(INTEL_RACINE=R, INTEL_SORTIE=os.path.join(TMP, "sortie"), INTEL_ETAT=os.path.join(TMP, "etat"), INTEL_SANS_SYSTEMD="1",
                   INTEL_SANS_CHOWN="1", INTEL_MAINTENANT=str(MAINTENANT), INTEL_POOL=os.path.join(TMP, "pool"), INTEL_TRIDENT=os.path.join(TMP, "trident"),
-                  PLAFOND_NUIT_ETAT=os.path.join(TMP, "plafond-etat.json"), PLAFOND_NUIT_CONFIG=os.path.join(R, "config/plafond-nuit.json"))
+                  PLAFOND_NUIT_ETAT=os.path.join(TMP, "plafond-etat.json"), PLAFOND_NUIT_CONFIG=os.path.join(R, "config/plafond-nuit.json"),
+                  CORBEILLE_DELAI_ETAT=os.path.join(TMP, "corbeille-delai.json"), CORBEILLE_DELAI_SANS_API="1")   # corbeille-delai-lu-20261229 : ni API ni état réels
 OK, KO = [0], []
 
 
@@ -259,6 +260,26 @@ verifier(sg and sg[0]["suivant"] == "Dune : Deuxième partie" and sg[0]["disponi
 so = {x["titre"]: x for x in A["sorties"]["titres"]}
 verifier("Film Futur" in so and so["Film Futur"]["disponibilite"]["etat"] == "non_verifiee", "sortie à venir : jamais « disponible » sur la seule date")
 verifier(A["espace"]["corbeille"]["fichiers"] == 3 and A["espace"]["projection"], "projection de place calculée")
+# corbeille-delai-lu-20261229 : délai de purge lu (ici : API muette). Sans état : 7 jours dits « valeur supposée » ; avec la dernière valeur connue : 14.
+cbA = A["espace"]["corbeille"]
+verifier(cbA["jours"] == 7 and cbA["mention"] == "valeur supposée" and all(d["source"] == "defaut" and d["supposee"] for d in cbA["delais"].values()),
+         "corbeille : API muette et aucun état -> 7 jours, valeur supposée")
+verifier([x["date"] for x in cbA["purges"]] == ["2026-12-27", "2026-12-28", "2026-12-29"] and "valeur supposée" in A["espace"]["hypotheses"],
+         "corbeille : purges à 7 jours des entrées des 20, 21 et 22/12, hypothèse dite")
+with open(os.environ["CORBEILLE_DELAI_ETAT"], "w", encoding="utf-8") as f:
+    json.dump({"apps": {"radarr": {"jours": 14, "lu": MAINTENANT - 1800}, "sonarr": {"jours": 14, "lu": MAINTENANT - 1800}}}, f)
+os.makedirs(os.path.join(POOL, ".corbeille/menage-pool/lot"), exist_ok=True)
+with open(os.path.join(POOL, ".corbeille/menage-pool/lot/reste.bin"), "wb") as f:
+    f.truncate(2 * 10 ** 8)
+cbB = AN.calculer()["espace"]
+os.remove(os.environ["CORBEILLE_DELAI_ETAT"])
+shutil.rmtree(os.path.join(POOL, ".corbeille/menage-pool"))
+verifier(cbB["corbeille"]["jours"] == 14 and cbB["corbeille"]["delais"]["radarr"]["source"] == "etat" and not cbB["corbeille"]["delais"]["radarr"]["supposee"]
+         and cbB["corbeille"]["mention"] == "dernière valeur connue, lue le 25/12 à 06:44", "corbeille : dernière valeur connue (14 jours), pas « supposée »")
+verifier([x["date"] for x in cbB["corbeille"]["purges"]] == ["2027-01-03", "2027-01-04", "2027-01-05"] and "Radarr 14 jours, Sonarr 14 jours" in cbB["hypotheses"],
+         "corbeille : à 14 jours les mêmes entrées partent les 03, 04 et 05/01")
+verifier(cbB["corbeille"]["jamais_rendu_go"] == 0.2 and "entrees" not in cbB["corbeille"],
+         "corbeille : un dossier qui n'est ni celui de Radarr ni celui de Sonarr n'est pas compté rendu")
 os.remove(os.path.join(POOL, "tv/Nocturne/Season 01/Nocturne - S01E03 [WEBDL-1080p].fr.srt"))
 A2 = AN.calculer()
 verifier(not A2["suite"]["series"][0]["suivant"]["pret"] and any("sous-titres" in m for m in A2["suite"]["series"][0]["suivant"]["manques"]),

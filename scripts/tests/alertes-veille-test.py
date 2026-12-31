@@ -140,7 +140,8 @@ BASE = "http://127.0.0.1:%d" % arr.server_address[1]
 ENV = {"ALERTES_VEILLE_RADARR_URL": BASE + "/radarr/api/v3", "ALERTES_VEILLE_SONARR_URL": BASE + "/sonarr/api/v3",
        "ALERTES_VEILLE_RADARR_CLE": CLE_R, "ALERTES_VEILLE_SONARR_CLE": CLE_S, "ALERTES_VEILLE_CORBEILLE": CORB,
        "ALERTES_VEILLE_RELEVE": RELEVE, "ALERTES_VEILLE_NTFY_URL": "http://127.0.0.1:%d/" % ntfy.server_address[1],
-       "ALERTES_VEILLE_NTFY_JETON": JETON}
+       "ALERTES_VEILLE_NTFY_JETON": JETON,
+       "CORBEILLE_DELAI_ETAT": TMP + "/delai-purge-etat.json"}   # corbeille-delai-lu-20261229 : jamais l'état réel
 
 # ---------------------------------------------------------------- fausse corbeille
 def fichier(rel, mtime, taille):
@@ -247,6 +248,7 @@ finally:
 lignes = {s["cle"].split(":")[1].split("/")[0]: s["ligne"] for s in sig}
 print("\n".join("   | " + s["ligne"] for s in sig))
 verifier("purge : aucun fichier de la corbeille ni du piège ouvert", OUVERTS == [])
+verifier("purge : applications lues -> le fichier d'état du délai n'est même pas créé ni requis", not os.path.exists(ENV["CORBEILLE_DELAI_ETAT"]))
 verifier("purge : lien symbolique (dossier et fichier) jamais suivi", not any("Piège" in s["ligne"] or "lien" in s["cle"] for s in sig))
 verifier("purge : seuls les fichiers vidéo (pas le .nfo)", not any(".nfo" in s["cle"] for s in sig))
 verifier("purge : Furious 7 sans édition, gardée Theatrical -> signalé", "Furious 7 (2015) {tmdb-168259}" in lignes
@@ -269,6 +271,25 @@ verifier("purge : épisode sans fichier dans Sonarr -> signalé (taille en Mo)",
 verifier("purge : épisode gardé meilleur -> rien", not any("S01E02" in s["ligne"] for s in sig))
 verifier("purge : fichier vide (0 octet) -> rien", not any("S01E03" in s["ligne"] for s in sig))
 verifier("purge : informations (durée 7 j, prochain passage 29/12 17:37)", any("29/12 17:37" in i and "7 j" in i for i in infos))
+# corbeille-delai-lu-20261229 : application muette -> dernière durée connue (fichier d'état de corbeille_delai), sinon 7 jours ; toujours dit « supposés »
+class ArrMuet:
+    def get(self, chemin):
+        raise OSError("application arrêtée")
+
+
+verifier("repli : aucun état -> 7 jours", av.jours_repli("radarr") == 7 == av.JOURS_DEFAUT and av.reglages_purge(ArrMuet(), T)[0] == 7)
+with open(ENV["CORBEILLE_DELAI_ETAT"], "w") as f:
+    json.dump({"apps": {"radarr": {"jours": 14, "lu": T - 3600}, "sonarr": {"jours": 0, "lu": T - 3600}}}, f)
+verifier("repli : dernière durée connue (Radarr 14) ; 0 connu (purge coupée) -> 7 comme avant", av.jours_repli("radarr") == 14 and av.jours_repli("sonarr") == 7)
+j_, p_, err_ = av.reglages_purge(ArrMuet(), T, av.jours_repli("radarr"))
+verifier("repli : Radarr muet -> 14 jours retenus, prochain passage dans 24 h, erreur dite", (j_, p_) == (14, T + 24 * 3600) and err_)
+PANNE["radarr"] = True
+_, infos_muet = av.veille_purge(T, {a: av.Arr(a) for a in av.APPS}, CORB)
+PANNE["radarr"] = False
+verifier("repli : la ligne d'information dit « 14 j … supposés » pour Radarr et la durée lue (7 j) pour Sonarr",
+         any("Radarr : réglages de corbeille illisibles" in i and "14 j et prochain passage dans 24 h supposés" in i for i in infos_muet)
+         and any(i.startswith("Sonarr") and "durée 7 j" in i for i in infos_muet))
+os.remove(ENV["CORBEILLE_DELAI_ETAT"])
 # passage d'avant le ménage : prochain = aujourd'hui, l'instant de référence le décale d'un jour
 os.environ["PROCHAIN_ESSAI"] = str(lt(2026, 12, 28, 17, 37))
 arrs = {a: av.Arr(a) for a in av.APPS}

@@ -11,6 +11,7 @@ var inst=(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||
 function env(msg,src,l,c,pile){try{msg=String(msg||"").slice(0,300);var k=msg+"|"+src+"|"+l;if(!msg||vus[k]||n>=5)return;vus[k]=1;n++;
 fetch("/w/journal-erreur",{method:"POST",credentials:"same-origin",keepalive:true,headers:{"Content-Type":"application/json","X-Requested-With":"demandes"},
 body:JSON.stringify({message:msg,source:String(src||"").split("?")[0].slice(-200),ligne:l||"",colonne:c||"",pile:String(pile||"").slice(0,800),page:(location.pathname+(document.body&&document.body.dataset.vue?" · "+document.body.dataset.vue:"")).slice(0,120),appareil:app()})}).catch(function(){})}catch(e){}}
+window.journalAppui=function(m){env("appui sans effet : "+String(m||"").slice(0,120),"appui",0,0,"")};   /* 29/12 : un appui qui ne peut pas aboutir est aussi noté dans le journal local */
 window.addEventListener("error",function(e){if(e&&e.message)env(e.message,e.filename,e.lineno,e.colno,e.error&&e.error.stack)});
 window.addEventListener("unhandledrejection",function(e){var r=e&&e.reason;env("promesse rejetée : "+(r&&r.message||r),"",0,0,r&&r.stack)});})();</script>
 <link rel="manifest" href="/manifest.webmanifest">
@@ -386,6 +387,7 @@ body.cherche #as-barre,body.cherche #aide-bandeau{display:none}
 #msg.m-sort{opacity:0;transition:opacity .12s linear}
 #msg.ok{border-left-color:var(--ok)}
 #msg.err{border-left-color:var(--bad)}
+dialog>#msg{z-index:70}   /* 29/12 : dans une fenêtre, au même rang que le toast « Annuler » */
 /* alignements : grille de 4 px, marges de page homogènes */
 main{padding:8px 16px 32px}
 section{margin:24px 0 8px}
@@ -494,8 +496,8 @@ nav.vues #tv-pastille{position:relative!important;right:auto!important;bottom:au
      jamais sur les tuiles, affiches, rangées ni listes. Repli opaque : prefers-reduced-transparency et @supports not (backdrop-filter).
      Mouvement réduit : ni pression ni transition. Aucune taille de texte ajoutée. Iframe YouTube et bande-annonce plein écran (#ba-grand) non touchées. -->
 <style id="verre-20261228">
-html[data-style="verre"]{--v-fond:rgba(255,255,255,.06);--v-fond2:rgba(255,255,255,.10);--v-fond3:rgba(255,255,255,.16);--v-trait:rgba(255,255,255,.12);--v-haut:rgba(255,255,255,.08);--v-barre:rgba(24,24,28,.9);--v-feuille:rgba(20,20,23,.86);--v-sel:rgba(255,255,255,.18);--v-pastille:rgba(255,255,255,.08);--v-ombre:0 14px 40px rgba(0,0,0,.6);--v-flou:blur(24px) saturate(1.6);--v-flou-b:blur(16px) saturate(1.4);--v-ease:cubic-bezier(.2,.8,.2,1);--v-gros:linear-gradient(180deg,#F2EEE6 30%,#D4A54A)}
-html[data-style="verre"][data-theme="clair"]{--v-fond:rgba(255,253,248,.66);--v-fond2:rgba(27,25,21,.06);--v-fond3:rgba(27,25,21,.11);--v-trait:rgba(60,45,20,.14);--v-haut:rgba(255,255,255,.8);--v-barre:rgba(255,253,248,.94);--v-feuille:rgba(255,253,248,.9);--v-sel:#FFFDF8;--v-pastille:rgba(122,87,16,.14);--v-ombre:0 12px 32px rgba(60,45,20,.18);--v-gros:linear-gradient(180deg,#1B1915 30%,#7A5710)}
+html[data-style="verre"]{--v-fond:rgba(255,255,255,.06);--v-fond2:rgba(255,255,255,.10);--v-fond3:rgba(255,255,255,.16);--v-trait:rgba(255,255,255,.12);--v-haut:rgba(255,255,255,.08);--v-barre:rgba(24,24,28,.9);--v-feuille:rgba(20,20,23,.97);--v-sel:rgba(255,255,255,.18);--v-pastille:rgba(255,255,255,.08);--v-ombre:0 14px 40px rgba(0,0,0,.6);--v-flou:blur(24px) saturate(1.6);--v-flou-b:blur(16px) saturate(1.4);--v-ease:cubic-bezier(.2,.8,.2,1);--v-gros:linear-gradient(180deg,#F2EEE6 30%,#D4A54A)}
+html[data-style="verre"][data-theme="clair"]{--v-fond:rgba(255,253,248,.66);--v-fond2:rgba(27,25,21,.06);--v-fond3:rgba(27,25,21,.11);--v-trait:rgba(60,45,20,.14);--v-haut:rgba(255,255,255,.8);--v-barre:rgba(255,253,248,.94);--v-feuille:rgba(255,253,248,.97);--v-sel:#FFFDF8;--v-pastille:rgba(122,87,16,.14);--v-ombre:0 12px 32px rgba(60,45,20,.18);--v-gros:linear-gradient(180deg,#1B1915 30%,#7A5710)}
 @media (prefers-reduced-transparency:reduce){html[data-style="verre"],html[data-style="verre"][data-theme="clair"]{--v-fond:var(--s1);--v-fond2:var(--s2);--v-fond3:var(--s3);--v-trait:var(--s3);--v-haut:transparent;--v-barre:var(--s1);--v-feuille:var(--s1);--v-pastille:var(--s3);--v-flou:none;--v-flou-b:none}}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){html[data-style="verre"],html[data-style="verre"][data-theme="clair"]{--v-fond:var(--s1);--v-fond2:var(--s2);--v-fond3:var(--s3);--v-trait:var(--s3);--v-haut:transparent;--v-barre:var(--s1);--v-feuille:var(--s1);--v-pastille:var(--s3);--v-flou:none;--v-flou-b:none}}
 /* pression et transitions douces (repris de Moonlight : button:active scale(.97), --ease), seulement sur les boutons restylés ; rien en mouvement réduit */
@@ -623,7 +625,8 @@ html[data-style="verre"] body:not(.enfants) #nav5>a[aria-current="page"],html[da
   </div>
 
   <div class="vue" id="vue-bilan" hidden>
-    <section><h2>Ton visionnage</h2><p class="sous" id="b-maj">Relevé de la télé chaque nuit (lecture seule, sans ralentir la box).</p><div id="b-stats"><p class="vide">Chargement…</p></div></section>
+    <!-- 29/12 (session-page) : « Ton visionnage » replié avec son résumé (heures, films, épisodes) : le Bilan dépassait 4 500 px sur iPhone (4 829 à 5 425 px mesurés) ; tout reste à un toucher -->
+    <section><details class="d-repli bi-repli" id="b-repli"><summary><h2>Ton visionnage</h2><span class="d-res" id="b-res"></span></summary><div class="d-corps"><p class="sous" id="b-maj">Relevé de la télé chaque nuit (lecture seule, sans ralentir la box).</p><div id="b-stats"><p class="vide">Chargement…</p></div></div></details></section>
     <section><h2>Séries en cours<span class="n" id="c-encours-s"></span></h2><div id="b-encours"></div></section>
     <section><h2>Séries en pause<span class="n" id="c-pause"></span></h2><p class="sous">Commencées, mais sans lecture depuis longtemps. Rien n'est jamais fait tout seul. « Je la reprends » : la série n'est plus rappelée ici pendant 14 jours ; rien ne se lance sur la télé. Pour la regarder, « Ouvrir la fiche ».</p><div id="b-pause"></div></section>
     <section><h2>Vu, à supprimer ?<span class="n" id="c-menage"></span></h2>
@@ -672,8 +675,19 @@ function lienService(port,chemin){return (parTailscale()?"https":"http")+"://"+h
 function lienPage(securise,chemin){return (securise?"https://"+hoteService()+":8484":"http://"+hoteService()+":8480")+(chemin||"/")}
 $("#ombi").href=lienService(3579);
 
-function msg(t,type){const m=$("#msg");m.textContent=t;m.className=type||(/^(échec|erreur|impossible|refus|introuvable)|injoignable|indisponible/i.test(t)?"err":"");m.style.display="block";clearTimeout(msg.t);msg.t=setTimeout(()=>{m.classList.add("m-sort");setTimeout(()=>{if(m.classList.contains("m-sort")){m.style.display="none";m.classList.remove("m-sort")}},120)},type==="err"||m.className==="err"?9000:5500)}
-$("#msg").addEventListener("click",()=>{$("#msg").style.display="none"});
+/* 29/12 (message au-dessus des fenêtres) : la fiche et les feuilles sont ouvertes par showModal(), donc dans la couche supérieure du navigateur ;
+   un #msg resté sous body passait DERRIÈRE (refus invisible : « rien ne se passe »). Le message va DANS la fenêtre modale ouverte en dernier,
+   puis revient sous body (même voie que le toast « Annuler »). Pas de popover : hors de la fenêtre modale il serait inerte (plus de clic qui ferme). */
+const MSG_EL=$("#msg");let MSG_N=0;
+function msgHote(){let h=document.body,n=0;document.querySelectorAll("dialog[open]").forEach(d=>{if(d.open&&(d._mo||0)>=n){h=d;n=d._mo||0}});return h}
+function msgPoser(){const h=msgHote();if(MSG_EL.parentNode!==h)h.appendChild(MSG_EL)}
+function msgCacher(){MSG_EL.style.display="none";MSG_EL.classList.remove("m-sort");if(MSG_EL.parentNode!==document.body)document.body.appendChild(MSG_EL)}
+if(window.HTMLDialogElement){const P=HTMLDialogElement.prototype,o=P.showModal,f=P.close;   /* rang d'ouverture (l'ordre du document ne dit pas quelle fenêtre est au-dessus) ; le message suit la fenêtre du dessus */
+  P.showModal=function(){const r=o.apply(this,arguments);this._mo=++MSG_N;msgPoser();return r};
+  P.close=function(){const r=f.apply(this,arguments);msgPoser();return r};
+  document.addEventListener("close",msgPoser,true)}   /* fermeture par Échap ou par le navigateur : pas d'appel à close() */
+function msg(t,type){const m=MSG_EL;msgPoser();m.textContent=t;m.className=type||(/^(échec|erreur|impossible|refus|introuvable)|injoignable|indisponible/i.test(t)?"err":"");m.style.display="block";clearTimeout(msg.t);msg.t=setTimeout(()=>{m.classList.add("m-sort");setTimeout(()=>{if(m.classList.contains("m-sort"))msgCacher()},120)},type==="err"||m.className==="err"?9000:5500)}
+MSG_EL.addEventListener("click",msgCacher);
 function dur(s){return s<90?s+" s":s<5400?Math.round(s/60)+" min":Math.floor(s/3600)+" h "+String(Math.floor(s%3600/60)).padStart(2,"0")}
 function hm(min){return min<60?min+" min":Math.floor(min/60)+" h "+String(min%60).padStart(2,"0")}
 function typeTxt(t){return t==="movie"?"Film":"Série"}
@@ -852,6 +866,7 @@ function garderCopie(k,v){
     for(const [x] of cs){localStorage.removeItem(x);try{localStorage.setItem(k,v);return}catch(e){}}
   }catch(e){}
 }
+/* 29/12 : enveloppe de fetch (« Envoi en cours… ») retirée de cette pose : trop large ; à revoir à part */
 async function j(u,opt){
   const get=!opt,ctl=get&&window.AbortController?new AbortController():null,to=ctl?setTimeout(()=>ctl.abort(),15000):0;
   try{
@@ -877,7 +892,7 @@ function echecChargement(){
   // lot 6 : le bandeau du haut porte le seul bouton « Réessayer » ; les rangées disent simplement ce qui manque
   for(const id of ["encours","recents"]){const el=$("#l-"+id);if(el&&el.querySelector(".sq-ligne,.squelette"))el.innerHTML=`<p class="vide injoignable">${id==="encours"?"Demandes en cours":"Derniers arrivés"} : affichage dès que la station répond.</p>`}
 }
-document.addEventListener("click",e=>{if(e.target.closest("[data-reessayer]")){chargerVue();chargerVitrine();chargerListe()}});
+document.addEventListener("click",e=>{if(e.target.closest("[data-reessayer]")){msg("Nouvel essai…");chargerVue().then(()=>{if(HORS)msg("La station ne répond toujours pas : nouvel essai bientôt.","err")});chargerVitrine();chargerListe()}});   /* 29/12 : plus d'appui muet */
 let VUE_TXT="",VIT_TXT="";
 const sansMaj=d=>JSON.stringify(d,(k,v)=>k==="maj"?undefined:v);   /* 28/12 : « maj » (heure du calcul) change à chaque lecture : la comparaison l'ignore, sinon l'accueil est redessiné toutes les 5 s pendant un import */
 
@@ -918,11 +933,12 @@ async function chargerListe(){try{LISTE=await j("/w/ma-liste?profil="+profil);re
 let BIL=null,MEN=null;const SEL=new Set();
 async function chargerBilan(){
   if(profil==="enfants")return;
-  try{[BIL,MEN]=await Promise.all([j("/w/bilan?profil="+profil),j("/w/menage?profil="+profil)])}catch(e){$("#b-stats").innerHTML=`<p class="vide">Bilan indisponible pour l'instant.</p>`;return}
+  try{[BIL,MEN]=await Promise.all([j("/w/bilan?profil="+profil),j("/w/menage?profil="+profil)])}catch(e){$("#b-stats").innerHTML=`<p class="vide">Bilan indisponible pour l'instant.</p>`;{const r=$("#b-res");if(r)r.textContent="Indisponible pour l'instant"}return}
   rendreBilan();rendreMenage();
 }
 function rendreBilan(){
   const s=BIL.stats||{};
+  {const r=!s.pret?"Premier relevé cette nuit":[+s.heures_12s?String(s.heures_12s).replace(".",",")+" h en 12 semaines":"",(+s.films_vus||0)+" film"+(+s.films_vus>1?"s":""),(+s.episodes_vus||0)+" épisode"+(+s.episodes_vus>1?"s":"")].filter(Boolean).join(" · "),e=$("#b-res");if(e&&e.textContent!==r)e.textContent=r}   /* 29/12 (session-page) : résumé de « Ton visionnage » replié */
   if(!s.pret){$("#b-stats").innerHTML=`<p class="vide">Premier relevé de la télé cette nuit (03:20).</p>`}
   else{
     const mx=Math.max(1,...s.semaines.map(w=>w.heures));
@@ -980,9 +996,9 @@ document.addEventListener("click",async e=>{
     const it=(MEN.items||[]).filter(x=>SEL.has(x.type+":"+x.tmdb));if(!it.length)return;
     const go=it.reduce((s,x)=>s+x.go,0).toFixed(1).replace(".",",");
     if(!await confirmerPage("Supprimer ces "+it.length+" titre(s) ("+go+" Go) ?\n\n"+it.map(x=>"• "+x.titre+(x.trident?" (disque de la maison, fichier réel)":"")).join("\n")+"\n\nIls restent 14 jours dans la corbeille de la médiathèque."))return;
-    b.disabled=true;let ok=0;
-    for(const x of it){const d=await actionB({action:"menage_supprimer",type:x.type,tmdb:x.tmdb,confirme:true});if(d.ok){ok++;SEL.delete(x.type+":"+x.tmdb)}else msg(d.message||"Refusé.")}
-    msg(ok+" titre(s) supprimé(s). Ils restent 14 jours dans la corbeille de la médiathèque.");return chargerBilan();
+    b.disabled=true;let ok=0,ref="";
+    for(const x of it){const d=await actionB({action:"menage_supprimer",type:x.type,tmdb:x.tmdb,confirme:true});if(d.ok){ok++;SEL.delete(x.type+":"+x.tmdb)}else msg(ref=d.message||"Refusé.")}
+    msg(ok+" titre(s) supprimé(s)."+(ok?" Ils restent 14 jours dans la corbeille de la médiathèque.":"")+(ref?" Refus : "+ref:""),ref?"err":"");   /* 29/12 : le refus n'est plus effacé par le bilan */return chargerBilan();
   }
   const [type,tmdb]=(b.dataset.t||":").split(":");
   if(a==="menage_supprimer"&&!await confirmerPage("Supprimer « "+b.dataset.nom+" » ("+b.dataset.go+" Go"+(b.dataset.prov==="A"?", en streaming":", sur le disque")+") ?\nIl reste 14 jours dans la corbeille de la médiathèque ; sa fiche disparaîtra de la TV."))return;
@@ -1129,7 +1145,7 @@ async function ficheTMDb(o){
 }
 
 /* ---------- bande-annonce : dans la fiche (en haut) ou fenêtre dédiée ---------- */
-async function resoudreBA(o){try{return await j(`/w/bande-annonce?type=${o.type}&tmdb=${o.tmdb}&profil=${profil}`)}catch(e){return {ok:false}}}
+async function resoudreBA(o){try{return await j(`/w/bande-annonce?type=${o.type}&tmdb=${o.tmdb}&profil=${profil}`)}catch(e){return {ok:false,message:"la station ne répond pas, réessaie dans un instant"}}}   /* 29/12 : ne plus faire croire qu'il n'y en a pas */
 function iframeYT(id,titre){return /^[A-Za-z0-9_-]{11}$/.test(id||"")?`<iframe src="https://www.youtube-nocookie.com/embed/${id}?autoplay=1&hl=fr&cc_lang_pref=fr" title="Bande-annonce de ${esc(titre||"")} (YouTube)" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`:""}
 async function baIci(o){
   const h=$("#f-haut");if(!h)return bandeAnnonce(o);
@@ -1315,16 +1331,16 @@ document.querySelectorAll(".puce[data-fc]").forEach(x=>x.setAttribute("aria-pres
 chargerVue();chargerVitrine();chargerReprendre();chargerListe();chargerSagas();
 </script>
 <script>/* L3-navigation (28/12) : profil des lectures de Ma liste lancées ci-dessus, et changement de profil depuis (lu par accueil.js) */window.L3_LISTE={p:profil,bouge:false};new MutationObserver(()=>{if(profil!==L3_LISTE.p)L3_LISTE.bouge=true}).observe(document.body,{attributes:true,attributeFilter:["class"]})</script>
-<script src="/horsligne.js?v=2"></script><script src="/options.js?v=22"></script><script src="/mobile.js?v=16"></script><script src="/garder.js?v=9"></script><!-- rapatriement-20261219 : carte « Garder sur le disque » (garder_disque.py) --><!-- portails-20261219 : Regarder / Télécharger, épisodes, tailles, provenance A/H (options.py) -->
-<script src="/tv.js?v=11"></script><script src="/bouchons.js?v=3"></script><script src="/minuteur.js?v=1"></script><!-- vague 3, lot 8 : second paquet (bouchons.js) ; un seul minuteur des barres de progression (minuteur.js) --><!-- registre-20261219 : Lire sur la TV, télécommande, aide et Quoi de neuf (tv.py) -->
+<script src="/horsligne.js?v=2"></script><script src="/options.js?v=23"></script><script src="/mobile.js?v=16"></script><script src="/garder.js?v=11"></script><!-- rapatriement-20261219 : carte « Garder sur le disque » (garder_disque.py) --><!-- portails-20261219 : Regarder / Télécharger, épisodes, tailles, provenance A/H (options.py) -->
+<script src="/tv.js?v=11"></script><script src="/bouchons.js?v=4"></script><script src="/minuteur.js?v=1"></script><!-- vague 3, lot 8 : second paquet (bouchons.js) ; un seul minuteur des barres de progression (minuteur.js) --><!-- registre-20261219 : Lire sur la TV, télécommande, aide et Quoi de neuf (tv.py) -->
 <!-- (lot 8 : tvlg.js dans le second paquet) pwa-tvlg-20261222 : allumer / éteindre la TV LG (tvlg.py ; exécution par la station) -->
 <!-- (lot 8 : salon.js dans le second paquet) idees-vague2-b (26/12) : mode « Salon », télécommande en grand (/#salon) -->
 <!-- assistant-20261219 : Demande à l'assistant (assistant.py), micro, actions TV confirmées -->
-<script src="/notes.js?v=11"></script><!-- notes-20261222 : notes, statut gardé / supprimé, page Gardés (notes.py) -->
-<script src="/vus.js?v=12"></script><!-- pwa-vus-20261222 : état vu / non vu, Mes notes, « Annuler » (vus.py ; écritures sur la box par scripts/vus-appliquer.py) -->
+<script src="/notes.js?v=12"></script><!-- notes-20261222 : notes, statut gardé / supprimé, page Gardés (notes.py) -->
+<script src="/vus.js?v=13"></script><!-- pwa-vus-20261222 : état vu / non vu, Mes notes, « Annuler » (vus.py ; écritures sur la box par scripts/vus-appliquer.py) -->
 <!-- (lot 8 : collec.js dans le second paquet) collections-20261219 : onglet Collections ; Bilan : rétrospective et santé des fichiers (collec.py, retro.py) -->
-<script src="/versions.js?v=3"></script><!-- pwa-versions-20261222 : « Choisir la version » (versions.py) -->
-<script src="/memesaga.js?v=2"></script><script src="/affiche.js?v=9"></script><!-- pwa-suite-20261224 : À la une vivante (bande-annonce locale muette), logos (recap.py) --><!-- pwa-suite-20261224 : récap « Ton année » (recap.py) --><script src="/design.js?v=42"></script><script src="/lisible.js?v=2"></script><script src="/regarder.js?v=8"></script><script src="/serie.js?v=4"></script><script src="/versions_ici.js?v=2"></script><!-- pwa-suite-20261224 (lot A) : fiche d'une série, qualité par saison (serie.py) --><!-- pwa-suite-20261224 : « À ton retour » (retour.py) --><script src="/vitrine.js?v=5"></script><script src="/navigation.js?v=7"></script><script src="/demandes.js?v=4"></script><script src="/accueil.js?v=5"></script><script src="/ce_soir.js?v=3"></script><script src="/heures_enfants.js?v=1"></script><!-- pwa-suite-20261224 (lot 2) : Sorties (sorties.js, sorties_cal.py) --><!-- pwa-suite-20261224 (lot 1) : barre du bas à cinq entrées, Médiathèque, Demandes (navigation.js, mediatheque.py) --><!-- pwa-suite-20261224 (lot 2) : intelligence de la station (intelligence.py) --><!-- pwa-suite-20261224 : accueil vitrine (ordre, tuiles, rayons) --><!-- pwa-suite-20261224 : « Documentaires ARTE » (arte.py) --><!-- pwa-suite-20261224 : « Versions et qualité » (regarder.py) --><!-- pwa-design-20261223b : v=15, puis 16 (lot F ; options 16, mobile 10, tv 9, vus 6) --><!-- design-20261222 : couche de design (jetons, navigation, accueil, fiche…) ; à charger en dernier -->
-<script data-plus-tard src="/suite_avant.js?v=1"></script><script data-plus-tard src="/remote.js?v=6"></script><script data-plus-tard src="/tvlg.js?v=1"></script><script data-plus-tard src="/salon.js?v=1"></script><script data-plus-tard src="/collec.js?v=7"></script><script data-plus-tard src="/notifs.js?v=4"></script><script data-plus-tard src="/gestes.js?v=2"></script><script data-plus-tard src="/dejavu.js?v=1"></script><script data-plus-tard src="/ensemble.js?v=4"></script><script data-plus-tard src="/sorties.js?v=5"></script><script data-plus-tard src="/intel.js?v=4"></script><script data-plus-tard src="/heures_enfants_reglage.js?v=1"></script><script data-plus-tard src="/ou_en_es.js?v=1"></script><script data-plus-tard src="/tv_aide.js?v=2"></script><script data-plus-tard src="/design_suite.js?v=4"></script><script data-plus-tard src="/regarder_feuille.js?v=2"></script><script data-plus-tard src="/affiche_suite.js?v=2"></script><script data-plus-tard src="/apercu.js?v=3"></script><!-- 28/12 : aperçu à l'appui long + retour haptique (apercu.js) --><script data-plus-tard src="/prochains.js?v=2"></script><script data-plus-tard src="/precedemment.js?v=3"></script><script data-plus-tard src="/fiche_claire.js?v=3"></script><!-- 28/12 (session-moonlight) : « Prochains épisodes », « Précédemment dans… », « Ton fichier » au second paquet (fiche déjà ouverte reprise à leur arrivée) --><!-- 28/12 : aide, raccourcis clavier, « Versions et qualité » et « À choisir » (détail), carte home cinéma des Réglages au second paquet (bouchons.js) ; tv_aide avant design_suite avant lexique --><!-- intégration vague 3 (27/12) : feuille « Heures des enfants » et « Où en es-tu ? » au second paquet --><!-- vague 3, lot 8 (26/12) : ne servent pas à l'ouverture (bouchons.js) --><script data-plus-tard src="/retro.js?v=8"></script><script data-plus-tard src="/recap.js?v=1"></script><script data-plus-tard src="/assistant.js?v=8"></script><script data-plus-tard src="/arte.js?v=2"></script><script data-plus-tard src="/retour.js?v=2"></script><script data-plus-tard src="/facon.js?v=2"></script><script data-plus-tard src="/guide.js?v=1"></script><script data-plus-tard src="/voyage.js?v=1"></script><script data-plus-tard src="/gardees.js?v=1"></script><script data-plus-tard src="/lexique_textes.js?v=1"></script><script data-plus-tard src="/lexique.js?v=2"></script><script data-plus-tard src="/push.js?v=2"></script><script data-plus-tard src="/signaler.js?v=1"></script><script data-plus-tard src="/sante.js?v=3"></script><script data-plus-tard src="/chaine.js?v=1"></script><script data-plus-tard src="/progression.js?v=2"></script><script data-plus-tard src="/mes_disques.js?v=2"></script><script data-plus-tard src="/suite_apres.js?v=1"></script><!-- pwa-suite-20261224 (lot 4) : chargés après l'ouverture (paquet-suite.js) : Bilan, récap, assistant, ARTE, « À ton retour » -->
+<script src="/versions.js?v=4"></script><!-- pwa-versions-20261222 : « Choisir la version » (versions.py) -->
+<script src="/memesaga.js?v=2"></script><script src="/affiche.js?v=10"></script><!-- pwa-suite-20261224 : À la une vivante (bande-annonce locale muette), logos (recap.py) --><!-- pwa-suite-20261224 : récap « Ton année » (recap.py) --><script src="/design.js?v=43"></script><script src="/lisible.js?v=2"></script><script src="/regarder.js?v=9"></script><script src="/serie.js?v=4"></script><script src="/versions_ici.js?v=3"></script><!-- pwa-suite-20261224 (lot A) : fiche d'une série, qualité par saison (serie.py) --><!-- pwa-suite-20261224 : « À ton retour » (retour.py) --><script src="/vitrine.js?v=5"></script><script src="/navigation.js?v=7"></script><script src="/demandes.js?v=5"></script><script src="/accueil.js?v=5"></script><script src="/ce_soir.js?v=3"></script><script src="/heures_enfants.js?v=1"></script><!-- pwa-suite-20261224 (lot 2) : Sorties (sorties.js, sorties_cal.py) --><!-- pwa-suite-20261224 (lot 1) : barre du bas à cinq entrées, Médiathèque, Demandes (navigation.js, mediatheque.py) --><!-- pwa-suite-20261224 (lot 2) : intelligence de la station (intelligence.py) --><!-- pwa-suite-20261224 : accueil vitrine (ordre, tuiles, rayons) --><!-- pwa-suite-20261224 : « Documentaires ARTE » (arte.py) --><!-- pwa-suite-20261224 : « Versions et qualité » (regarder.py) --><!-- pwa-design-20261223b : v=15, puis 16 (lot F ; options 16, mobile 10, tv 9, vus 6) --><!-- design-20261222 : couche de design (jetons, navigation, accueil, fiche…) ; à charger en dernier -->
+<script data-plus-tard src="/suite_avant.js?v=1"></script><script data-plus-tard src="/remote.js?v=7"></script><script data-plus-tard src="/tvlg.js?v=2"></script><script data-plus-tard src="/salon.js?v=1"></script><script data-plus-tard src="/collec.js?v=7"></script><script data-plus-tard src="/notifs.js?v=5"></script><script data-plus-tard src="/gestes.js?v=3"></script><script data-plus-tard src="/dejavu.js?v=2"></script><script data-plus-tard src="/ensemble.js?v=4"></script><script data-plus-tard src="/sorties.js?v=5"></script><script data-plus-tard src="/intel.js?v=4"></script><script data-plus-tard src="/heures_enfants_reglage.js?v=1"></script><script data-plus-tard src="/ou_en_es.js?v=1"></script><script data-plus-tard src="/tv_aide.js?v=2"></script><script data-plus-tard src="/design_suite.js?v=5"></script><script data-plus-tard src="/regarder_feuille.js?v=3"></script><script data-plus-tard src="/affiche_suite.js?v=2"></script><script data-plus-tard src="/apercu.js?v=3"></script><!-- 28/12 : aperçu à l'appui long + retour haptique (apercu.js) --><script data-plus-tard src="/prochains.js?v=2"></script><script data-plus-tard src="/precedemment.js?v=3"></script><script data-plus-tard src="/fiche_claire.js?v=3"></script><!-- 28/12 (session-moonlight) : « Prochains épisodes », « Précédemment dans… », « Ton fichier » au second paquet (fiche déjà ouverte reprise à leur arrivée) --><!-- 28/12 : aide, raccourcis clavier, « Versions et qualité » et « À choisir » (détail), carte home cinéma des Réglages au second paquet (bouchons.js) ; tv_aide avant design_suite avant lexique --><!-- intégration vague 3 (27/12) : feuille « Heures des enfants » et « Où en es-tu ? » au second paquet --><!-- vague 3, lot 8 (26/12) : ne servent pas à l'ouverture (bouchons.js) --><script data-plus-tard src="/retro.js?v=9"></script><script data-plus-tard src="/recap.js?v=2"></script><script data-plus-tard src="/assistant.js?v=9"></script><script data-plus-tard src="/arte.js?v=2"></script><script data-plus-tard src="/retour.js?v=2"></script><script data-plus-tard src="/facon.js?v=2"></script><script data-plus-tard src="/guide.js?v=1"></script><script data-plus-tard src="/voyage.js?v=1"></script><script data-plus-tard src="/gardees.js?v=1"></script><script data-plus-tard src="/lexique_textes.js?v=1"></script><script data-plus-tard src="/lexique.js?v=2"></script><script data-plus-tard src="/push.js?v=2"></script><script data-plus-tard src="/signaler.js?v=1"></script><script data-plus-tard src="/sante.js?v=3"></script><script data-plus-tard src="/chaine.js?v=1"></script><script data-plus-tard src="/progression.js?v=2"></script><script data-plus-tard src="/mes_disques.js?v=3"></script><script data-plus-tard src="/suite_apres.js?v=1"></script><!-- pwa-suite-20261224 (lot 4) : chargés après l'ouverture (paquet-suite.js) : Bilan, récap, assistant, ARTE, « À ton retour » -->
 </body>
 </html>

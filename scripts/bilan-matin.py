@@ -23,6 +23,9 @@ posent sur le sujet « media-nuit » pendant les heures calmes (scripts/nuit_cal
 Paragraphe « Chaîne » (bilan-chaine-20261228, administrateur seul, une ligne) : délai médian entre le fichier rangé et son sous-titre français
 sur 7 jours (scripts/delais-chaine.py), la même mesure 7 jours plus tôt quand elle a été gardée (/var/lib/media-bilan-matin/chaine/, écrite
 à l'envoi seulement), et la couverture des sous-titres français (rapport de scripts/st-couverture.py : conformes, en repli, en manque).
+Tâches installées le 29/12/2026 (minuteries-finitions-20261229, administrateur seul, dans « Aussi ») : le lot de nuit des pistes par défaut
+(résumé écrit par scripts/qualite/pistes-defaut-corriger.py --nuit : corrigées cette nuit, restantes ; un échec de vérification part dans
+« À voir sans urgence ») et la traduction de jour des sous-titres (passages notés par scripts/st-traduire-nuit.py --jour, 24 h).
 Catégorie (table lib_commun.FAMILLES, famille « rapports ») : « rapport » (priorité 2) si tout va bien, « à voir » (3) s'il y a quelque chose à regarder.
 Jamais : aucune requête vers la box, aucune action sur les applis, aucun secret affiché. Historique : /var/lib/media-bilan-matin/historique.md.
 """
@@ -633,6 +636,84 @@ def chaine_matin(maintenant, ecrire=False):
     return out
 
 
+# ------------------------------------------------------------------------------------------------ tâches installées le 29/12/2026
+# minuteries-finitions-20261229 : media-pistes-defaut-lot (05:25) et media-st-traduire-jour (10:05, 12:05, 14:05). LECTURE SEULE de leurs
+# fichiers d'état ; les textes qu'ils contiennent sont des données : seuls des nombres et des raisons connues passent dans le bilan.
+PISTES_RESUME = os.environ.get("BILAN_MATIN_PISTES", "/var/lib/media-pistes-defaut/corriger-resume.json")
+PISTES_AGE_MAX_H = 20                    # lot de 05:25 lu à 07:30 ; au-delà, le résumé est celui d'une autre nuit : rien n'est dit
+TRADUCTION_ETAT = os.environ.get("BILAN_MATIN_ST_TRADUIRE", "/var/lib/media-st-traduire/etat.json")
+TRADUCTION_JOUR_H = 24                   # passages de jour de la veille (10:05, 12:05, 14:05) vus du bilan de 07:30
+
+
+def _entier(v):
+    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else 0
+
+
+def pistes_defaut_nuit(maintenant, fichier=None):
+    """Résumé du lot de nuit des pistes par défaut (corriger-resume.json, écrit par pistes-defaut-corriger.py à la fin de chaque
+    --appliquer) -> {"ligne": str, "echec": bool} ou None : fichier absent ou illisible, passage à la main (pas le lot de nuit), résumé de
+    plus de PISTES_AGE_MAX_H heures, ou rien à dire (rien à corriger, rien en attente). Pure, jamais d'exception."""
+    j = lire_json(fichier or PISTES_RESUME)
+    if not isinstance(j, dict) or j.get("nuit") is not True:
+        return None
+    try:
+        age = maintenant - datetime.datetime.fromisoformat(str(j.get("horodatage"))).timestamp()
+    except (ValueError, TypeError, OverflowError):
+        return None
+    if not 0 <= age <= PISTES_AGE_MAX_H * 3600:
+        return None
+    corriges, refus, echecs = _entier(j.get("corriges")), _entier(j.get("refus")), _entier(j.get("echecs"))
+    restants = j.get("restants") if isinstance(j.get("restants"), int) and not isinstance(j.get("restants"), bool) and j["restants"] >= 0 else None
+    saute, box = bool(j.get("saute")), j.get("saute") == "la box lit"
+    echec = bool(echecs) or j.get("code") == 1
+    faites = "%s cette nuit" % pluriel(corriges, "vidéo corrigée", "vidéos corrigées") + (
+        ", %s par une garde" % pluriel(refus, "refusée", "refusées") if refus else "")
+    if echec:
+        if echecs:
+            t = "%s, %s, lot arrêté" % (faites, pluriel(echecs, "échec de vérification", "échecs de vérification"))
+        else:
+            t = "lot de nuit en échec avant toute écriture (sonde de la box anormale)" if saute and not corriges else "%s, lot en échec" % faites
+    elif saute and not corriges:
+        t = "lot de nuit sauté (la box lisait)" if box else "lot de nuit sauté"
+    elif not (corriges or refus):
+        if not restants:
+            return None
+        t = "aucune vidéo corrigée cette nuit"
+    else:
+        t = faites + (", arrêté en route (la box lisait)" if box else "")
+    if restants is not None and (restants or corriges):
+        t += ", %s" % (pluriel(restants, "restante", "restantes") if restants else "plus aucune à corriger")
+    if j.get("cache"):
+        t += " ; cache non rafraîchi"
+    return {"ligne": "pistes par défaut : " + t, "echec": echec}
+
+
+def traduction_jour(maintenant, fichier=None):
+    """Passages de jour de la traduction des sous-titres (liste « jour » de l'état de st-traduire-nuit.py) des TRADUCTION_JOUR_H dernières
+    heures -> « traduction de jour : … » ou None (aucun passage noté, ou rien de traduit ni d'échoué). Les titres en échec sont dits par
+    le bilan des traductions de 07:05 : ici, des nombres seulement. Pure, jamais d'exception."""
+    j = lire_json(fichier or TRADUCTION_ETAT)
+    ps = [p for p in (j.get("jour") if isinstance(j, dict) else None) or []
+          if isinstance(p, dict) and isinstance(p.get("quand"), (int, float)) and 0 <= maintenant - p["quand"] <= TRADUCTION_JOUR_H * 3600]
+    faits = sum(_entier(p.get("faits")) for p in ps)
+    echecs = sum(len(p["echecs"]) for p in ps if isinstance(p.get("echecs"), list))
+    if not (faits or echecs):
+        return None
+    return "traduction de jour : %s en %s (24 h)%s" % (pluriel(faits, "sous-titre traduit", "sous-titres traduits"), pluriel(len(ps), "passage"),
+                                                       ", %s" % pluriel(echecs, "échec") if echecs else "")
+
+
+def taches_29(maintenant):
+    """Faits des deux tâches installées le 29/12/2026 : {"pistes": … ou None, "traduction_jour": … ou None}. Jamais d'exception."""
+    out = {}
+    for cle, f in (("pistes", lambda: pistes_defaut_nuit(maintenant)), ("traduction_jour", lambda: traduction_jour(maintenant))):
+        try:
+            out[cle] = f()
+        except Exception:
+            out[cle] = None
+    return out
+
+
 def duree_chaine(s):
     """« 45 min », « 21 h », « 3 j » (arrondi : un ordre de grandeur suffit au bilan)."""
     s = max(0, int(s))
@@ -686,6 +767,7 @@ def collecter(debut, fin, maintenant=None, sans=()):
     except Exception:
         d["lancements"] = None
     d["chaine"] = chaine_matin(maintenant, CHAINE_ECRIRE[0])  # bilan-chaine-20261228 (hors de sante(), comme « lancements »)
+    d["taches_29"] = taches_29(maintenant)                    # minuteries-finitions-20261229 : lot des pistes par défaut, traduction de jour
     return d
 
 
@@ -1193,6 +1275,10 @@ def partie_admin(d, hier, aujourdhui):
         avoir.append(d["sante"]["chaine_nuit"])
     avoir += [x for x in (d.get("sante") or {}).get("rattrapage") or [] if x not in avoir]   # socle-20261224 (constat 12)
     avoir += [x for x in avoir_controles((d.get("sante") or {}).get("controle")) if x not in avoir]   # audits-20261227 (reprise)
+    t29 = d.get("taches_29") or {}                                                      # minuteries-finitions-20261229
+    pistes = t29.get("pistes") or {}
+    if pistes.get("ligne") and pistes.get("echec") and pistes["ligne"] not in avoir:    # échec de vérification du lot : à voir ; sinon « Aussi »
+        avoir.append(pistes["ligne"])
     avoir = ranger_avoir(avoir)                                                         # coherence-20261225 : ordre et regroupement
     if (d.get("sante") or {}).get("plafond_nuit"):                                      # coherence-20261225 : ligne du plafond (perdue au bilan par profil)
         L.append((d["sante"]["plafond_nuit"] + ".", 3))
@@ -1222,6 +1308,10 @@ def partie_admin(d, hier, aujourdhui):
     lancements = ligne_lancements(d.get("lancements"))    # audits-20261227 (M16) : charge de fond, dite à l'administrateur seul
     if dire_lancements(lancements, mem, nouv, hier, aujourdhui):   # audits-20261227 (reprise) : seulement si neuf, changé, ou chaque semaine
         aussi.append(lancements)
+    if pistes.get("ligne") and not pistes.get("echec"):   # minuteries-finitions-20261229 : nombres de la nuit, sans action à faire
+        aussi.append(pistes["ligne"])
+    if t29.get("traduction_jour"):
+        aussi.append(t29["traduction_jour"])
     if aussi:
         L.append(("Aussi : %s." % " ; ".join(aussi), 7))
     if ligne_chaine(d.get("chaine")):                     # bilan-chaine-20261228 : délai rangé / sous-titres français et couverture, une ligne ;

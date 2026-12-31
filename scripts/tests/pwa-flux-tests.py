@@ -398,7 +398,7 @@ try:
           and "Mieux : la version mobile" not in js)
     verif("conseil neutre pour un fichier lourd", "télécharge-le dans VLC pour le regarder hors connexion" in js and "télécharge-le dans VLC pour le regarder hors connexion" in vl)
     sw = open(os.path.join(APP, "sw.js"), encoding="utf-8").read()
-    verif("sw.js : cache incrémenté (v21 ou plus)", any('CACHE = "demandes-v%d"' % n in sw for n in range(21, 99)))
+    verif("sw.js : cache incrémenté (v21 ou plus)", any('CACHE = "demandes-v%d"' % n in sw for n in range(21, 1000)))
     verif("serveur.py : arrêt propre sur SIGTERM", "signal.signal(signal.SIGTERM, arret_propre)" in src)
 finally:
     porte.send_signal(signal.SIGTERM)

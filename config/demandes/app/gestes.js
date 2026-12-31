@@ -100,7 +100,7 @@ async function charger(){
   v.innerHTML=`<p class="ge-n">Ce que tu as écarté ou demandé en plus, pour ce profil.</p>`+(G.length?bl("Pas pour toi",L_(d.ecartes),0)+bl("Plus comme ça",L_(d.voulus),n)
     :`<div class="nc-vide">${I("heart")}<b>Rien d'écarté</b><span>Garde le doigt sur une affiche, puis touche « Pas pour moi ». Le titre ne te sera plus proposé.</span></div>`)}
 v.addEventListener("click",async e=>{
-  if(e.target.closest("[data-ge-re]"))return charger();
+  if(e.target.closest("[data-ge-re]"))return charger().then(()=>{if(v.querySelector("[data-ge-re]"))msg("Toujours pas lisible : réessaie dans un moment.","err")});   /* 29/12 : plus d'appui muet */
   const b=e.target.closest("[data-ge-an]");if(!b)return;const x=G[+b.dataset.geAn];if(!x)return;b.disabled=true;
   const o=x.sorte==="titre"?{type:x.type,tmdb:x.tmdb}:null;
   if(await geste(x.sorte==="titre"?{sorte:"titre",cle:x.cle,nom:x.nom,geste:"annuler"}:{sorte:x.sorte,valeur:x.valeur,geste:"annuler"},o))charger();else b.disabled=false});

@@ -52,7 +52,7 @@ const act=$("#d-actions");
 if(act){let b=$("#nc-cloche");if(!b){b=document.createElement("button");b.type="button";b.id="nc-cloche";b.title="Notifications";b.innerHTML=I("bell");act.insertBefore(b,act.firstChild)}b.addEventListener("click",()=>aller("notifications"))}   /* lot 8 : la cloche posée à l'ouverture par bouchons.js est reprise */
 function pastille(n){
   NON=Math.max(0,+n||0);const b=$("#nc-cloche");
-  if(b){b.setAttribute("aria-label",NON?`Notifications : ${NON} nouvelle${NON>1?"s":""}`:"Notifications");let s=b.querySelector(".nc-n");
+  if(b){{const al=NON?`Notifications : ${NON} nouvelle${NON>1?"s":""}`:"Notifications";if(b.getAttribute("aria-label")!==al)b.setAttribute("aria-label",al)}   /* 29/12 : pas d'écriture si rien ne change (0 écriture au repos) */let s=b.querySelector(".nc-n");
     if(!NON){if(s)s.remove()}else{if(!s){s=document.createElement("span");s.className="nc-n";s.setAttribute("aria-hidden","true");b.appendChild(s)}s.textContent=NON>99?"99+":NON}}
   window.ncPastille&&window.ncPastille();
 }
@@ -119,7 +119,7 @@ function rendre(){
 async function charger(dep){
   const c=++CHARGE;if(!dep&&!G.length)$("#nc-c").textContent="Chargement…";
   const d=await demander("/w/notifications?depuis="+(dep||0));if(c!==CHARGE)return;
-  if(!d){if(!G.length){$("#nc-c").textContent="";$("#nc-liste").innerHTML=`<div class="nc-vide">${I("bell")}<b>Pas lisible pour l'instant</b><button type="button" class="nc-lien" id="nc-re">Réessayer</button></div>`}return}
+  if(!d){if(!G.length){$("#nc-c").textContent="";$("#nc-liste").innerHTML=`<div class="nc-vide">${I("bell")}<b>Pas lisible pour l'instant</b><button type="button" class="nc-lien" id="nc-re">Réessayer</button></div>`}else if(dep)msg("Pas lisible pour l'instant : réessaie dans un moment.","err");return}   /* 29/12 : « Afficher plus » ne reste plus muet */
   compteurs(d);SUITE=typeof d.suite==="number"&&!HORS_NC?d.suite:null;
   if(dep){for(const j of L_(d.groupes)){const f=G[G.length-1];if(f&&f.jour===j.jour)f.items=L_(f.items).concat(L_(j.items));else G.push(j)}}else G=L_(d.groupes);
   if(document.body.dataset.vue==="notifications"){rendre();ouvert()}}
@@ -131,7 +131,7 @@ function marquer(x,el){
   LUS=Math.max(0,LUS-ids.length);dire();
   lu({ids}).then(ok=>{if(!ok){L.forEach(y=>{if(ids.includes(y.id))y.lu=false});x.lu=false;LUS+=ids.length;if(document.body.dataset.vue==="notifications")rendre()}})}
 vN.addEventListener("click",async e=>{
-  if(e.target.closest("#nc-re"))return charger(0);
+  if(e.target.closest("#nc-re"))return charger(0).then(()=>{if(document.getElementById("nc-re"))msg("Toujours pas lisible : réessaie dans un moment.","err")});   /* 29/12 : plus d'appui muet */
   if(e.target.closest("#nc-suite"))return charger(SUITE);
   if(e.target.closest("#nc-reg")){if(window.pushReglages)window.pushReglages();return}
   if(e.target.closest("#nc-tout")){const b=$("#nc-tout");b.disabled=true;const ok=await lu({tout:true});b.disabled=false;

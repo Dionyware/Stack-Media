@@ -390,7 +390,8 @@ async function marquerJusqua(o,s,e){
   if(!ids.length){msg((R[0]&&R[0].message)||"Refusé.","err");return}
   const n=ids.length,rate=L.length-n;
   annulable(`${n} épisode${n>1?"s":""} marqué${n>1?"s":""} vu${n>1?"s":""} jusqu'à l'épisode ${e}${rate?` (${rate} non envoyé${rate>1?"s":""})`:""} · envoyé à la télé dès qu'elle est libre.`,async()=>{
-    await parPaquets(ids,i=>post("/w/vus/annuler",{id:i}));
+    const A=await parPaquets(ids,i=>post("/w/vus/annuler",{id:i}));
+    if(A.every(r=>r&&r.ok===false)){msg("Échec : l'annulation n'a pas abouti, réessaie.","err");return}   /* 29/12 : plus de « Annulé. » quand rien n'est parti */
     msg("Annulé.","ok");if(FI){FI.d=await lireEtat(o,true);majLigne();decorerEpisodes();suivre()}
   });
   if(FI){FI.d=await lireEtat(o,true);majLigne();decorerEpisodes();suivre()}
@@ -441,7 +442,7 @@ async function masquer(o,ou,retirer){
   const r=await post("/w/vus/masquer",{type:o.type,tmdb:+o.tmdb,ou,titre:o.titre||"",retirer:!!retirer});
   if(!r.ok){msg(r.message||"Échec","err");return}
   await chargerMasques();
-  if(!retirer)annulable(r.message,async()=>{await post("/w/vus/masquer",{type:o.type,tmdb:+o.tmdb,ou,retirer:true});await chargerMasques();msg("Remis.","ok")});
+  if(!retirer)annulable(r.message,async()=>{const x=await post("/w/vus/masquer",{type:o.type,tmdb:+o.tmdb,ou,retirer:true});await chargerMasques();if(x&&x.ok===false)msg(x.message||"Échec : pas remis.","err");else msg("Remis.","ok")});   /* 29/12 : plus de « Remis. » sur un échec */
   else msg(r.message,"ok");
 }
 
@@ -547,7 +548,7 @@ function creerMN(){
     const fi=e.target.closest(".mn-ligne [data-mnfiche]");
     if(fi){const o=MNDATA[+fi.closest(".mn-ligne").dataset.i];MN.close();ouvrirFiche({type:o.type,tmdb:o.tmdb,titre:o.titre,annee:o.annee,poster:o.poster,_m:"mesnotes"});return}
     const rm=e.target.closest("[data-remettre]");
-    if(rm){const [t,m]=rm.dataset.remettre.split(":");rm.disabled=true;await masquer({type:t,tmdb:+m},rm.dataset.ou,true);return}
+    if(rm){const [t,m]=rm.dataset.remettre.split(":");rm.disabled=true;await masquer({type:t,tmdb:+m},rm.dataset.ou,true);if(rm.isConnected)rm.disabled=false;return}   /* 29/12 : échec -> le bouton se réarme */
   });
   MN.querySelector("#mn-q").addEventListener("input",e=>{MNF.q=e.target.value;rendreMN()});
   MN.querySelector("#mn-tri").addEventListener("change",e=>{MNF.tri=e.target.value;rendreMN()});

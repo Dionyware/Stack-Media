@@ -62,10 +62,20 @@ def log(m):
     CTX["log"]("portail : " + m)
 
 
+def cle_profil(cle):
+    """pwa-suite-20261224 : un cache par profil de données (un adulte ne voit pas la liste d'un autre).
+    revue-code 29/12 (constat 18) : le profil de la requête, quel que soit son filtre : deux profils enfants n'ont plus le même cache
+    (avant : _dp("parent"), qui ne voyait que les adultes). Titulaire et « enfants » : clé nue, inchangée (celle du fil de fond)."""
+    if cle.startswith(("vitrine", "reprendre", "ma-liste", "calendrier", "sagas", "chercher")):
+        f = sys.modules.get("foyer")
+        q = f.qui() if f else None
+        if q and q not in ("parent", "enfants"):
+            return "%s@%s" % (cle, q)
+    return cle
+
+
 def memo(cle, ttl, f):
-    q = _dp("parent") if cle.startswith(("vitrine", "reprendre", "ma-liste", "calendrier", "sagas", "chercher")) else None
-    if q and q not in ("parent", "enfants"):
-        cle = "%s@%s" % (cle, q)       # pwa-suite-20261224 : un cache par profil de données (un adulte ne voit pas la liste d'un autre)
+    cle = cle_profil(cle)
     c = _MEMO.get(cle)
     if c and time.time() - c[0] < ttl:
         return c[1]
@@ -512,6 +522,10 @@ def _id(x):
 
 
 def vitrine(profil):
+    if cle_profil("vitrine:" + profil) != "vitrine:" + profil:
+        # revue-code 29/12 (constat 2) : la vitrine précalculée par le fil de fond est celle du titulaire (ses goûts, son historique) ; un autre
+        # profil de données (second adulte, second enfant) a la sienne, calculée à la demande et gardée 5 min sous sa propre clé
+        return memo("vitrine:" + profil, 300, lambda: _vitrine(profil))
     _ACCES[profil] = time.time()
     c = _MEMO.get("vitrine:" + profil)
     if c and time.time() - c[0] < 900:          # le fil de fond la recalcule toutes les 5 min tant que la page sert
@@ -1552,7 +1566,7 @@ def _calendrier(profil):
     # Ma liste (sorties-20261219) : titres à voir plus tard pas encore demandés, avec leurs jalons en cache
     so = sys.modules.get("sorties")
     deja = {(e["type"], e["tmdb"]) for e in evts}
-    for x in (liste_lire().get(profil) or []) if so else []:
+    for x in (liste_lire().get(_dp(profil)) or []) if so else []:      # revue-code 29/12 (constat 3) : liste du profil de données, comme _ma_liste
         genre, tmdb = x.get("type"), int(x.get("tmdb") or 0) if str(x.get("tmdb", "")).isdigit() else 0
         if genre not in ("movie", "tv") or not tmdb or (genre, tmdb) in deja:
             continue

@@ -273,7 +273,9 @@ window.carteGarder=function(el,o,d){
 };
 
 document.addEventListener("click",async ev=>{
-  const b=ev.target.closest('[data-g="garder"],[data-g="garder-ep"],[data-g="retour"]');if(!b||!CTX)return;   // parcours-20261227 : « Pas pour moi » (gestes.js) porte aussi data-g ; il ouvrait « Garder sur le disque ? »
+  const b=ev.target.closest('[data-g="garder"],[data-g="garder-ep"],[data-g="retour"]');if(!b)return;
+  if(!CTX){ev.preventDefault();window.journalAppui&&window.journalAppui("garder.js : fiche sans contexte ("+b.dataset.g+")");typeof msg==="function"&&msg("La fiche se met à jour : touche encore une fois dans un instant.","err");return}   // 29/12 : plus de sortie silencieuse (appui « sans effet »)
+  // parcours-20261227 : « Pas pour moi » (gestes.js) porte aussi data-g ; il ouvrait « Garder sur le disque ? »
   ev.preventDefault();
   const C0=CTX,a=b.dataset.g,nom=C0.titre||"ce titre";           // lot Fiable : le titre touché et confirmé, même si la fiche est refaite ou fermée pendant la confirmation
   let r=null,epT=null;
@@ -286,7 +288,7 @@ document.addEventListener("click",async ev=>{
     if(!await confirmerPage(`Garder « ${nom} » S${String(c.saison).padStart(2,"0")}E${String(c.episode).padStart(2,"0")} sur le disque ?\n${f&&f.taille_txt?f.taille_txt+". ":""}Copie à l'identique, vérifiée ; elle se met en pause pendant les lectures sur la télé.`))return;
     epT=c.episode;r=await poster(c,"garder",b);
   }else{
-    const s=await j(url(C0)).catch(()=>({}));
+    const s=await Promise.race([j(url(C0)).catch(()=>({})),new Promise(r=>setTimeout(()=>r({}),2000))]);   // 29/12 : la confirmation s'ouvre au plus tard après 2 s, même si la taille ne revient pas (iPhone : « pas de confirmation »)
     const t=s.taille_txt?`${s.taille_txt}, ${s.duree_txt||""}`:"";
     if(!await confirmerPage(`Garder « ${nom} »${C0.type==="tv"?" (saison "+C0.saison+")":""} sur le disque ?\n${t?t+"\n":""}Copie à l'identique, vérifiée ; elle se met en pause pendant les lectures sur la télé.`))return;
     r=await poster(C0,"garder",b);

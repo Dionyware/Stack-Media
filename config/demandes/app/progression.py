@@ -24,6 +24,7 @@ Profil Enfants : le filtre commun (filtre_enfants.garde et .filtrer) s'applique 
 import re, sys, threading, time
 
 import trident   # trident-textes-20261229 : textes du cas « arrivé, bloqué, titre du Trident » (lecture seule)
+import trident_fusion   # trident-bouton-20261229 : état de la demande « Fusionner » (lecture des états de la station)
 _VERROU = threading.Lock()                          # revue 27/12 : _DEBIT et _MES partagés entre les fils du serveur
 
 CTX = {}
@@ -335,8 +336,9 @@ def _trident(genre, t, lignes, g):
     if not g or g.get("etape") != "bloque" or not isinstance(t, dict):
         return None
     ch = [t.get("path"), (t.get("movieFile") or {}).get("path") if isinstance(t.get("movieFile"), dict) else None]
-    return trident.texte(genre, t.get("id"), [q.get("downloadId") for q in lignes], any(isinstance(c, str) and "trident" in c.lower() for c in ch),
-                         (g.get("blocage") or {}).get("depuis_s"))
+    ids = [q.get("downloadId") for q in lignes]
+    tr = trident.texte(genre, t.get("id"), ids, any(isinstance(c, str) and "trident" in c.lower() for c in ch), (g.get("blocage") or {}).get("depuis_s"))
+    return trident_fusion.completer(tr, genre, t.get("id"), ids)   # trident-bouton-20261229 : état de la demande « Fusionner », si l'unité est installée
 
 
 def calcul(genre, t, file_, mesure=None):

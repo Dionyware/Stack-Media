@@ -318,6 +318,24 @@ def riche():
 _CACHE = {}
 
 
+def lecture_enfants(e):
+    """Revue de code (titre_court, 29/12) : profil Enfants : le titre en lecture n'est montré que s'il est connu (TMDb) ET permis (tv.titre_ok_enfants).
+    Sinon (titre adulte, ou Kodi n'a pas rendu l'élément : titre brut de tv.etat sans numéro, que le filtre commun ne sait pas juger) : titre,
+    sous-titre, affiche et numéro retirés, l'écran affiche « Lecture en cours » ; les commandes (pause, pistes, volume) restent. Copie : le cache
+    de riche() n'est jamais modifié."""
+    L = e.get("lecture") if isinstance(e, dict) else None
+    if not L:
+        return e
+    try:
+        if L.get("tmdb") and L.get("genre") in ("movie", "tv") and mod("tv").titre_ok_enfants(L["genre"], int(L["tmdb"]), L.get("titre_court") or ""):
+            return e
+    except Exception:
+        pass
+    L2 = {k: v for k, v in L.items() if k not in ("titre", "titre_court", "sous_titre", "affiche", "tmdb", "genre", "serie", "type")}
+    L2.update(titre="Lecture en cours", titre_court="Lecture en cours", sous_titre="")
+    return dict(e, lecture=L2)
+
+
 # ---------------------------------------------------------------- IA : règles, liste blanche, validation
 ACTIONS = {
     "touche": {"direction": TOUCHES},
@@ -983,7 +1001,9 @@ def route(h, meth, chemin):
     tv = mod("tv")
     try:
         if meth == "GET" and chemin == "/w/tv/riche":
-            h.envoyer(200, riche())
+            fe = sys.modules.get("filtre_enfants")
+            e = riche()
+            h.envoyer(200, lecture_enfants(e) if (fe.actif(h) if fe else h.profil_impose() == "enfants") else e)
             return True
         if meth != "POST" or not tv.csrf_ok(h):
             h.envoyer(403 if meth == "POST" else 405, {"ok": False, "message": "requête refusée"})

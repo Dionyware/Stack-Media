@@ -39,7 +39,7 @@ echo "### A3. création et contrôle d'une étiquette"
 "${G[@]}" init -q "$W/depot"; "${G[@]}" -C "$W/depot" commit -q --allow-empty -m v1
 verif "création signée" ep_creer "$W/depot" kit-v2026.12.24 "$W/cle-autorisee" "Notes A3"
 verif "contrôle (signature + identité noreply)" ep_controler "$W/depot" kit-v2026.12.24 "$W/signataires"
-verif "identité = adresse noreply" test "$(git -C "$W/depot" for-each-ref --format='%(taggeremail)' refs/tags/kit-v2026.12.24)" = "<jmorin-info@users.noreply.github.com>"
+verif "identité = adresse noreply" test "$(git -C "$W/depot" for-each-ref --format='%(taggeremail)' refs/tags/kit-v2026.12.24)" = "<285911276+Dionyware@users.noreply.github.com>"
 rc=0; ep_creer "$W/depot" kit-v2026.12.24 "$W/cle-autorisee" "x" 2>/dev/null || rc=$?; verif "nom déjà pris : jamais réutilisé (rc=$rc)" test "$rc" = 3
 rc=0; ep_creer "$W/depot" main "$W/cle-autorisee" "x" 2>/dev/null || rc=$?; verif "nom hors forme kit-v… refusé (rc=$rc)" test "$rc" = 2
 ep_creer "$W/depot" kit-v2026.12.24.1 "$W/cle-pirate" "pirate"
@@ -88,8 +88,8 @@ else
   SHA1=$(git ls-remote "$W/origine.git" refs/tags/kit-v2026.12.24 | cut -f1)
   "${G[@]}" clone -q --branch kit-v2026.12.24 "$W/origine.git" "$W/verif"
   verif "git verify-tag avec les signataires de la copie" git -C "$W/verif" -c gpg.ssh.allowedSignersFile="$W/verif/installation/serveur/signataires-autorises" verify-tag kit-v2026.12.24
-  verif "identité de l'étiquette = noreply" test "$(git -C "$W/verif" for-each-ref --format='%(taggeremail)' refs/tags/kit-v2026.12.24)" = "<jmorin-info@users.noreply.github.com>"
-  verif "aucune autre adresse dans l'objet étiquette" bash -c "! git -C '$W/verif' cat-file tag kit-v2026.12.24 | grep -E '@' | grep -v 'jmorin-info@users.noreply.github.com'"
+  verif "identité de l'étiquette = noreply" test "$(git -C "$W/verif" for-each-ref --format='%(taggeremail)' refs/tags/kit-v2026.12.24)" = "<285911276+Dionyware@users.noreply.github.com>"
+  verif "aucune autre adresse dans l'objet étiquette" bash -c "! git -C '$W/verif' cat-file tag kit-v2026.12.24 | grep -E '@' | grep -v '285911276+Dionyware@users.noreply.github.com'"
 
   echo "### B5. --appliquer sans changement : aucune nouvelle étiquette"
   rc=$(pub "$W/copie" "" --appliquer)
@@ -97,8 +97,14 @@ else
   verif "une seule étiquette en ligne" test "$(distantes | wc -l)" = 1
 
   echo "### B6. deuxième version le même jour (autre copie) : suffixe .1, la première ne bouge pas"
+  # la publication repart de la tête en ligne (commits-directs-20261229) : un commit fait directement sur l'origine donne à la copie neuve
+  # une vraie différence à publier (sinon les deux versions désigneraient le même commit, sans notes à montrer en B7)
+  "${G[@]}" clone -q "$W/origine.git" "$W/direct"; echo "ajout direct" >> "$W/direct/README.md"
+  "${G[@]}" -C "$W/direct" commit -qam "commit direct"; "${G[@]}" -C "$W/direct" push -q origin HEAD:main
+  DIRECT=$(git -C "$W/direct" rev-parse HEAD)
   rc=$(pub "$W/copie2" "" --appliquer)
   verif "code 0 (rc=$rc)" test "$rc" = 0
+  verif "commit direct gardé dans l'historique publié" git -C "$W/origine.git" merge-base --is-ancestor "$DIRECT" main
   verif "kit-v2026.12.24.1 en ligne" grep -q "refs/tags/kit-v2026.12.24.1$" <(distantes)
   verif "kit-v2026.12.24 inchangée" test "$(git ls-remote "$W/origine.git" refs/tags/kit-v2026.12.24 | cut -f1)" = "$SHA1"
 

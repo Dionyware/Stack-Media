@@ -83,13 +83,16 @@ function ranger(L){
 }
 
 /* ---------- une carte ---------- */
+const tfEtat=tr=>{const f=tr&&tr.fusion;return f&&typeof f==="object"?T(f.libelle):""};   /* trident-bouton-20261229 : « Fusion demandée », « Fusionné », « Échec »… */
+/* Trident arrivé, fusion possible : bonne nouvelle qui attend une décision : doré, pas rouge ; rouge si la fusion a échoué */
+const tfAtt=d=>T(d.code)==="bloque"&&!!d.trident&&!!T(d.trident.court)&&!(d.trident.fusion&&typeof d.trident.fusion==="object"&&d.trident.fusion.etat==="erreur");
 function phrase(d,g){
   const c=T(d.code),mieux=d.amelioration===true,v=vifDe(d,g);
   if(v){
     if(v.etape==="route")return {t:`En route vers chez toi · ${pctV(v)} %`,s:[T(v.reste),mieux?"meilleure version, déjà regardable":""].filter(Boolean).join(" · ")};
     if(v.etape==="import")return {t:"Rangement chez toi · 100 %",s:"plus que quelques minutes"};
     if(v.etape==="attente")return mieux?{t:"Meilleure version demandée",s:"déjà regardable en attendant"}:{t:"Version trouvée",s:"30 min d'attente au plus, au cas où une meilleure arrive"};
-    if(v.trident&&T(v.trident.court))return {t:T(v.trident.court),s:T(v.trident.detail)};   /* trident-textes-20261229 : lu dans propositions.json, rien n'est fait sans toi */
+    if(v.trident&&T(v.trident.court))return {t:T(v.trident.court),s:tfEtat(v.trident)||T(v.trident.detail)};   /* trident-textes-20261229 : lu dans propositions.json, rien n'est fait sans toi */
     return {t:"Arrêté pendant le rangement",s:"la station a besoin d'un coup de main"};
   }
   if(g==="avenir"){const x=sortie(d),q=x&&(x.sur||x.d<minuit())?dans(x.d):"";return {t:phraseSortie(d),s:q}}
@@ -99,7 +102,7 @@ function phrase(d,g){
   if(c==="recherche")return {t:mieux?"Recherche d'une meilleure version":"Recherche en cours",s:mieux?"déjà regardable en attendant":""};
   if(c==="pause")return {t:"En pause",s:"rien n'est cherché pour l'instant"};
   if(c==="echec")return mieux?{t:"Meilleure version pas récupérée",s:"la tienne reste en place"}:{t:"La récupération a échoué",s:""};
-  if(c==="bloque"&&d.trident&&T(d.trident.court))return {t:T(d.trident.court),s:T(d.trident.detail)};   /* trident-textes-20261229 */
+  if(c==="bloque"&&d.trident&&T(d.trident.court))return {t:T(d.trident.court),s:tfEtat(d.trident)||T(d.trident.detail)};   /* trident-textes-20261229 ; trident-bouton-20261229 : état de la demande « Fusionner » */
   if(c==="bloque")return {t:mieux?"Meilleure version arrivée, pas rangée":"Arrêté pendant le rangement",s:T(d.blocage)||"la station a besoin d'un coup de main"};   /* chaine-page-20261228 : la raison, quand la file la donne */
   if(c==="partiel"){
     const m=/(\d+)\s*\/\s*(\d+)/.exec(T(d.etat));
@@ -139,7 +142,7 @@ function carte(d,g){
   const lu=[t,meta,K?"":P.t,K?"":P.s,etape?"étape : "+etape.n:"",qui].filter(Boolean).join(", ");
   const etat=`<span class="dm-e">${E(P.t)}</span>${P.s?`<span class="dm-s">${E(P.s)}</span>`:""}`;
   const sa=d.type==="tv"&&nbSaisons(v)?`<details class="dm-sa" data-dk="${E(K)}"><summary>${zone(K+":ss",nbSaisons(v)>1?`Détail des ${nbSaisons(v)} saisons`:"Détail de la saison","span","dm-ss")}${I("chevron-down")}</summary>${zone(K+":su",saisonsV(v),"ul","dm-su")}</details>`:"";
-  return `<li class="dm-c g-${g}${suivi?" suivi":""}"><button type="button" class="dm-f" data-a="fiche" data-k="${k}" aria-label="${E(lu)}. Ouvrir la fiche"${K?` aria-describedby="dmv-${E(K.replace(":","-"))}"`:""}>
+  return `<li class="dm-c g-${g}${suivi?" suivi":""}${g==="souci"&&tfAtt(d)?" dm-att":""}"><button type="button" class="dm-f" data-a="fiche" data-k="${k}" aria-label="${E(lu)}. Ouvrir la fiche"${K?` aria-describedby="dmv-${E(K.replace(":","-"))}"`:""}>
 <span class="dm-aff"><span class="dm-mono" style="--h:${teinte(t)}">${E(t.slice(0,1).toUpperCase())}</span>${img}</span>
 <span class="dm-tx"><b class="dm-t">${E(t)}</b><span class="dm-m">${E(meta)}</span>${K?zone(K+":e",etat,"span","dm-v",` id="dmv-${E(K.replace(":","-"))}"`):etat}${g==="cherche"&&qui?`<span class="dm-s">${E(qui)}</span>`:""}</span>
 ${K?zone(K+":b",barreV(v),"span","dm-pg",' aria-hidden="true"')+zone(K+":f",htmlFrise(F,true),"span","dm-fz"):htmlFrise(F,g!=="arrives"||T(d.code)==="partiel")}</button>${suivi?`<button type="button" class="d-ouvrir" data-dem-ouvrir="${k}" aria-label="Suivi de la demande ${E(t)}">${I("ellipsis")}</button>`:""}${sa}</li>`;
@@ -262,6 +265,7 @@ html[data-theme="clair"] #vue-demandes .dm-mono{background:hsl(var(--h) 25% 86%)
 #vue-demandes .dm-fr .fait i,#vue-demandes .dm-fr .part b{background:var(--ok)}
 #vue-demandes .dm-fr .ici{color:var(--t1);font-weight:600}#vue-demandes .dm-fr .ici i:empty{background:var(--laiton)}
 #vue-demandes .dm-fr .souci{color:var(--bad);font-weight:600}#vue-demandes .dm-fr .souci i{background:var(--bad)}
+#vue-demandes .dm-att .dm-e,#vue-demandes .dm-att .dm-fr .souci{color:var(--laiton)}#vue-demandes .dm-att .dm-fr .souci i{background:var(--laiton)}
 #vue-demandes .dm-fr .part{color:var(--t1)}
 html body #vue-demandes .d-ouvrir{position:absolute;top:4px;right:4px;display:grid;place-items:center;width:44px;height:44px;min-width:44px;min-height:44px;margin:0;padding:0;border:0;border-radius:50%;background:none;color:var(--t2);cursor:pointer}
 #vue-demandes .d-ouvrir .ic{width:20px;height:20px}

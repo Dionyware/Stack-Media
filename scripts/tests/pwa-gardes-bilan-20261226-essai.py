@@ -37,7 +37,7 @@ def verifier(nom, cond, detail=""):
 
 with sync_playwright() as p:
     nav = p.webkit.launch() if MOTEUR == "webkit" else p.chromium.launch(args=["--no-sandbox"])
-    c, J = C.nouveau_contexte(nav, MOTEUR, 390, "sombre", profil="parent")
+    c, J = C.nouveau_contexte(nav, MOTEUR, 390, "sombre", base=B, profil="parent")   # 29/12 : PWA_BASE suivi par l'aiguilleur (sinon, contre un relais, toutes les lectures étaient coupées)
     c.route("**/*", servir)
     c.route("**/w/profil", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "profil": "libre" if r.request.method == "GET" else "parent"})))
     pg = c.new_page(); err = []

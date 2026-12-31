@@ -145,6 +145,7 @@ async function garderFavori(o){
 }
 document.addEventListener("click",async e=>{
   const bn=e.target.closest("button[data-n]");
+  if(bn&&!FICHE&&bn.closest("#nt-bloc")){(window.journalAppui&&window.journalAppui("notes.js : fiche pas prête"),msg("La fiche se met à jour : touche encore une fois dans un instant.","err"));return}   /* 29/12 : plus d'appui muet */
   if(bn&&FICHE&&bn.closest("#nt-bloc")){
     const o=FICHE.o,cur=nivActif(FICHE.d.note),niv=bn.dataset.n===cur?"aucune":bn.dataset.n;
     const d=await noter(o,niv,bn,r=>{
@@ -166,16 +167,17 @@ document.addEventListener("click",async e=>{
     if(window.annulable)window.annulable(txt,()=>{plusTardPoser(o,false);const b=document.getElementById("nt-bloc");if(b&&FICHE&&FICHE.o===o)suggestion(b,FICHE.d.statut,true)});else msg(txt,"ok");   /* dans la fiche (#msg reste derrière la fenêtre) */
     return}
   if(a==="garder"){
-    const o=FICHE&&FICHE.o;if(!o)return;
+    const o=FICHE&&FICHE.o;if(!o){(window.journalAppui&&window.journalAppui("notes.js : fiche pas prête"),msg("La fiche se met à jour : touche encore une fois dans un instant.","err"));return}   /* 29/12 : plus d'appui muet */
     if(o.type==="tv"){const c=document.getElementById("o-garder");if(c){c.scrollIntoView({behavior:"smooth",block:"center"});c.style.outline="2px solid var(--accent)";setTimeout(()=>c.style.outline="",2500)}else msg("Ouvre la carte « Garder sur le disque » de la saison dans la fiche.");return}
     if(!await confirmerPage(`Garder « ${o.titre||"ce film"} » sur le disque ?\nCopie à l'identique, vérifiée ; elle se met en pause pendant les lectures sur la télé.`))return;
     t.disabled=true;
     const d=await post("/w/garder-local",{type:"movie",tmdb:+o.tmdb,action:"garder",profil:"parent",origine:"8480"});
-    msg(d.message||d.erreur||(d.ok?"Demandé.":"Refusé."),d.ok===false?"err":"ok");
+    msg(d.message||d.erreur||(d.ok?"Demandé.":"Refusé."),d.ok===false?"err":"ok");if(!d.ok)t.disabled=false;   /* 29/12 : refus ou échec -> le bouton se réarme */
     if(d.ok&&window.garderSuivre)window.garderSuivre(o);   /* correctif-garder-suivi (27/12) : la fiche ouverte suit la copie (barre, %, temps restant) */
     return;
   }
   if(a==="remettre"){
+    if(!t.dataset.m&&!FICHE){(window.journalAppui&&window.journalAppui("notes.js : fiche pas prête"),msg("La fiche se met à jour : touche encore une fois dans un instant.","err"));return}   /* 29/12 : plus d'appui muet */
     const o=t.dataset.m?{type:t.dataset.t,tmdb:t.dataset.m,titre:t.dataset.titre}:(FICHE&&FICHE.o);if(!o)return;   /* lot 14 : un bouton qui porte son titre ne prend jamais la dernière fiche ouverte */
     await remettre(o,t);
   }

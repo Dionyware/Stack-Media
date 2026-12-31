@@ -170,8 +170,9 @@ if(lR)new MutationObserver(ms=>{if(ms.some(m=>[...m.addedNodes].some(x=>x.nodeTy
 majRF();
 /* [pur] étapes d'une demande (objet de /w/vue) en suivi de colis ; pourquoi = explication déjà calculée par detailDemande */
 function suiviColis(d,pourquoi){
-  const code=d.code||"",E=libelleEtat(d),avenir=E.t==="À venir",mauvais=code==="echec"||code==="bloque";
-  const ici=(code==="disponible"||code==="partiel")?4:(code==="telechargement"||code==="import"||mauvais)?3:code==="attente"?2:1;
+  const code=d.code||"",E=libelleEtat(d),avenir=E.t==="À venir",souci=code==="echec"||code==="bloque";
+  const tr=code==="bloque"&&d.trident,att=!!tr&&typeof tr.court==="string"&&!!tr.court&&!(tr.fusion&&tr.fusion.etat==="erreur"),mauvais=souci&&!att;   /* Trident : fusion possible = doré ; rouge pour les échecs seulement */
+  const ici=(code==="disponible"||code==="partiel")?4:(code==="telechargement"||code==="import"||souci)?3:code==="attente"?2:1;
   const dl=code==="telechargement"?[(+d.progres||0)+" %",d.vitesse>0?(+d.vitesse).toFixed(1).replace(".",",")+" Mo/s":"",d.reste_s!=null?"reste "+dur(d.reste_s):""].filter(Boolean).join(" · "):"";
   const sortie=avenir?String(E.s||"").replace(/^Pas encore sorti\s*/,"").replace(/^\(|\)$/g,"").replace(/^le /,"sortie le "):"";
   const E5=[
@@ -180,7 +181,7 @@ function suiviColis(d,pourquoi){
     {t:"Version choisie",s:code==="attente"?"Attente d'une version encore meilleure (30 min au plus)":d.repli&&ici>2?"Version de repli : une meilleure est recherchée":""},
     {t:"Récupération",s:code==="telechargement"?dl:code==="import"?"Vérification et rangement dans la médiathèque":code==="echec"?"Échec de la récupération":code==="bloque"?(d.trident&&typeof d.trident.court==="string"&&d.trident.court?d.trident.court:"Rangement bloqué"):""},
     {t:"Prêt à regarder",s:code==="partiel"?"En partie : des épisodes manquent encore":ici===4?"Sur la TV et sur ce téléphone":""}];
-  const li=E5.map((x,i)=>{const cl=i<ici||(i===4&&ici===4)?"fait":i===ici?(mauvais?"en mauvais":"en"):"avenir";
+  const li=E5.map((x,i)=>{const cl=i<ici||(i===4&&ici===4)?"fait":i===ici?(mauvais?"en mauvais":att?"en attention":"en"):"avenir";
     return `<li class="${cl}"${i===ici?' aria-current="step"':""}><span class="d-c-t">${esc(x.t)}</span>${x.s?`<span class="d-c-s">${esc(x.s)}</span>`:""}</li>`}).join("");
   let ensuite=pourquoi||"";
   if(!ensuite){

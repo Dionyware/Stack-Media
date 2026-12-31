@@ -20,7 +20,8 @@ AUJ = datetime.date(2026, 12, 25)
 os.environ.update(FONCTIONS_RACINE=TMP, FONCTIONS_SORTIE=os.path.join(TMP, "sortie"), FONCTIONS_ETAT=os.path.join(TMP, "etat"),
                   FONCTIONS_MAINTENANT=str(datetime.datetime(2026, 12, 25, 12, 0).timestamp()), FONCTIONS_SANS_CHOWN="1",
                   FONCTIONS_SAUVEGARDES=os.path.join(TMP, "sauvegardes"), FONCTIONS_LIB=os.path.join(TMP, "lib"),
-                  FONCTIONS_TRIDENT=os.path.join(TMP, "trident"))
+                  FONCTIONS_TRIDENT=os.path.join(TMP, "trident"),
+                  CORBEILLE_DELAI_ETAT=os.path.join(TMP, "etat-corbeille", "corbeille-delai.json"))   # corbeille-delai-lu-20261229 : jamais l'état réel
 
 
 def _pas_de_reseau(*a, **k):
@@ -749,14 +750,76 @@ class Essais(unittest.TestCase):
             self.assertTrue(x["_interne"]["comment"])
             self.assertTrue(x["phrase"])
         cb = next(x for x in e["scenarios"] if x["id"] == "corbeille_14_jours")
-        self.assertIn("en place depuis le 26/12", cb["titre"])
-        self.assertEqual(cb["en_place_depuis"], int(datetime.datetime(2026, 12, 26).timestamp()))
+        # corbeille-delai-lu-20261229 : réseau coupé et aucun état -> 7 jours, dit « valeur supposée » partout où le délai est écrit
+        self.assertEqual(e["corbeille"]["delais"]["radarr"], {"jours": 7, "source": "defaut", "supposee": True, "lu": None})
+        self.assertEqual((e["corbeille"]["jours"], e["corbeille"]["mention"]), (7, "valeur supposée"))
+        self.assertEqual(cb["titre"], "Corbeille gardée 7 jours (valeur supposée)")
+        self.assertNotIn("en_place_depuis", cb)                       # date du changement inconnue : plus de date écrite en dur
+        self.assertIn("y restent 7 jours (valeur supposée)", e["phrases"]["montee"])
+        self.assertIn("7 jours après chaque arrivée (valeur supposée)", e["se_libere_seul"][0]["phrase"])
+        self.assertIn("valeur supposée", e["corbeille"]["phrase_purges"])
+        self.assertFalse(os.path.exists(os.environ["CORBEILLE_DELAI_ETAT"]))   # calculer() sans ecrire : aucun état
         aff = json.dumps([list(e["phrases"].values()), [x["phrase"] for x in e["scenarios"]], [x["titre"] for x in e["scenarios"]],
                           [r["libelle"] for r in e["repartition"]["wd"] + e["repartition"]["trident"]]], ensure_ascii=False).lower()
         for mot in ("trident", "radarr", "sonarr", "débrideur", "alldebrid", "decypharr", " wd"):
             self.assertNotIn(mot, aff)
         self.assertEqual(e["mediatheque"]["liens_de_lecture"], {"films": 1})
         self.assertEqual(empreinte(), AVANT)                          # lecture seule
+
+    def test_espace_delai_lu(self):
+        """corbeille-delai-lu-20261229 : API muette mais dernière valeur connue (films 14 jours, séries 7) -> échéancier par jour de purge,
+        chaque application avec son délai, heure du passage prise en compte ; plus de « valeur supposée »."""
+        import espace
+        espace.fichiers_pile = lambda: []
+        maint = int(float(os.environ["FONCTIONS_MAINTENANT"]))        # 25/12/2026 12:00
+        passage = int(datetime.datetime(2026, 12, 25, 17, 37).timestamp())
+        ch = os.environ["CORBEILLE_DELAI_ETAT"]
+        w(os.path.relpath(ch, TMP), {"apps": {"radarr": {"jours": 14, "lu": maint - 3600, "prochain": passage, "intervalle_s": 86400, "depuis": maint - 7200},
+                                              "sonarr": {"jours": 7, "lu": maint - 3600, "prochain": passage, "intervalle_s": 86400, "depuis": None}}})
+        poses = [("lib/.corbeille/radarr/Film Inventé (2001)/matin.mkv", (24, 3)), ("lib/.corbeille/radarr/Film Inventé (2001)/soir.mkv", (24, 21)),
+                 ("lib/.corbeille/sonarr/Série Inventée/Season 01/e01.mkv", (24, 3))]
+        vieux = os.path.join(TMP, "lib/.corbeille/radarr/Vieux film/f.mkv")
+        os.utime(vieux, (ts(1, 3), ts(1, 3)))                         # déjà dû : au prochain passage
+        try:
+            for rel, (jr, h) in poses:
+                w(rel, "x" * 5000)
+                os.utime(os.path.join(TMP, rel), (ts(jr, h), ts(jr, h)))
+            e = espace.calculer()
+        finally:
+            for rel, _ in poses:
+                os.remove(os.path.join(TMP, rel))
+            os.remove(ch)
+        c = e["corbeille"]
+        self.assertEqual(c["delais"]["radarr"], {"jours": 14, "source": "etat", "supposee": False, "lu": maint - 3600})
+        self.assertEqual((c["delais"]["sonarr"]["jours"], c["jours"], c["passage"]), (7, 14, "17:37"))
+        self.assertEqual(c["mention"], "dernière valeur connue, lue le 25/12 à 11:00")
+        # vieux film : 25/12 (prochain passage) ; série du 24/12 à 03:00, 7 jours : 31/12 ; film du 24/12 à 03:00, 14 jours : 07/01 ;
+        # film du 24/12 à 21:00 (après le passage de 17:37) : 08/01
+        self.assertEqual([x["date"] for x in c["purges"]], ["2026-12-25", "2026-12-31", "2027-01-07", "2027-01-08"])
+        self.assertEqual(set(c["purges"][0]), {"date", "go", "films_go", "series_go"})
+        self.assertEqual(c["fichiers"], 4)
+        cb = e["scenarios"][0]
+        self.assertEqual(cb["titre"], "Corbeille gardée 14 jours pour les films, 7 jours pour les séries (dernière valeur connue, lue le 25/12 à 11:00)")
+        self.assertEqual(cb["en_place_depuis"], maint - 7200)
+        self.assertIn("Radarr 14 jours, Sonarr 7 jours", cb["_interne"]["comment"])
+        aff = json.dumps([list(e["phrases"].values()), [x["phrase"] for x in e["scenarios"]], [x["titre"] for x in e["scenarios"]],
+                          c["phrase_purges"], c["mention"], e["se_libere_seul"]], ensure_ascii=False).lower()
+        for mot in ("radarr", "sonarr", "supposée"):
+            self.assertNotIn(mot, aff)
+        self.assertIn("passage vers 17:37", c["phrase_purges"])
+        # la purge d'aujourd'hui (passage de 17:37 à venir) n'est pas perdue : elle est rendue demain dans la projection
+        d_origine = espace.corbeille
+        espace.corbeille = lambda: ({AUJ - datetime.timedelta(days=20): 50 * 10 ** 9}, 1, [("radarr", ts(5, 3), 50 * 10 ** 9)])
+        w(os.path.relpath(ch, TMP), {"apps": {a: {"jours": 14, "lu": maint - 3600, "prochain": passage, "intervalle_s": 86400} for a in ("radarr", "sonarr")}})
+        try:
+            p = espace.calculer()
+        finally:
+            os.remove(ch)
+            espace.corbeille = d_origine
+        pts = p["projection"]["points"]
+        self.assertEqual(p["corbeille"]["purges"], [{"date": "2026-12-25", "go": 50.0, "films_go": 50.0, "series_go": 0.0}])
+        self.assertEqual(pts[1]["wd_libre_go"] - pts[0]["wd_libre_go"], 50)
+        self.assertEqual(p["corbeille"]["libere_7j_go"], 50.0)
 
     def test_vus_sources_et_lot(self):
         import fonctions_commun as Fc

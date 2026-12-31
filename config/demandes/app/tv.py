@@ -569,6 +569,8 @@ def page_jeton(h, j, post):
         return h.page(200, "Lire sur la TV ?", "« %s » va démarrer sur la télé du salon." % t,
                       '<form method="post"><button style="font-size:1.2em;padding:.6em 1.2em">Lire sur la TV</button></form>')
     n = int(h.headers.get("Content-Length") or 0)
+    if n < 0:      # revue-code 29/12 (constat 19) : rfile.read(-1) lirait jusqu'à la fin du flux (fil bloqué)
+        return h.page(400, "Requête invalide", "")
     corps = urllib.parse.parse_qs(h.rfile.read(min(n, 1024)).decode(errors="replace")) if n else {}
     if d.get("n") and not CTX["consommer"]("tv-" + d["n"], "tv"):
         return h.page(409, "Déjà utilisé", "Ce lien a déjà lancé la lecture (usage unique). Utilise la page Mes demandes ou la télécommande.")
@@ -618,6 +620,19 @@ def csrf_ok(h):
     return h.headers.get("X-Requested-With") == "demandes" and "json" in h.headers.get("Content-Type", "") and h.origine_ok()   # revue-pm C-1 : liste blanche, plus le Host du client
 
 
+def _etat_pour(h, v):
+    """revue-code 29/12 (constat 12) : profil Enfants : le titre en lecture sur la TV n'a ni numéro ni sorte connue, le filtre commun ne peut pas
+    le juger ; il est vidé (copie : l'état gardé en mémoire sert aussi aux adultes). Dans le doute (filtre absent, erreur) : vidé."""
+    if not isinstance(v, dict) or not isinstance(v.get("lecture"), dict) or not v["lecture"].get("titre"):
+        return v
+    try:
+        import filtre_enfants
+        enf = filtre_enfants.actif(h)
+    except Exception:
+        enf = True
+    return dict(v, lecture=dict(v["lecture"], titre="")) if enf else v
+
+
 def route(h, meth, chemin):
     """-> True si la requête a été traitée."""
     m = re.fullmatch(r"/a/tv/([A-Za-z0-9_\-]+\.[0-9a-f]{32})", chemin)
@@ -630,7 +645,7 @@ def route(h, meth, chemin):
         return True
     try:
         if meth == "GET" and chemin == "/w/tv/etat":
-            h.envoyer(200, etat())
+            h.envoyer(200, _etat_pour(h, etat()))
         elif meth == "GET" and chemin == "/w/nouveautes":
             h.envoyer(200, nouveautes())
         elif meth == "GET" and chemin == "/w/quota":

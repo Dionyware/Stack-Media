@@ -1,23 +1,32 @@
 # st-debit-20261229 : traduction locale EN -> FR de JOUR, en plus de la nuit (media-st-traduire.service : 6 par nuit, 243 candidats en
 # file le 28/12 = une quarantaine de nuits). Même script, avec --hors-nuit --jour : 4 traductions au plus par passage (--n, 6 au plus),
-# un film au plus, rien hors de 08:00 -> 17:30. Avant CHAQUE élément le script s'arrête de lui-même, code 0, si :
+# un film au plus, rien hors de 08:00 -> 17:30. INSTALLÉE le 29/12/2026 à 09:15 (accord du propriétaire ; premier passage : 10:05).
+# Avant CHAQUE élément le script s'arrête de lui-même, code 0, si :
 #   - la box LIT (JSON-RPC Player.GetActivePlayers, lecture seule) ; box en pause d'absence, éteinte ou muette : il continue (de jour, une
 #     box muette est une box éteinte : même règle que media-st-ocr-jour) ; box-absence-condition.sh ne sert pas ici : il SAUTE les unités
 #     qui parlent à la box quand elle est absente, alors que cette tâche tourne justement box absente ;
 #   - la station travaille : GET /etat du relais media-lingarr-relais (autre modèle chargé dans Ollama, images ComfyUI en cours, mémoire
 #     vidéo libre insuffisante, GPU déjà occupé à plus de 70 %) ; le relais refuse aussi chaque requête de Lingarr dans ces cas-là.
 #     Lecture seule : aucun réglage du GPU, d'Ollama ni du relais n'est touché.
+# La box n'est interrogée qu'AVANT chaque élément : une lecture qui démarre pendant une traduction ne l'interrompt pas, l'élément en cours
+# finit (un épisode : 2 à 6 min ; un film : une demi-heure ; 45 min au plus), puis le passage s'arrête avant l'élément suivant.
 # Un seul travail lourd à la fois : verrou commun /run/media-nuit-gpu.lock, attendu 60 s seulement (OCR de jour ou autre tâche en
 # cours : passage sauté, code 75, sans échec). N'écrit jamais la mémoire de la nuit (derniere_nuit) ; ses échecs sont dits par le bilan
-# de 07:05. PROPOSÉ, NON INSTALLÉ : à copier dans /etc/systemd/system/ (avec le dossier .service.d) après la fusion sur main.
-# Retour : systemctl disable --now media-st-traduire-jour.timer (les traductions faites restent ; --retour du script les fait retirer).
+# de 07:05.
+# Pose (ou repose après une modification de ce fichier ou du dossier .service.d) : /srv/media-stack/scripts/minuteries-20261229-installer.sh --appliquer
+#        (--simuler pour voir ; pose aussi media-pistes-defaut-lot ; aucun service lancé, seules les minuteries sont activées)
+# Retour : systemctl disable --now media-st-traduire-jour.timer ; rm -r /etc/systemd/system/media-st-traduire-jour.service
+#          /etc/systemd/system/media-st-traduire-jour.timer /etc/systemd/system/media-st-traduire-jour.service.d ; systemctl daemon-reload
+#          (les traductions faites restent ; --retour du script les fait retirer). Les deux minuteries du 29/12 d'un coup :
+#          /srv/media-stack/scripts/minuteries-20261229-installer.sh --retour
+# Suivi : tâche comptée sous le verrou commun (VERROU_NUIT de scripts/durees-taches.py) ; nombre de traductions au bilan du matin.
 [Unit]
 Description=Traduction locale de jour des sous-titres anglais -> francais (Bazarr -> Lingarr -> qwen4), 4 au plus par passage, box absente ou sans lecture, station libre
 Documentation=file:///srv/media-stack/scripts/st-traduire-nuit.py
 After=media-stack.service media-lingarr-relais.service network-online.target
 OnFailure=media-notifier-echec@%n.service
 ConditionPathExists=/srv/media-stack/scripts/st-traduire-nuit.py
-# tant que la branche n'est pas fusionnée sur main, le script de main ne connaît pas --jour : passage sauté sans erreur
+# garde d'origine, gardée telle quelle : sans ce fichier dans le dépôt de main (script sans --jour), le passage est sauté sans erreur
 ConditionPathExists=/srv/media-stack/scripts/media-st-traduire-jour.service
 
 [Service]

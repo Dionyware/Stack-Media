@@ -45,7 +45,7 @@ Rien de tout cela ne touche l'ancienne machine ni le réseau de la maison.
 1. **Installer le système** sur la nouvelle machine : Debian 13 (ou Ubuntu serveur récent), 64 bits, câble Ethernet, accès `ssh`. Lui laisser pour l'instant **son** adresse.
 2. **Récupérer le kit** sur la nouvelle machine :
 
-       git clone --depth 1 https://github.com/jmorin-info/Stack-Media.git kit-media
+       git clone --depth 1 https://github.com/Dionyware/Stack-Media.git kit-media
        cd kit-media/installation/serveur
 
 3. **Préparer la machine** (paquets, Docker, utilisateur `media` avec les mêmes numéros que l'ancienne machine, images) :

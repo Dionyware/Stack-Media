@@ -11,6 +11,8 @@ sys.dont_write_bytecode = True
 TMP = tempfile.mkdtemp(prefix="bilan-sante-test-")
 os.environ["BILAN_SANTE_DOSSIER"] = TMP + "/b"
 os.environ["BILAN_SANTE_ECOUTE"] = "127.0.0.1:0"
+os.environ["CORBEILLE_DELAI_ETAT"] = TMP + "/corbeille-delai.json"   # corbeille-delai-lu-20261229 : ni API ni état réels
+os.environ["CORBEILLE_DELAI_SANS_API"] = "1"
 ECHECS, N = [], [0]
 
 
@@ -465,6 +467,20 @@ verifier("réserves : rythme sans la corbeille (150 -> 50 Go/j)", abs(bs.rythme(
 verifier("réserves : détail « X Go en corbeille, rendus sous 7 jours » et cache plafonné",
          any("500 Go en corbeille Radarr/Sonarr, rendus sous 7 jours" in d for d in det_) and any("cache Decypharr : 537 Go (plafonné)" in d for d in det_)
          and any("rythme sans la corbeille" in d for d in det_))
+# corbeille-delai-lu-20261229 : le délai vient de scripts/corbeille_delai.py ; API muette et aucun état -> 7 jours « valeur supposée »
+verifier("réserves : API muette, aucun état -> « rendus sous 7 jours (valeur supposée) »",
+         any("rendus sous 7 jours (valeur supposée) (réserve qui se libérera)" in d for d in det_))
+lu_ = lambda r, s, src="api": {a: {"jours": j, "source": src, "supposee": False, "lu": M - 3600, "prochain": None} for a, j in (("radarr", r), ("sonarr", s))}
+verifier("réserves : délai lu 14 jours -> « rendus sous 14 jours », sans mention",
+         any("500 Go en corbeille Radarr/Sonarr, rendus sous 14 jours (réserve qui se libérera)" in d for d in bs.sans_reserves(P5, RV5, H5, M, lu_(14, 14))[1]))
+verifier("réserves : délais différents -> les deux sont dits",
+         any("rendus sous 14 jours pour les films, 7 jours pour les séries (réserve" in d for d in bs.sans_reserves(P5, RV5, H5, M, lu_(14, 7))[1]))
+verifier("réserves : dernière valeur connue -> date de lecture dite",
+         any("rendus sous 14 jours (dernière valeur connue, lue le " in d for d in bs.sans_reserves(P5, RV5, H5, M, lu_(14, 14, "etat"))[1]))
+verifier("réserves : purge coupée d'un côté -> dit, pas de « rendus sous »",
+         any("purge automatique coupée (jamais vidée pour les films, 14 jours pour les séries)" in d for d in bs.sans_reserves(P5, RV5, H5, M, lu_(0, 14))[1]))
+verifier("réserves : le rythme ne dépend pas du délai", bs.sans_reserves(P5, RV5, H5, M, lu_(14, 14))[0] == pts_)
+verifier("plus de CORBEILLE_JOURS en dur dans bilan-sante.py", not hasattr(bs, "CORBEILLE_JOURS"))
 pb_, db_ = bs.sans_reserves(P5, RV5, [], M)
 verifier("réserves : corbeille pas encore relevée -> rythme brut, dit en clair", pb_ == P5 and any("rythme brut" in d for d in db_))
 verifier("réserves : corbeille non mesurée -> rythme brut", bs.sans_reserves(P5, {"corbeille": None, "cache": None}, H5, M)[0] == P5)

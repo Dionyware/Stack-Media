@@ -179,7 +179,7 @@ C.addEventListener("click",e=>{
   const b=e.target.closest("button");if(!b||b.disabled)return;const x=b.dataset;
   if(x.dq)return envoyer({ids:x.ids.split(","),choix:x.dq});
   if(x.dqc)return envoyer({version:x.id,choix:/^\d+$/.test(x.dqc)?+x.dqc:x.dqc});
-  if("dqRe" in x)return charger();
+  if("dqRe" in x)return charger().then(()=>{if(!D||!D.ok)msg("Toujours pas de réponse : réessaie dans un moment.","err")});   /* 29/12 : plus d'appui muet */
   if(x.dqFiche&&window.ouvrirFiche){const [g,t]=x.dqFiche.split(":");window.ouvrirFiche({type:g,tmdb:+t,titre:x.t||""})}
 });
 

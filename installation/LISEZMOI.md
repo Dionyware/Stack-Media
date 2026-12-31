@@ -112,7 +112,7 @@ Depuis l'ordinateur, dans un terminal (PowerShell sous Windows) :
 
     sudo apt-get update
     sudo apt-get install -y git
-    git clone --depth 1 https://github.com/jmorin-info/Stack-Media.git kit-media
+    git clone --depth 1 https://github.com/Dionyware/Stack-Media.git kit-media
     cd kit-media/installation/serveur
     cp maison.env.exemple maison.env
     cp secrets-maison.env.exemple secrets-maison.env
@@ -228,7 +228,7 @@ Avec la pile complète (PC ou Pi de 8 Go et plus, `MINUTERIES=complet`), un cont
 Il faut Windows 11 (version 22H2 ou plus récente), 8 Go de mémoire au moins, la virtualisation activée dans le BIOS, un câble Ethernet et 40 Go libres. **Docker Desktop ne doit pas être lancé.**
 
 1. Régler l'adresse fixe du PC dans la box Internet (comme à l'étape 2 du Pi).
-2. Télécharger le kit (bouton « Code > Download ZIP » sur github.com/jmorin-info/Stack-Media) et le décompresser. Dans `installation\serveur`, copier `maison.env.exemple` en `maison.env` et `secrets-maison.env.exemple` en `secrets-maison.env`, puis les remplir avec le Bloc-notes, comme à l'étape 4 du Pi.
+2. Télécharger le kit (bouton « Code > Download ZIP » sur github.com/Dionyware/Stack-Media) et le décompresser. Dans `installation\serveur`, copier `maison.env.exemple` en `maison.env` et `secrets-maison.env.exemple` en `secrets-maison.env`, puis les remplir avec le Bloc-notes, comme à l'étape 4 du Pi.
 3. Ouvrir **PowerShell en tant qu'administrateur** dans ce dossier, puis :
 
        Set-ExecutionPolicy -Scope Process Bypass
@@ -300,7 +300,7 @@ Une sauvegarde chiffrée des réglages est faite chaque nuit dans `/var/lib/medi
 2. Sur le serveur : `sudo /var/lib/media-kit/kit/mettre-a-jour.sh --simuler` montre la version, ses notes et les fichiers qui changent, sans rien changer.
 3. Puis `sudo /var/lib/media-kit/kit/mettre-a-jour.sh --appliquer` et taper `oui` : sauvegarde, installation, auto-contrôle ; s'il n'est pas vert, retour automatique. Pour annuler plus tard : `--retour`.
 4. Message « REFUS … signature » : ne rien forcer, prévenir la personne qui maintient le kit (la version n'est pas signée par la bonne clé).
-5. Message « aucune clé de publication autorisée » (kit installé avant le 24/12/2026, une seule fois) : `git clone --depth 1 https://github.com/jmorin-info/Stack-Media.git ~/kit-neuf`, puis `sudo install -m 644 ~/kit-neuf/installation/serveur/signataires-autorises /var/lib/media-kit/kit/`, puis reprendre au point 2.
+5. Message « aucune clé de publication autorisée » (kit installé avant le 24/12/2026, une seule fois) : `git clone --depth 1 https://github.com/Dionyware/Stack-Media.git ~/kit-neuf`, puis `sudo install -m 644 ~/kit-neuf/installation/serveur/signataires-autorises /var/lib/media-kit/kit/`, puis reprendre au point 2.
 6. Contrôle de la clé, au téléphone avec la personne qui maintient le kit : `grep -v '^#' /var/lib/media-kit/kit/signataires-autorises | cut -d' ' -f3- | ssh-keygen -lf -` doit afficher `SHA256:r+udFgUlYe82upRqnyjMHglb2iKxcQ1+s4+DPElYunQ`.
 
 **Pour la personne qui maintient le kit** : la clé privée de signature est `/srv/media-stack/secrets/signature-kit.key` sur la machine d'origine (jamais dans git, jamais affichée). La sauvegarde chiffrée de chaque nuit l'emporte (elle prend `secrets/`), mais cette sauvegarde reste sur la même machine : **en garder une copie ailleurs** (clé USB rangée avec la clé des sauvegardes). Sans elle, plus aucune mise à jour n'est acceptée chez les autres maisons jusqu'à ce qu'on y pose une nouvelle clé publique à la main (point 5). Si elle est volée : publier tout de suite, signée avec elle, une version dont `signataires-autorises` ne contient plus qu'une nouvelle clé.

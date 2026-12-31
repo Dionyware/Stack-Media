@@ -4,5 +4,27 @@
  "saisons": 3,
  "go": 400,
  "manuel_bloque": false,
- "reserve": {"manuel": {"films": 1, "saisons": 1, "go": 60}, "defaut": {"films": 2, "saisons": 1, "go": 80}}
+ "reserve": {
+  "manuel": {
+   "films": 1,
+   "saisons": 1,
+   "go": 60
+  },
+  "defaut": {
+   "films": 2,
+   "saisons": 1,
+   "go": 80
+  }
+ },
+ "part_qualite": {
+  "films": 2,
+  "saisons": 1,
+  "go": 120,
+  "liberation": "05:00",
+  "files": [
+   "file-remux",
+   "series-montee"
+  ]
+ },
+ "_part_qualite": "erreurs-optimisation-20261225, accord du propriétaire du 25/12 (option A) : 2 films, 1 saison, 120 Go garantis chaque nuit à la montée automatique (classe qualite), à l'intérieur des 400 Go ; ni le manuel ni les corrections ne les consomment ; rendus aux autres quand file-remux et series-montee n'ont rien à monter, ou à 05:00. Retour : retirer part_qualite (ou go 0)."
 }

@@ -1230,7 +1230,7 @@ def page_digest(h, did, items, msg=""):
 
 def _form(h):
     n = int(h.headers.get("Content-Length") or 0)
-    if n > 4096:
+    if n < 0 or n > 4096:      # revue-code 29/12 (constat 19) : rfile.read(-1) lirait jusqu'à la fin du flux (fil bloqué)
         raise ValueError
     return {k: v[0] for k, v in urllib.parse.parse_qs((h.rfile.read(n) if n else b"").decode()).items()}
 

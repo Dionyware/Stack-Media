@@ -50,7 +50,10 @@ LOURDES = ("st-traduire", "st-ocr", "bazarr-synchro-lot", "remux-file", "son-ani
 # systemd inclut l'attente du verrou ; deux d'entre elles « en même temps », c'est l'une qui attend l'autre, pas un vrai chevauchement.
 # contre-lecture-st-20261229 : st-suspects (06:40) et st-ocr-jour (de jour) sont aussi lancées sous ce verrou (flock -E 75) ; sans elles
 # ici, leur passage sauté (code 75) n'était pas marqué « saute » : compté comme une vraie exécution et invisible pour chaine-nuit.py.
-VERROU_NUIT = LOURDES + ("skin-suivi", "st-calage", "st-suspects", "st-ocr-jour")
+# minuteries-finitions-20261229 : pistes-defaut-lot (05:25, flock -w 900 -E 75) et st-traduire-jour (10:05, 12:05, 14:05 ; flock -w 60
+# -E 75) sont installées depuis le 29/12/2026 à 09:15 et prennent ce même verrou pour tout leur ExecStart : même raison. Pour le lot des
+# pistes, le code 3 (« la box lit ») reste une exécution réussie ordinaire : seul 75 est un passage sauté faute de verrou.
+VERROU_NUIT = LOURDES + ("skin-suivi", "st-calage", "st-suspects", "st-ocr-jour", "pistes-defaut-lot", "st-traduire-jour")
 VERROU_DEPUIS = int(time.mktime((2026, 12, 28, 14, 17, 0, 0, 0, -1)))   # unités sous verrou installées le 28/12 à 14:17
 CODE_SAUTE = 75                   # flock -E 75 : verrou pas obtenu dans le délai, passage sauté sans échec
 NUIT_DEBUT_H, NUIT_FIN_H = 0, 7

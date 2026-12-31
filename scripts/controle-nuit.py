@@ -239,6 +239,59 @@ def imports_bloques(records, maintenant=None):
     return bloques
 
 
+# audit-arr-20261229 : Radarr et Sonarr classent en « warning » (et non « error ») un indexeur mis en pause après des échecs ou un
+# « API Request Limit reached » (relevé dans leurs journaux les 18, 23 et 26/12), un client de téléchargement injoignable, un dossier racine
+# absent. La ligne « Santé » ne regardait que les « error » : ces cas sortaient « OK  avertissements : IndexerStatusCheck ». Ils passent
+# maintenant en « à voir » (jamais une anomalie : les autres indexeurs continuent). La mise à jour disponible (UpdateCheck) n'en fait pas partie.
+AVERT_UTILES = ("IndexerStatusCheck", "IndexerLongTermStatusCheck", "IndexerRssCheck", "IndexerSearchCheck", "IndexerJackettAllCheck",
+                "DownloadClientCheck", "DownloadClientStatusCheck", "ImportMechanismCheck", "RootFolderCheck", "RemotePathMappingCheck",
+                "MountCheck", "DownloadClientRootFolderCheck", "RecyclingBinCheck")
+
+
+def avertissements_utiles(sante):
+    """Réponse de GET /api/v3/health -> ["Source : message (80 car.)", …] pour les seuls avertissements de AVERT_UTILES. Ne lève jamais."""
+    out = []
+    for x in sante if isinstance(sante, list) else []:
+        if isinstance(x, dict) and x.get("type") == "warning" and x.get("source") in AVERT_UTILES:
+            out.append("%s : %s" % (x["source"], re.sub(r"\s+", " ", str(x.get("message") or ""))[:80]))
+    return out
+
+
+# audit-arr-20261229 : Prowlarr lit TOUS les *.yml de config/prowlarr/Definitions. Une copie de sauvegarde laissée dans ce dossier
+# (torrentleech.avant-agent-20261226.yml, même « id: torrentleech » que torrentleech.yml) est lue en double à chaque démarrage, et si elle
+# diverge un jour, la définition retenue dépend de l'ordre de lecture. Lecture seule (40 premières lignes de chaque fichier), « à voir ».
+DEFINITIONS_PROWLARR = PILE + "/config/prowlarr/Definitions"
+
+
+def definitions_prowlarr(dossier=None):
+    """-> {id: [fichiers]} des identifiants de définition présents dans plusieurs fichiers (None si dossier illisible). Ne lève jamais."""
+    nom = "Définitions Prowlarr en double"
+    dossier = dossier or DEFINITIONS_PROWLARR
+    try:
+        ids = {}
+        for f in sorted(glob.glob(os.path.join(dossier, "*.yml")) + glob.glob(os.path.join(dossier, "Custom", "*.yml"))):
+            with open(f, encoding="utf-8", errors="replace") as fh:
+                for i, l in enumerate(fh):
+                    m = re.match(r"^id:\s*['\"]?([A-Za-z0-9_.-]+)", l)
+                    if m:
+                        ids.setdefault(m.group(1), []).append(os.path.relpath(f, dossier))
+                        break
+                    if i >= 40:
+                        break
+        if not ids:
+            note("Cohérence", nom, False, "aucune définition lue dans %s" % dossier, grave=False)
+            return None
+        doubles = {k: v for k, v in ids.items() if len(v) > 1}
+        note("Cohérence", nom, not doubles,
+             ("; ".join("%s : %s" % (k, ", ".join(v)) for k, v in sorted(doubles.items())[:3])
+              + " (garder un seul fichier par id ; ranger la copie dans sauvegardes/)") if doubles else "%d définitions, aucun id en double" % len(ids),
+             grave=False)
+        return doubles
+    except Exception as e:
+        note("Cohérence", nom, False, "vérification impossible (%s)" % type(e).__name__, grave=False)
+        return None
+
+
 def _retry_fr(v):
     """« in 5 hours » de Bazarr -> « dans 5 h » ; tout autre texte (dont « - ») -> ''."""
     m = re.match(r"^in (?:(\d+)|an?) (hour|minute|day|second)s?$", str(v or "").strip())
@@ -289,6 +342,9 @@ def chaine():
         err = [x.get("source") + " : " + (x.get("message") or "")[:80] for x in h or [] if x.get("type") == "error"]
         warn = [x.get("source") for x in h or [] if x.get("type") == "warning"]
         note("Chaîne", "Santé %s" % app.capitalize(), not err, "; ".join(err) or ("avertissements : " + ", ".join(warn) if warn else "aucune alerte"), grave=True)
+        utiles = avertissements_utiles(h)
+        note("Chaîne", "Avertissements %s (indexeurs, client, dossiers)" % app.capitalize(), not utiles,
+             "; ".join(utiles[:3]) if utiles else "aucun", grave=False)
         # import : éléments bloqués dans la file depuis plus de 6 h
         c, q = arr(app, "/queue?pageSize=200")
         bloques = imports_bloques((q or {}).get("records", []) if c == 200 else [])
@@ -963,7 +1019,7 @@ def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "--simuler"
     t0 = time.time()
     for f in (pages, chaine, environnement, adresses_tailscale, coherence, lecture_telephone, calendrier, automatismes_sautes, essais_muets,
-              secrets_journaux, corbeille_arr, fournisseurs_bazarr):   # lecture_telephone : pwa-vlc-20261222 ; calendrier : bilan-matin-20261223 ; sautes, essais : vague3-20261226 ; les deux derniers : audits-20261227
+              secrets_journaux, corbeille_arr, fournisseurs_bazarr, definitions_prowlarr):   # definitions_prowlarr : audit-arr-20261229 ; lecture_telephone : pwa-vlc-20261222 ; calendrier : bilan-matin-20261223 ; sautes, essais : vague3-20261226 ; les deux derniers : audits-20261227
         try:
             f()
         except Exception as e:

@@ -1,0 +1,16 @@
+# trident-fusion-demandes-20261229 : unité préparée le 29/12/2026 ; elle n'est installée que par scripts/trident-fusion-demandes-installer.sh --appliquer,
+# sur accord direct du propriétaire (plan/trident-fusion-20261228/INSTALLER-DEMANDES.md). État réel : systemctl is-enabled media-trident-fusion-demandes.path ; retour : --retour.
+[Unit]
+Description=Fusion Trident : reprise des demandes reportées (plage 02:30-04:45, lecture en cours sur la box, verrou tenu ; trident-fusion-demandes-20261229)
+Documentation=file:///srv/media-stack/plan/trident-fusion-20261228/FORMAT-DEMANDES.md
+
+[Timer]
+# démarre media-trident-fusion-demandes.service (sans effet s'il tourne déjà) ; file interne vide : il rend la main en moins d'une seconde.
+# Ne lance JAMAIS une fusion de lui-même : il ne fait que reprendre les demandes que le propriétaire a déposées depuis la page et qui ont été reportées.
+OnBootSec=10min
+OnCalendar=*:07,22,37,52
+RandomizedDelaySec=60
+Persistent=false
+
+[Install]
+WantedBy=timers.target

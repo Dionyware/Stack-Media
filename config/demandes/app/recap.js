@@ -157,7 +157,7 @@ async function partager(){
   bloc("Films",(d.top_films||[]).map(f=>f.titre));bloc("Séries",(d.top_series||[]).map(s=>s.titre));
   if(d.profil_spectateur&&y<1220){x.fillStyle="#D4A54A";x.font="700 34px system-ui,sans-serif";x.fillText(d.profil_spectateur.titre.toUpperCase(),70,Math.min(y,1230))}
   x.fillStyle="rgba(242,238,230,.55)";x.font="500 28px system-ui,sans-serif";x.fillText((d.reconstitue?"En partie reconstitué · ":"")+"médiathèque de la maison",70,1300);
-  const blob=await new Promise(r=>c.toBlob(r,"image/png"));if(!blob)return;
+  const blob=await new Promise(r=>c.toBlob(r,"image/png"));if(!blob){msg("Image impossible sur ce navigateur.","err");return}   /* 29/12 : plus d'appui muet */
   const f=new File([blob],"recap-"+d.periode+".png",{type:"image/png"});
   try{if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:"Mon récap"});return}}catch(err){if(err&&err.name==="AbortError")return}
   const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=f.name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);

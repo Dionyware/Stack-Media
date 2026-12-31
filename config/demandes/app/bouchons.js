@@ -17,9 +17,13 @@ const B=window.bouchons={pret:false,
   avant,apres};
 function liberer(){if(pret)return;pret=B.pret=true;attente.splice(0).forEach(r=>{try{r()}catch(e){}})}
 window.suiteEchec=liberer;                                        /* second paquet introuvable : les bouchons font de leur mieux sans lui */
+/* 29/12 : plus d'appui muet : commande absente (second paquet en échec) ou attente longue -> un message le dit */
+const muet=()=>{window.journalAppui&&window.journalAppui("bouchons.js : commande absente");typeof msg==="function"&&msg("Cette commande n'a pas pu se charger : recharge la page puis réessaie.","err")};
 const de=(nom,orig)=>{const b=function(){const a=arguments,t=this;
-    if(pret){const f=window[nom]!==b?window[nom]:orig;return typeof f==="function"?f.apply(t,a):undefined}
-    return B.attendre().then(()=>{const f=window[nom]!==b?window[nom]:orig;return typeof f==="function"?f.apply(t,a):undefined})};
+    const go=()=>{const f=window[nom]!==b?window[nom]:orig;if(typeof f==="function")return f.apply(t,a);muet();return undefined};
+    if(pret)return go();
+    const lent=setTimeout(()=>{typeof msg==="function"&&msg("Chargement…")},1200);
+    return B.attendre().then(r=>{clearTimeout(lent);return go()},e=>{clearTimeout(lent);muet()})};
   b._bouchon=1;return b};
 ["ouvrirRC","collecAller","collecOuvrir","goutsOuvrir"].forEach(n=>{if(typeof window[n]!=="function")window[n]=de(n,null)});
 if(typeof window.heuresEnfantsOuvrir!=="function")window.heuresEnfantsOuvrir=de("heuresEnfantsOuvrir",null);   /* intégration 27/12 : feuille « Heures des enfants » au second paquet (heures_enfants_reglage.js) */
@@ -28,7 +32,7 @@ if(typeof window.heuresEnfantsOuvrir!=="function")window.heuresEnfantsOuvrir=de(
 /* lireTV : tv.js -> [bouchon] -> heures_enfants.js (garde Enfants, dessus) ; tvlg.js s'insère SOUS la garde à l'arrivée du second paquet */
 const tv0=window.lireTV;let tvInterne=tv0,tvB=null;
 if(typeof tv0==="function"){
-  tvB=function(){const a=arguments,t=this;if(pret)return tvInterne.apply(t,a);return B.attendre().then(()=>tvInterne.apply(t,a))};
+  tvB=function(){const a=arguments,t=this;if(pret)return tvInterne.apply(t,a);const lent=setTimeout(()=>{typeof msg==="function"&&msg("Chargement…")},1200);return B.attendre().then(()=>{clearTimeout(lent);return tvInterne.apply(t,a)})};   /* 29/12 : attente longue dite, comme de() */
   window.lireTV=tvB;
 }
 /* ficheReplisApres : ce que le second paquet ajoute s'enchaîne APRÈS l'existant (même ordre qu'avant) */
@@ -55,7 +59,7 @@ function cloche(){
   if(!act||document.getElementById("nc-cloche")||(typeof profil!=="undefined"&&profil==="enfants")||document.body.classList.contains("enfants"))return;
   const b=document.createElement("button");b.type="button";b.id="nc-cloche";b.title="Notifications";
   b.innerHTML='<svg class="ic" aria-hidden="true"><use href="#i-bell"/></svg>';act.insertBefore(b,act.firstChild);
-  b.addEventListener("click",()=>{if(!pret)B.attendre().then(()=>{if(window.ncOuvrir)window.ncOuvrir("notifications")})});
+  b.addEventListener("click",()=>{if(!pret)B.attendre().then(()=>{if(window.ncOuvrir)window.ncOuvrir("notifications");else muet()});else if(!window.ncOuvrir)muet()});   /* 29/12 : second paquet en échec -> la cloche le dit */
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",cloche);else cloche();
 /* « Tout voir » de « Bientôt » : mène à Sorties (sorties.js) ; touché trop tôt, le geste est rejoué à l'arrivée */

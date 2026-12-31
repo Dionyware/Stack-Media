@@ -63,9 +63,20 @@ usage : python3 -I st-traduire-nuit.py --simuler [--n N] [--tous]
                 avec --appliquer, les fait aussi supprimer par Bazarr (DELETE, inscrit dans son historique) ; arrête aussi
                 media-st-traduire-bilan.timer.
   --bilan     : (notifs-20261227, point 3 ; minuterie media-st-traduire-bilan.timer, 07:05) contrôle de qualité de chaque traduction de
-                la nuit contre sa source anglaise : même nombre de répliques, horodatages identiques, aucune réplique vide ni restée en
+                la nuit contre sa source anglaise : même nombre de répliques, horodatages identiques (à 20 ms près), aucune réplique vide ni restée en
                 anglais, aucun texte parasite (balise inconnue, « Voici la traduction »…), longueur raisonnable. Traduction ratée : Bazarr
                 la supprime (DELETE, comme --retour) et l'élément est remis en file pour la nuit suivante (ESSAIS_MAX essais au plus).
+                Un fichier qui ne porte plus la marque de Lingarr n'est dit « remplacé » (gardé, ni comparé à l'anglais ni supprimé)
+                que si l'historique de Bazarr, LU seulement, ne dit pas que son dernier contenu est notre traduction : fournisseur
+                = remplacé ; historique illisible = gardé dans le doute et dit « à vérifier » ; traduction = contrôlé comme les autres.
+                Un fichier gardé passe quand même le contrôle de langue, qui signale sans rien retirer (st-rapide-20261229).
+                st-cache-20261229 : après un rejet, Lingarr OUBLIE la demande de ce titre (sa voie prévue, POST
+                /api/translationrequest/remove, clé que Bazarr détient) : sans cela il resservait telle quelle la traduction rejetée à
+                l'essai suivant (« Completed content-translation request reused »). Seules les demandes TERMINÉES dont le fichier
+                traduit est exactement celui du titre ; Lingarr muet : noté, le bilan continue. Le contrôle lit aussi (LECTURE seule)
+                le cache de Lingarr : une réplique dont un passage entre accolades a disparu du fichier (Bazarr, par pysubs2, efface
+                tout « {…} » à l'écriture du .srt, texte traduit compris) est SIGNALÉE au journal et dans la notification (titre, numéro
+                de la réplique, texte perdu) ; ce n'est pas un défaut : ni suppression ni nouvel essai (décision du propriétaire, 29/12).
                 Puis UNE notification « Sous-titres de la nuit : N traduits, R réussis, X retirés » avec les titres.
                 --simuler : contrôle et affiche, ne supprime rien, n'écrit rien, n'envoie rien.
                 Quand cette minuterie est posée, le passage de nuit n'envoie plus sa propre notification (une seule par matin)."""
@@ -82,6 +93,10 @@ ETAT, JOURNAL = DOSSIER + "/etat.json", DOSSIER + "/journal.log"
 BAZARR = "http://127.0.0.1:6767"
 SONARR, RADARR = "http://127.0.0.1:8989/api/v3", "http://127.0.0.1:7878/api/v3"
 RELAIS = os.environ.get("ST_TRADUIRE_RELAIS", "http://172.31.90.1:11435")
+# st-cache-20261229 : Lingarr lui-même (IP fixe du conteneur, compose.yaml), pour lui faire oublier une traduction rejetée ; sa base, LECTURE seule
+LINGARR = os.environ.get("ST_TRADUIRE_LINGARR", "http://172.31.90.240:9876")
+LINGARR_BASE = os.environ.get("ST_TRADUIRE_LINGARR_BASE", RACINE + "/config/lingarr/local.db")
+LINGARR_PAGES_MAX = 25          # pages de 20 demandes lues au plus (Lingarr purge lui-même les demandes de plus d'une semaine)
 PRIORITE = RACINE + "/config/demandes/data/intelligence/anticiper/priorite.json"
 N_DEFAUT, AGE_MIN_H, HEURE_FIN, HEURE_DEBUT = 6, 48, 7, 1
 ATTENTE_MAX_S, SONDE_S, MARGE_MIN = 45 * 60, 15, 30
@@ -132,6 +147,7 @@ BILAN_FENETRE_H = 26            # traductions à contrôler : depuis le bilan de
 SEUIL_ANGLAIS = (3, 0.03)       # au plus max(3 répliques, 3 %) restées en anglais (noms propres, chansons, onomatopées)
 SEUIL_LONGUEUR = (0.6, 2.0)     # longueur totale traduite / source
 SEUIL_ECARTS = (2, 0.02)        # répliques de longueur aberrante : au plus max(2, 2 %)
+TOLERANCE_HORO_MS = 20          # st-rapide-20261229 : écart d'arrondi entre la piste relue par ffmpeg et le fichier de Bazarr (1 ms relevé)
 BALISES_SRT = {"i", "b", "u", "font"}
 PARASITES = (r"voici (la|une|ma|votre) traduction", r"here(?:'s| is) (?:the |your )?translation", r"^\s*(traduction|translation)\s*:",
              r"</?think>", r"```", r"en tant qu'(ia|assistant|intelligence)", r"\bas an ai\b", r"<\|", r"\[/?inst\]",
@@ -177,9 +193,40 @@ def http(url, entetes=None, methode="GET", donnees=None, delai=60):
         return rep.status, (json.loads(b) if b and b[:1] in (b"{", b"[") else None)
 
 
+def jeton_lingarr():
+    """Clé de Lingarr telle que Bazarr la détient (translator.lingarr_token de sa configuration) ; "" si absente. Jamais affichée."""
+    try:
+        with open(RACINE + "/config/bazarr/config/config.yaml", encoding="utf-8") as f:
+            for l in f:
+                m = re.match(r"^\s*lingarr_token: *['\"]?([^'\"\s]+)", l)
+                if m:
+                    return m.group(1)
+    except OSError:
+        pass
+    return ""
+
+
+class Lingarr:
+    """st-cache-20261229 : demandes de traduction de Lingarr (/api/translationrequest). Lecture, et « remove » (sa voie prévue pour oublier)."""
+    def __init__(self, jeton):
+        self.h = {"X-Api-Key": jeton}
+
+    def get(self, chemin, params=None):
+        q = ("?" + urllib.parse.urlencode(params)) if params else ""
+        return http(LINGARR + "/api/translationrequest" + chemin + q, self.h, delai=20)[1]
+
+    def post(self, chemin, corps):
+        return http(LINGARR + "/api/translationrequest" + chemin, dict(self.h, **{"Content-Type": "application/json"}), "POST",
+                    json.dumps(corps).encode(), delai=30)[0]
+
+
 class Bazarr:
     def __init__(self):
         self.h = {"X-API-KEY": cle_bazarr()}
+        # st-cache-20261229 : le client Lingarr est porté par Bazarr, qui en détient la clé. Un faux Bazarr d'essai n'en a pas :
+        # rien n'est alors demandé à Lingarr (oublier_dans_lingarr).
+        j = jeton_lingarr()
+        self.lingarr = Lingarr(j) if j else None
 
     def get(self, chemin, params=None):
         q = ("?" + urllib.parse.urlencode(params, doseq=True)) if params else ""
@@ -974,8 +1021,7 @@ def retour(appliquer):
 
 def supprimer_par_bazarr(bz, f):
     """Fait supprimer par Bazarr (DELETE, inscrit dans son historique) la traduction f (entrée de etat["faits"]). -> code HTTP."""
-    p = f["fichier"]
-    cont = next((c + p[len(h):] for h, c in HOTE_VERS_CONTENEUR if p.startswith(h + "/")), p)
+    cont = chemin_conteneur(f["fichier"])
     champs = {"language": "fr", "forced": "False", "hi": "False", "path": cont}
     try:
         if f["type"] == "episode":
@@ -988,6 +1034,135 @@ def supprimer_par_bazarr(bz, f):
         return e.code
     except Exception as e:
         return type(e).__name__
+
+
+def chemin_conteneur(p):
+    return next((c + p[len(h):] for h, c in HOTE_VERS_CONTENEUR if p.startswith(h + "/")), p)
+
+
+def demandes_lingarr(lg, cont):
+    """Demandes TERMINÉES de Lingarr, vers le français, dont le fichier traduit est EXACTEMENT cont (chemin vu du conteneur Bazarr).
+    Jamais une demande en cours ni celle d'un autre titre : ni le titre affiché ni un chemin approchant ne suffisent."""
+    out = []
+    for page in range(1, LINGARR_PAGES_MAX + 1):
+        d = lg.get("/requests", {"pageNumber": page})
+        items = d.get("items") if isinstance(d, dict) else None
+        if not items:
+            break
+        out += [x for x in items if isinstance(x, dict) and type(x.get("id")) is int and x.get("translatedSubtitle") == cont
+                and x.get("targetLanguage") == "fr" and x.get("status") == "Completed"]
+        if page * (d.get("pageSize") or len(items)) >= (d.get("totalCount") or 0):
+            break
+    return out
+
+
+def oublier_dans_lingarr(bz, f):
+    """st-cache-20261229 : fait oublier à Lingarr la traduction rejetée de f (entrée de etat["faits"]), par sa voie prévue (POST remove, qui
+    emporte ses lignes). Sans cela Lingarr la ressert telle quelle à l'essai suivant et le titre échoue deux fois avec le même défaut.
+    -> identifiants oubliés. Tolérant : Lingarr muet, clé absente, réponse inattendue = noté dans le journal, le bilan continue."""
+    lg = getattr(bz, "lingarr", None)
+    if lg is None:
+        log("    Lingarr : pas de clé (configuration de Bazarr), traduction rejetée non oubliée : l'essai suivant peut la resservir")
+        return []
+    cont, faits = chemin_conteneur(f["fichier"]), []
+    try:
+        trouvees = demandes_lingarr(lg, cont)
+        for x in trouvees:
+            corps = lg.get("/%d" % x["id"])
+            # relue juste avant l'envoi : c'est bien cette demande, de ce fichier, terminée
+            if not isinstance(corps, dict) or corps.get("id") != x["id"] or corps.get("translatedSubtitle") != cont or corps.get("status") != "Completed":
+                log("    Lingarr : demande n° %d changée entre-temps, laissée" % x["id"])
+                continue
+            for k in ("lines", "events", "progress"):
+                corps.pop(k, None)
+            code = lg.post("/remove", corps)
+            try:
+                lg.get("/%d" % x["id"])
+                log("    Lingarr : demande n° %d toujours là après la demande d'oubli (HTTP %s)" % (x["id"], code))
+            except urllib.error.HTTPError as e:
+                if e.code != 404:
+                    raise
+                faits.append(x["id"])
+        if faits:
+            log("    Lingarr : traduction rejetée oubliée (demande n° %s) : l'essai suivant retraduira" % ", ".join(str(i) for i in faits))
+        elif not trouvees:
+            log("    Lingarr : aucune demande terminée pour ce fichier, rien à oublier")
+    except Exception as e:
+        log("    Lingarr ne répond pas comme attendu (%s) : traduction rejetée non oubliée, l'essai suivant peut la resservir" % (
+            "HTTP %s" % e.code if isinstance(e, urllib.error.HTTPError) else type(e).__name__))
+    return faits
+
+
+def cache_lingarr(f):
+    """st-cache-20261229 : lignes traduites que Lingarr garde pour la traduction f -> [(position, texte)], dernière demande terminée de ce
+    fichier exactement. LECTURE seule de sa base (mode=ro). None si base absente, illisible ou demande introuvable."""
+    if not os.path.isfile(LINGARR_BASE):
+        return None
+    try:
+        import sqlite3
+        c = sqlite3.connect("file:" + urllib.parse.quote(LINGARR_BASE) + "?mode=ro", uri=True, timeout=5)
+        try:
+            r = c.execute("select id from translation_requests where translated_subtitle = ? and target_language = 'fr' and status = 2 "
+                          "order by id desc limit 1", (chemin_conteneur(f["fichier"]),)).fetchone()
+            if not r:
+                return None
+            return [(int(p), t or "") for p, t in c.execute(
+                "select position, target from translation_request_lines where translation_request_id = ? order by position", (r[0],))]
+        finally:
+            c.close()
+    except Exception:
+        return None
+
+
+RE_ACCOLADES = re.compile(r"\{([^{}]*)\}")
+
+
+def serre(t):
+    return re.sub(r"\s+", " ", texte_sans_balises(t)).strip().lower()
+
+
+def texte_sans_balises(t):
+    return re.sub(r"<[^>]*>", "", t)
+
+
+def passages_perdus(cache, dst):
+    """[(indice dans dst, texte perdu)] : répliques dont un passage ENTRE ACCOLADES rendu par Lingarr a disparu du fichier. Cause relevée le 29/12 : le modèle
+    écrit parfois « {j'épargne} la vie à … » ; Bazarr range ce texte dans une réplique pysubs2 où « {…} » est un bloc de style ASS, et
+    l'écriture en .srt efface tout le bloc : la réplique perd des mots sans qu'aucun autre contrôle le voie. Une vraie balise de style
+    ({\\i1}, {\\an8}) n'est pas un passage : elle commence par « \\ »."""
+    out = []
+    for pos, cible in cache or []:
+        if not 0 <= pos < len(dst):
+            continue
+        fichier = serre(dst[pos][2])
+        for g in RE_ACCOLADES.findall(cible):
+            if g.lstrip().startswith("\\") or not re.search(r"[^\W\d_]", g):
+                continue
+            if serre(g) not in fichier:
+                out.append((pos, g.strip()))
+                break
+    return out
+
+
+def signaler_amputees(f):
+    """Répliques amputées de la traduction f, contrôlée bonne : -> [(numéro de réplique, texte perdu)], dit au journal. SIGNALE seulement
+    (décision du propriétaire, 29/12) : ne change ni le résultat du contrôle, ni le rythme, ni le fichier, et ne demande aucun nouvel
+    essai. Les positions de Lingarr sont les rangs des répliques de la source : appelée seulement quand le contrôle a trouvé le même
+    nombre de répliques (ou pas de source). Toute erreur : rien à signaler."""
+    try:
+        cache = cache_lingarr(f)
+        if not cache:
+            return []
+        with open(f["fichier"], encoding="utf-8", errors="replace") as fh:
+            perdus = passages_perdus(cache, lire_srt(fh.read()))
+        rang = 2 if marque_lingarr(f["fichier"]) else 1      # numéro tel qu'on le lit dans le fichier : la réplique de marque porte le 1
+        perdus = [(i + rang, t) for i, t in perdus]
+    except Exception as e:
+        log("    contrôle des répliques amputées impossible (%s)" % type(e).__name__)
+        return []
+    for num, t in perdus:
+        log("    %s : réplique %d amputée d'un passage entre accolades : « %s » (signalé, rien n'est retiré)" % (f["titre"], num, t[:120]))
+    return perdus
 
 
 # ------------------------------------------------------------------------------------------------------------------ bilan (notifs-20261227, point 3)
@@ -1046,7 +1221,8 @@ def controle_qualite(src, dst, recale=False):
         if len(src) != n:
             d.append("répliques : %d au lieu de %d" % (n, len(src)))
         else:
-            ecarts = sum(1 for a, b in zip(src, dst) if (a[0], a[1]) != (b[0], b[1]))
+            # st-rapide-20261229 : égalité stricte = une piste .ass relue 1 ms plus tard par ffmpeg faisait rater toute la traduction
+            ecarts = sum(1 for a, b in zip(src, dst) if abs(a[0] - b[0]) > TOLERANCE_HORO_MS or abs(a[1] - b[1]) > TOLERANCE_HORO_MS)
             if ecarts and not recale:
                 d.append("horodatages différents (%d répliques)" % ecarts)
     vides = sum(1 for i, x in enumerate(dst) if not texte_nu(x[2]) and (src is None or len(src) != n or texte_nu(src[i][2])))
@@ -1137,6 +1313,44 @@ def signaler_langue(f):
     return relire, m or []
 
 
+ACTIONS_FOURNISSEUR = {1, 2, 3, 4}   # historique de Bazarr : téléchargé, téléchargé à la main, mis à niveau, déposé à la main
+ACTION_TRADUIT = 6                   # « translated » ; 0 (supprimé), 5 (synchronisé) et 7 (extrait) ne disent pas d'où vient le contenu
+
+
+def origine_bazarr(bz, f):
+    """st-rapide-20261229 : d'où vient le contenu ACTUEL du sous-titre français de f, d'après l'historique de Bazarr (GET, lecture seule ;
+    le plus récent d'abord). -> "fournisseur", "traduction", ou None si l'historique est illisible ou muet. La marque seule ne suffit
+    pas : une traduction ratée qui l'aurait perdue (marque coupée dans Bazarr, fichier réécrit) serait gardée pour toujours."""
+    try:
+        bz = bz or Bazarr()
+        d = bz.get("/api/episodes/history", {"episodeid": f["id"]}) if f["type"] == "episode" else bz.get("/api/movies/history", {"radarrid": f["id"]})
+        p = f["fichier"]
+        cont = next((c + p[len(h):] for h, c in HOTE_VERS_CONTENEUR if p.startswith(h + "/")), p)
+        for x in (d or {}).get("data") or []:
+            lg = x.get("language")
+            if not isinstance(lg, dict) or lg.get("code2") != "fr" or lg.get("forced") or x.get("subtitles_path") not in (None, "", cont):
+                continue
+            a = int(x.get("action"))
+            if a == ACTION_TRADUIT:
+                return "traduction"
+            if a in ACTIONS_FOURNISSEUR:
+                return "fournisseur"
+    except (Exception, SystemExit):
+        pass
+    return None
+
+
+def anglais_du_fichier(f):
+    """Nombre de répliques restées en anglais dans le fichier de f s'il dépasse le seuil du contrôle de qualité, sinon 0. Lecture seule."""
+    try:
+        with open(f["fichier"], encoding="utf-8", errors="replace") as fh:
+            dst = lire_srt(fh.read())
+    except OSError:
+        return 0
+    n = sum(1 for x in dst if reste_anglais(x[2]))
+    return n if n > max(SEUIL_ANGLAIS[0], int(SEUIL_ANGLAIS[1] * len(dst))) else 0
+
+
 def liste_titres(titres, max_=8):
     t = sorted(titres)
     return ", ".join(t[:max_]) + (" et %d autre(s)" % (len(t) - max_) if len(t) > max_ else "")
@@ -1150,8 +1364,33 @@ def bilan(appliquer):
     a_voir = [f for f in etat.get("faits", []) if f.get("controle") is None and maintenant - f.get("quand", 0) <= BILAN_FENETRE_H * 3600
               or f.get("controle") == "rate" and f.get("retire") is False]
     log("bilan%s : %d traduction(s) à contrôler" % ("" if appliquer else " (simulation)", len(a_voir)))
-    reussis, retires, restants, a_relire = [], [], [], []
+    reussis, retires, restants, a_relire, remplaces, douteux_origine, pas_francais, amputees = [], [], [], [], [], [], [], []
     for f in a_voir:
+        # st-rapide-20261229 : le fichier n'est plus la traduction (Bazarr a posé à sa place un sous-titre français d'un fournisseur :
+        # plus de réplique de marque). Le comparer à l'anglais le faisait juger « raté » et SUPPRIMER, puis retraduire. Il est gardé.
+        # La marque ne décide pas seule : l'historique de Bazarr dit si le dernier contenu est un fournisseur ou notre traduction.
+        if f.get("controle") is None and os.path.exists(f["fichier"]) and not marque_lingarr(f["fichier"]):
+            orig = origine_bazarr(bz, f)
+            if orig != "traduction":
+                if orig:
+                    log("  %s : remplacée par un sous-titre français d'un fournisseur (plus la marque de Lingarr, historique de Bazarr) : "
+                        "gardé, pas comparé à l'anglais" % f["titre"])
+                    remplaces.append(f["titre"])
+                else:
+                    log("  %s : plus la marque de Lingarr et historique de Bazarr illisible : gardé dans le doute, à vérifier" % f["titre"])
+                    douteux_origine.append(f["titre"])
+                f.update(controle="remplace", origine=orig or "inconnue")
+                # le contrôle de langue reste actif sur un fichier sans marque : il signale, il ne retire jamais
+                relire, douteux = signaler_langue(f)
+                f["mots_douteux"] = len(douteux)
+                if relire:
+                    a_relire.append((f["titre"], douteux))
+                en = anglais_du_fichier(f)
+                if en:
+                    log("    %d répliques en anglais dans ce fichier nommé français : signalé, rien n'est retiré" % en)
+                    pas_francais.append("%s (%d répliques en anglais)" % (f["titre"], en))
+                continue
+            log("  %s : plus la marque de Lingarr, mais Bazarr dit que c'est toujours notre traduction : contrôlée comme les autres" % f["titre"])
         if f.get("controle") == "rate":
             defauts, avec = f.get("defauts") or ["défaut déjà constaté"], True
         else:
@@ -1165,6 +1404,10 @@ def bilan(appliquer):
             f["mots_douteux"] = len(douteux)
             if relire:
                 a_relire.append((f["titre"], douteux))
+            perdus = signaler_amputees(f)         # st-cache-20261229 : signalé, jamais un motif de retrait
+            f["amputees"] = len(perdus)
+            if perdus:
+                amputees.append((f["titre"], perdus))
             continue
         log("  %s : RATÉE (%s)" % (f["titre"], " ; ".join(defauts)))
         tent = etat["tentatives"].setdefault(f["cle"], {"essais": 1})
@@ -1173,6 +1416,8 @@ def bilan(appliquer):
         if not appliquer:
             retires.append((f["titre"], defauts[0], suite + " (simulation : rien n'est supprimé)"))
             continue
+        if not f.get("lingarr_oublie"):          # st-cache-20261229 : une fois par traduction rejetée, que Bazarr arrive ou non à supprimer le fichier
+            f["lingarr_oublie"] = oublier_dans_lingarr(bz, f)
         code = supprimer_par_bazarr(bz, f) if os.path.exists(f["fichier"]) else 200
         if os.path.exists(f["fichier"]):
             log("    suppression par Bazarr refusée (HTTP %s) : le fichier reste, nouvel essai demain matin" % code)
@@ -1197,7 +1442,7 @@ def bilan(appliquer):
         for p in jours:
             p["signale"] = True
         sauver(etat)
-    n = len(reussis) + len(retires) + len(restants)
+    n = len(reussis) + len(retires) + len(restants) + len(remplaces) + len(douteux_origine)
     if not n and not echecs and not echecs_jour:
         log("bilan : rien à dire, aucune notification")
         return 0
@@ -1209,6 +1454,16 @@ def bilan(appliquer):
     if a_relire:
         lignes.append("Français à relire (mots douteux, rien n'est retiré) : %s." % " ; ".join(
             "%s (%s)" % (t, ", ".join(m[:4])) for t, m in a_relire[:5]) + (" Et %d autre(s)." % (len(a_relire) - 5) if len(a_relire) > 5 else ""))
+    if amputees:
+        lignes.append("Répliques amputées d'un passage (signalé, rien n'est retiré) : %s." % " ; ".join(
+            "%s (%s)" % (t, ", ".join("réplique %d : « %s »" % (n_, x[:60]) for n_, x in p[:3]) + (", et %d autre(s)" % (len(p) - 3) if len(p) > 3 else ""))
+            for t, p in amputees[:5]) + (" Et %d autre(s) titre(s)." % (len(amputees) - 5) if len(amputees) > 5 else ""))
+    if remplaces:
+        lignes.append("Remplacée depuis par un autre sous-titre français (gardé tel quel) : %s." % liste_titres(remplaces))
+    if douteux_origine:
+        lignes.append("Sans la marque de traduction et origine non confirmée par Bazarr (gardé, à vérifier) : %s." % liste_titres(douteux_origine))
+    if pas_francais:
+        lignes.append("Gardé mais pas en français, à vérifier : %s." % " ; ".join(pas_francais[:5]))
     for t, raison, suite in retires:
         lignes.append("Retirée : %s (%s) ; %s." % (t, raison, suite))
     for t, raison in restants:

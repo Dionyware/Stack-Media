@@ -107,7 +107,7 @@ function entrees(){
 {const fi=$("#fiche");if(fi)fi.addEventListener("close",()=>{FI=null})}
 setTimeout(entrees,300);
 document.addEventListener("click",ev=>{
-  const b=ev.target.closest("[data-vx-ouvrir]");if(!b||!(FI=FI||fiHash()))return;ev.preventDefault();ev.stopPropagation();
+  const b=ev.target.closest("[data-vx-ouvrir]");if(!b)return;if(!(FI=FI||fiHash())){ev.preventDefault();window.journalAppui&&window.journalAppui("versions.js : fiche introuvable");typeof msg==="function"&&msg("La fiche se met à jour : touche encore une fois dans un instant.","err");return}   /* 29/12 : plus de sortie silencieuse */ev.preventDefault();ev.stopPropagation();
   const k=b.dataset.vxOuvrir;
   if(k==="film")ouvrir({type:"movie",tmdb:FI.tmdb,titre:FI.titre});
   else if(k==="saison")ouvrir({type:"tv",tmdb:FI.tmdb,s:saisonCourante(),titre:FI.titre});
@@ -271,7 +271,7 @@ async function action(a,v,f,b){
     if(a==="tv"){say(r.message||"C'est lancé sur la TV.","ok");return}
     const abs=(window.absVlc?window.absVlc(r.lien):location.origin+r.lien),ios=/iPhone|iPad|iPod/.test(navigator.userAgent);   // pwa-vlc-20261222 : https de la maison -> http 8480 pour VLC / Infuse
     if(box)box.innerHTML=`<div class="vx-act">${ios?`<a class="vx-sec" href="vlc-x-callback://x-callback-url/stream?url=${encodeURIComponent(abs)}">${I("play")} Ouvrir dans VLC</a><a class="vx-sec" href="infuse://x-callback-url/play?url=${encodeURIComponent(abs)}">${I("play")} Ouvrir dans Infuse</a>`:`<a class="vx-sec" href="${E(r.lien)}" target="_blank" rel="noopener">${I("play")} Ouvrir le flux</a>`}<button type="button" class="vx-sec" data-vx-copier="${E(abs)}">Copier le lien</button></div><p class="vx-expl">Lien valable ${(r.valable_min||40)>=120?Math.round(r.valable_min/60)+" h":(r.valable_min||40)+" min"}${r.taille_txt?" · "+E(r.taille_txt):""} ; s'il ne s'ouvre pas : « Pourquoi ça n'a pas marché ? » dans « Sur ce téléphone ». Le navigateur ne lit pas toujours le 4K (MKV, Dolby Vision, TrueHD) : VLC ou Infuse le lisent.</p>`;
-    box.onclick=ev=>{const c=ev.target.closest("[data-vx-copier]");if(c){navigator.clipboard&&navigator.clipboard.writeText(c.dataset.vxCopier);say("Lien copié","ok")}};
+    box.onclick=ev=>{const c=ev.target.closest("[data-vx-copier]");if(c){const l=c.dataset.vxCopier;(navigator.clipboard?navigator.clipboard.writeText(l):Promise.reject()).then(()=>say("Lien copié","ok"),()=>prompt("Lien :",l))}   /* 29/12 : plus de « Lien copié » quand la copie est refusée */};
     return;
   }
   if(a==="prendre"){

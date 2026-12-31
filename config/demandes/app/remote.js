@@ -212,7 +212,8 @@ document.getElementById("rc-texte").addEventListener("submit",async e=>{
 let minuteurIA=null,dicteeArmee=false,derniereLg=0,occupe=false;
 function boite(html){REPN.innerHTML=html;REPN.hidden=!html}
 async function envoyerIA(texte,choix,params,confirmer){
-  if(occupe)return;occupe=true;clearTimeout(minuteurIA);
+  if(occupe){msg("Une demande est déjà en cours : patiente un instant.","err");return}   /* 29/12 : plus d'appui muet */
+  occupe=true;clearTimeout(minuteurIA);
   boite(`<span class="detail">J'écoute la télé…</span>`);
   const d=await post("/w/tv/ia",{texte,choix,params,confirmer:!!confirmer});
   occupe=false;vib(d.ok?[10,30,10]:30);
@@ -248,7 +249,7 @@ Q.addEventListener("keydown",e=>{if(e.key==="Enter")clearTimeout(minuteurIA)});
         if(rec){rec.stop();return}
         rec=new SR();rec.lang="fr-FR";rec.interimResults=true;rec.continuous=false;mic.style.borderColor="var(--accent)";AIDE.textContent="Je t'écoute…";
         rec.onresult=ev=>{let t="";for(const r of ev.results)t+=r[0].transcript;Q.value=t;derniereLg=t.length;if(ev.results[ev.results.length-1].isFinal){rec=null;mic.style.borderColor="";AIDE.textContent="";if(t.trim())envoyerIA(t.trim())}};
-        rec.onerror=rec.onend=()=>{rec=null;mic.style.borderColor="";if(!Q.value.trim()){AIDE.textContent="";}};
+        rec.onerror=rec.onend=ev=>{rec=null;mic.style.borderColor="";if(!Q.value.trim()){AIDE.textContent="";}if(ev&&ev.error&&ev.error!=="no-speech"&&ev.error!=="aborted")msg("La dictée n'a pas pu démarrer : touche le micro du clavier.","err")};   /* 29/12 : plus d'appui muet */
         rec.start();return;
       }catch(e){rec=null;mic.style.borderColor=""}
     }

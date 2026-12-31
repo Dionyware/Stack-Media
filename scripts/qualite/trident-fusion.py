@@ -49,6 +49,7 @@ usage : python3 -I trident-fusion.py [--simuler | --appliquer] (--radarr-id N | 
                        conteneurs). --vo : code de la langue d'origine (jpn, eng…) ; --animation : c'est un film d'animation.
   --json             : dernier mot sur la sortie standard = une ligne JSON (verdict, raison, mesures, plan, commande) ; pour Sonarr :
                        verdict d'ensemble et « episodes » : [{episode_id, nom, verdict, raison, mesures, plan, commande…}].
+                       Avec --retour : {verdict: « retour fait » | « retour partiel » | « refus » | « report », raison, lot}.
 Codes : 0 fusion possible (simulation) ou faite (série : au moins un épisode) ; 1 erreur technique (Radarr, Sonarr, docker, mkvmerge) ;
 2 usage ; 3 refus motivé (série : aucun épisode fusionnable) (durées
 différentes, décalage non constant, corrélation faible, place insuffisante, piste perdue…) ; 4 report (verrou tenu, lecture en cours).
@@ -541,7 +542,7 @@ def resume(ctx, x):
 
 def en_json(ctx, verdict, raison="", x=None, **plus):
     d = {"outil": "trident-fusion", "verdict": verdict, "raison": raison, "genere": cl.iso(time.time())}
-    d.update({k: ctx.get(k) for k in ("radarr_id", "sonarr_id", "episode_id", "download_id", "nom", "ancien", "nouveau", "version_prise", "qualite")
+    d.update({k: ctx.get(k) for k in ("radarr_id", "sonarr_id", "episode_id", "download_id", "nom", "ancien", "nouveau", "version_prise", "qualite", "lot")
               if ctx.get(k) is not None})
     if x:
         d.update({"decalage_ms": x["decalage_ms"], "mesures": [{"position_s": p, "decalage_ms": dd, "correlation": c} for p, dd, c in x["mesures"]],
@@ -1272,8 +1273,11 @@ def principal(a, arr=None, lire=None, sonarr=None):
         pass
     try:
         if o["mode"] == "--retour":
+            ctx = {"lot": o["retour"]}            # trident-fusion-demandes-20261229 : --retour --json rend aussi son verdict (lot, raison)
             with Gardes():
-                return retour(o["retour"], arr, sonarr)
+                code = retour(o["retour"], arr, sonarr)
+            return fin(code, "retour fait" if code == 0 else "retour partiel",
+                       "" if code == 0 else "certains épisodes du lot n'ont pas pu être remis : voir le journal")
         if o["mode"] == "--comparer":
             ctx = {"nom": os.path.basename(o["comparer"][1]), "ancien": o["comparer"][0], "nouveau": o["comparer"][1],
                    "vo": PD.code3(o.get("vo") or ""), "animation": o["animation"]}

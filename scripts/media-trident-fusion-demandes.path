@@ -1,0 +1,16 @@
+# trident-fusion-demandes-20261229 : unité préparée le 29/12/2026 ; elle n'est installée que par scripts/trident-fusion-demandes-installer.sh --appliquer,
+# sur accord direct du propriétaire (plan/trident-fusion-20261228/INSTALLER-DEMANDES.md). État réel : systemctl is-enabled media-trident-fusion-demandes.path ; retour : --retour.
+[Unit]
+Description=Fusion Trident : demande déposée par la page (bouton « Fusionner », un fichier par appui ; trident-fusion-demandes-20261229)
+Documentation=file:///srv/media-stack/plan/trident-fusion-20261228/FORMAT-DEMANDES.md
+
+[Path]
+# Même conception que media-rapatriement.path : le dossier ne reçoit QUE des demandes neuves ; trident-fusion-demandes.py le vide aussitôt
+# (file interne /var/lib/media-trident-fusion/demandes/a-traiter, non surveillée ; fichier mal formé -> rejets/), AVANT d'attendre son verrou
+# et avant toute fusion. Le service ne rend donc jamais la main avec ce dossier plein : pas de relance en boucle.
+# Les fichiers cachés (.tmp d'une écriture atomique) sont ignorés par DirectoryNotEmpty ; oubliés plus de 10 min, ils sont écartés.
+DirectoryNotEmpty=/srv/media-stack/config/demandes/data/trident-fusion/demandes
+Unit=media-trident-fusion-demandes.service
+
+[Install]
+WantedBy=paths.target

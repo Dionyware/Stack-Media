@@ -1,0 +1,15 @@
+# maj-images-20261229 : PRÉPARÉE, PAS INSTALLÉE (voir media-maj-images.service)
+[Unit]
+Description=Mises à jour des images Docker : un passage par heure en journée (maj-images-20261229)
+Documentation=file:///srv/media-stack/plan/MAJ-IMAGES.md
+
+[Timer]
+# de 10:20 à 17:20, après Diun (10:00) ; un passage reporté (lecture, téléchargement) retente l'heure suivante
+OnCalendar=*-*-* 10..17:20:00
+# après un redémarrage : finir une mise à jour coupée (rien de neuf n'est commencé hors de la journée)
+OnBootSec=20min
+RandomizedDelaySec=120
+Persistent=false
+
+[Install]
+WantedBy=timers.target

@@ -12,7 +12,7 @@ Routes (toutes derrière exiger_web ; écritures : JSON, X-Requested-With: deman
   POST /w/push/preferences          {types, sonner, calme, resume} : fusionné dans les préférences du profil
 Profil Enfants : jamais d'abonnement, jamais de clé rendue. Abonnement accepté seulement depuis l'adresse HTTPS et vers le service de
 notifications d'Apple. Toutes les dates sont des nombres (epoch)."""
-import hashlib, json, os, re, sys, time, urllib.parse
+import hashlib, json, os, re, sys, threading, time, urllib.parse
 
 E = os.environ
 RACINE = os.path.dirname(E.get("DEMANDES_ETAT", "/data/etat.db"))
@@ -31,6 +31,8 @@ PREFS_DEFAUT = {"types": {"sortie": True, "episode": True, "arrivee": True, "mon
                            "ensemble": True, "pas_pret": False},
                 "resume": {"actif": True, "heure": "07:30"}}
 MAX_APPAREILS = 6
+# revue-code 29/12 (constat 14) : le serveur traite chaque requête dans son fil ; lecture, fusion et écriture d'un même fichier se font sous ce verrou
+VERROU = threading.RLock()
 
 
 def _lire(chemin, defaut):
@@ -48,11 +50,18 @@ def _epoch(x):
 
 def _ecrire(chemin, d, mode=0o600):
     os.makedirs(os.path.dirname(chemin), exist_ok=True)
-    tmp = "%s.tmp%d" % (chemin, os.getpid())
+    tmp = "%s.tmp%d-%d" % (chemin, os.getpid(), threading.get_ident())      # constat 14 : un fichier temporaire par fil (avant : commun à tous les fils)
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(d, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, chemin)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, chemin)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def _dossier(profil):
@@ -80,6 +89,11 @@ def preferences(profil):
 
 
 def regler(profil, c, maintenant=None):
+    with VERROU:      # constat 14
+        return _regler(profil, c, maintenant)
+
+
+def _regler(profil, c, maintenant=None):
     """Fusionne les réglages reçus dans les préférences du profil (champs inconnus ignorés, les autres champs du fichier gardés)."""
     chemin = os.path.join(NOTIFS, "preferences", profil + ".json")
     d = _lire(chemin, {})
@@ -123,6 +137,11 @@ def etat(profil, enfant, appareil):
 
 
 def abonner(profil, enfant, abo, origine, maintenant=None):
+    with VERROU:      # constat 14
+        return _abonner(profil, enfant, abo, origine, maintenant)
+
+
+def _abonner(profil, enfant, abo, origine, maintenant=None):
     if enfant:
         return 403, {"ok": False, "message": "Pas de notifications sur le profil Enfants."}
     if not PROFIL_OK.match(profil or ""):
@@ -161,6 +180,11 @@ def desabonner(profil, appareil):
 
 
 def essai(profil, enfant, appareil, maintenant=None, simuler=False):
+    with VERROU:      # constat 14
+        return _essai(profil, enfant, appareil, maintenant, simuler)
+
+
+def _essai(profil, enfant, appareil, maintenant=None, simuler=False):
     """« M'envoyer un essai » (idees-vague2-a, 26/12) : pour le profil en cours SEULEMENT, une fois par minute au plus (par profil).
     Vers cet appareil s'il est abonné, sinon vers les appareils abonnés du profil. simuler=True : tout est vérifié, rien n'est écrit."""
     if enfant or not PROFIL_OK.match(profil or ""):

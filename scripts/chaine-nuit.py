@@ -55,8 +55,10 @@ HORS_VERROU = ("sauvegarde", "sauvegarde-github", "config-restauration", "integr
 # contre-lecture-st-20261229 : st-suspects (06:40 : jugée chaque nuit) et st-ocr-jour. Cette dernière est une tâche de JOUR (08:40 à
 # 16:40) : la chaîne, jugée de 00:00 à 07:30, la laisse « non jugée » (jamais « pas lancée ») ; ses passages sautés sont marqués par
 # durees-taches.py et ne comptent ni comme nuits sautées ni comme exécutions lentes.
+# minuteries-finitions-20261229 : pistes-defaut-lot (05:25 : jugée chaque nuit) et st-traduire-jour (10:05, 12:05, 14:05 : tâche de
+# JOUR, « non jugée » comme st-ocr-jour), installées le 29/12/2026.
 VERROU_SECOURS = ("st-traduire", "st-ocr", "bazarr-synchro-lot", "remux-file", "son-animation", "dv-cm", "tests-nuit", "pwa-garde",
-                  "skin-suivi", "st-calage", "st-suspects", "st-ocr-jour")
+                  "skin-suivi", "st-calage", "st-suspects", "st-ocr-jour", "pistes-defaut-lot", "st-traduire-jour")
 NOM_SUR = re.compile(r"^[A-Za-z0-9@_.:-]{1,120}$")
 
 

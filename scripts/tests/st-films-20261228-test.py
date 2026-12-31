@@ -193,7 +193,9 @@ sp2.loader.exec_module(sb)
 SRC = "1\n00:00:01,000 --> 00:00:03,000\nI don't know what you want from me.\n\n2\n00:00:04,000 --> 00:00:06,000\nWe should go now.\n"
 BON = "1\n00:00:00,000 --> 00:00:01,000\n# Subtitles translated with Lingarr #\n\n2\n00:00:01,000 --> 00:00:03,000\nJe ne sais pas ce que tu veux.\n\n" \
       "3\n00:00:04,000 --> 00:00:06,000\nOn devrait y aller.\n"
-RATE = "1\n00:00:01,000 --> 00:00:03,000\nVoici la traduction : je ne sais pas.\n"
+# st-rapide-20261229 : une traduction n'est notée dans l'état que si elle porte la réplique de marque ; sans elle, le bilan demande
+# à Bazarr d'où vient le fichier (essai : st-traduire-rapide-test.py, cas D)
+RATE = "1\n00:00:00,000 --> 00:00:01,000\n# Subtitles translated with Lingarr #\n\n2\n00:00:01,000 --> 00:00:03,000\nVoici la traduction : je ne sais pas.\n"
 os.makedirs(TMP + "/films", exist_ok=True)
 etat = {"tentatives": {}, "faits": []}
 for rid, nom, txt in ((61, "Bon film", BON), (62, "Film raté", RATE)):

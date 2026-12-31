@@ -85,7 +85,7 @@ lire_reglages() {
   fi
   : "${R_MAISON_NOM:=Maison}" "${R_FUSEAU:=Europe/Paris}" "${R_LANGUE_INTERFACE:=fr}" "${R_TV_LG:=non}" "${R_DISQUE_LOCAL:=non}"
   : "${R_PREFERENCE_LANGUE:=vo}" "${R_QUALITE_MAX:=2160p}" "${R_SOUS_TITRES:=fr,en}" "${R_NTFY_SUJET:=media}" "${R_PROFIL_MATERIEL:=auto}"
-  : "${R_MINUTERIES:=essentiel}" "${R_SOURCE_DEPOT:=https://github.com/jmorin-info/Stack-Media.git}" "${R_SOURCE_REF:=}"
+  : "${R_MINUTERIES:=essentiel}" "${R_SOURCE_DEPOT:=https://github.com/Dionyware/Stack-Media.git}" "${R_SOURCE_REF:=}"
   : "${R_RESEAU_DOCKER:=172.31.90.0/24}" "${R_SAMBA_PORT:=445}"
   : "${R_SERVEUR_IP:=}" "${R_SERVEUR_NOM:=}" "${R_RESEAU_LOCAL:=}" "${R_PASSERELLE:=}" "${R_BOX_IP:=}" "${R_BOX_IP_SECOURS:=}"
   : "${R_TV_IP:=}" "${R_TV_MAC:=}" "${R_DISQUE_LOCAL_UUID:=}" "${R_SOURCE_ARCHIVE:=}"

@@ -1,0 +1,51 @@
+# trident-fusion-demandes-20261229 : unité préparée le 29/12/2026 ; elle n'est installée que par scripts/trident-fusion-demandes-installer.sh --appliquer,
+# sur accord direct du propriétaire (plan/trident-fusion-20261228/INSTALLER-DEMANDES.md). État réel : systemctl is-enabled media-trident-fusion-demandes.path ; retour : --retour.
+[Unit]
+Description=Fusion Trident : exécution des demandes déposées par la page, une à la fois (simulation relancée, puis trident-fusion.py --appliquer ; trident-fusion-demandes-20261229)
+Documentation=file:///srv/media-stack/plan/trident-fusion-20261228/FORMAT-DEMANDES.md
+After=docker.service media-stack.service local-fs.target srv-media-trident.mount
+OnFailure=media-notifier-echec@%n.service
+# Lancée par une unité .path : une rafale d'appuis traités vite (refus, doublons) relance le service autant de fois que nécessaire ;
+# même réglage que media-rapatriement (une vraie boucle de plantage reste bornée, le filet media-trident-fusion-demandes.timer relance ensuite).
+StartLimitIntervalSec=120
+StartLimitBurst=40
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /srv/media-stack/scripts/qualite/trident-fusion-demandes.py --traiter --appliquer
+Nice=15
+IOSchedulingClass=idle
+CPUWeight=20
+# une fusion : copie locale du fichier AllDebrid puis mkvmerge (plusieurs minutes) ; une saison entière : plusieurs heures
+TimeoutStartSec=24h
+# SIGTERM au seul script : il arrête l'outil (qui défait sa bascule dans ses « finally »), remet la demande « en_attente » et sort en 143
+KillMode=mixed
+TimeoutStopSec=180
+SuccessExitStatus=143
+StandardOutput=null
+StandardError=journal
+SyslogLevel=notice
+# Bac à sable : celui de media-rapatriement.service (50-durcissement-20261224.conf), dont la tâche a les mêmes besoins : docker (sonde ffprobe,
+# lecture du montage AllDebrid des conteneurs), écriture sur le Trident, KODI-VERROU, API locales de Radarr / Sonarr, lecture de la box.
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+# InaccessiblePaths= : dossiers propres à la station d'origine, retirés de la copie publique (à adapter chez soi si besoin)
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressAllow=localhost 10.0.0.0/24 172.31.90.0/24
+IPAddressDeny=any
+CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER CAP_FSETID CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_KILL

@@ -1,4 +1,5 @@
-# pistes-nuit-20261229 : PRÉPARÉE, NON INSTALLÉE. Origine = scripts/media-pistes-defaut-lot.timer du dépôt, à copier dans /etc/systemd/system/.
+# pistes-nuit-20261229 : INSTALLÉE le 29/12/2026 à 09:15 (accord du propriétaire). Origine = scripts/media-pistes-defaut-lot.timer du dépôt.
+# Pose et retour : voir media-pistes-defaut-lot.service (/srv/media-stack/scripts/minuteries-20261229-installer.sh).
 # 05:25 : après media-dv-cm (04:35, plus aucun titre commencé après 05:15), avant media-pwa-garde (05:45) ; voir planning-nuit-test.py.
 [Unit]
 Description=Pistes par défaut : lot de nuit (05:25, entre dv-cm et la garde de la page)

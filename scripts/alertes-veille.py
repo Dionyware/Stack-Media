@@ -82,7 +82,7 @@ APPS = {
                "cle_env": "ALERTES_VEILLE_SONARR_CLE", "conteneur": "media-sonarr", "variable": "SONARR__AUTH__APIKEY"},
 }
 HEURE_PURGE = (18, 0)            # veille de purge : au premier passage à partir de 18:00
-JOURS_DEFAUT = 7                 # recycleBinCleanupDays si l'API ne répond pas
+JOURS_DEFAUT = 7                 # recycleBinCleanupDays si l'API ne répond pas ET qu'aucune valeur n'a jamais été lue (jours_repli)
 VIDEO = re.compile(r"\.(mkv|mp4|m4v|avi|m2ts|ts|iso|wmv|mov|mpg|mpeg|vob|webm)$", re.I)
 TAILLE_RAPPORT = 1.30            # « nettement plus grand » : 30 % de plus que la version gardée…
 TAILLE_ECART = {"radarr": 2e9, "sonarr": 0.3e9}   # … et au moins 2 Go (film) / 0,3 Go (épisode) de plus
@@ -230,9 +230,20 @@ def lister_corbeille(racine=CORBEILLE):
     return sorted(res, key=lambda x: (x["app"], x["rel"]))
 
 
-def reglages_purge(arr, t):
-    """-> (jours, prochain passage epoch, texte d'erreur ou "")."""
-    jours, prochain, err = JOURS_DEFAUT, None, ""
+def jours_repli(app):
+    """API muette : dernière durée lue dans l'application (fichier d'état de scripts/corbeille_delai.py, corbeille-delai-lu-20261229),
+    sinon JOURS_DEFAUT. Ne lève jamais."""
+    try:
+        import corbeille_delai
+        return corbeille_delai.dernier_connu(app) or JOURS_DEFAUT
+    except Exception:
+        return JOURS_DEFAUT
+
+
+def reglages_purge(arr, t, repli=JOURS_DEFAUT):
+    """-> (jours, prochain passage epoch, texte d'erreur ou ""). repli : durée retenue si l'application ne la donne pas (nombre, ou
+    fonction appelée seulement dans ce cas : le fichier d'état n'est pas lu quand l'application répond)."""
+    jours, prochain, err = None, None, ""
     try:
         mm = arr.get("/config/mediamanagement")
         if int(mm.get("recycleBinCleanupDays") or 0) > 0:
@@ -245,6 +256,8 @@ def reglages_purge(arr, t):
                     prochain += pas
     except Exception as e:
         err = erreur_courte(e)
+    if jours is None:
+        jours = repli() if callable(repli) else repli
     if not prochain or prochain <= t or prochain > t + 26 * 3600:
         prochain = t + 24 * 3600
     return jours, prochain, err
@@ -336,7 +349,7 @@ def veille_purge(t, arrs, racine=CORBEILLE):
     fichiers = lister_corbeille(racine)
     infos, sig = [], []
     for app, arr in arrs.items():
-        jours, prochain, err = reglages_purge(arr, t)
+        jours, prochain, err = reglages_purge(arr, t, lambda app=app: jours_repli(app))
         if err:
             infos.append("%s : réglages de corbeille illisibles (%s), %d j et prochain passage dans 24 h supposés" % (APPS[app]["nom"], err, jours))
         sortants = [f for f in fichiers if f["app"] == app and f["mtime"] + jours * 86400 <= prochain]

@@ -156,7 +156,8 @@ function rendreFinal(f,rep){
 }
 let enCoursReq=null;
 async function envoyer(t){
-  t=(t||"").trim();if(!t||occupe)return;
+  t=(t||"").trim();if(!t)return;
+  if(occupe){msg("L'assistant répond encore à ta demande précédente : patiente un instant.","err");return}   /* 29/12 : plus d'appui muet */
   if(!dlg.open)dlg.showModal();
   occupe=true;ajouterMoi(t);
   const rep=nouvelleRep();const att=texte(rep,"Réflexion");att.classList.add("as-att");
@@ -199,7 +200,7 @@ function dicter(btn,champ){
   reco.onresult=ev=>{dernier="";for(const r of ev.results)dernier+=r[0].transcript;champ.value=dernier.slice(0,300)};
   reco.onerror=ev=>{if(ev.error==="service-not-allowed")msg("Le micro de la page ne marche pas ici : touche le micro du clavier"+(IOS?" de l'iPhone":"")+".");else if(ev.error==="not-allowed")msg("Micro refusé : autorise-le dans les réglages du site.");else if(ev.error!=="no-speech"&&ev.error!=="aborted")msg("Dictée interrompue ("+ev.error+").")};
   reco.onend=()=>{btn.setAttribute("aria-pressed","false");const r=reco;reco=null;if(champ.value.trim()&&r&&dernier){champ.form.requestSubmit()}};
-  try{reco.start()}catch(e){btn.setAttribute("aria-pressed","false");reco=null}
+  try{reco.start()}catch(e){btn.setAttribute("aria-pressed","false");reco=null;msg("Le micro n'a pas pu démarrer : réessaie, ou utilise le micro du clavier.","err")}   /* 29/12 : plus d'appui muet */
 }
 function chauffe(){fetch("/w/assistant/chauffe",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","X-Requested-With":"demandes"},body:"{}"}).catch(()=>{})}
 let chauffe_fait=0;

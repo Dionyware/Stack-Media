@@ -1,13 +1,16 @@
-# pistes-nuit-20261229 : PRÉPARÉE, NON INSTALLÉE (attend l'accord du propriétaire). Origine = scripts/media-pistes-defaut-lot.service du dépôt.
+# pistes-nuit-20261229 : INSTALLÉE le 29/12/2026 à 09:15 (accord du propriétaire du 29/12 ; premier passage : nuit du 30/12, 05:25).
+# Origine = scripts/media-pistes-defaut-lot.service du dépôt ; la copie de /etc/systemd/system doit lui rester identique.
 # Chaque nuit : rafraîchit le cache de pistes-defaut.py (AllDebrid jamais lu), puis corrige les drapeaux default / forced d'un lot borné
 # de .mkv (mkvpropedit, en-tête seulement ; gardes, vérification mkvmerge -J et journal de pistes-defaut-corriger.py).
 # Taille du lot : 40 fichiers corrigés par nuit ; pour la changer, un fichier d'ajustement
 #   /etc/systemd/system/media-pistes-defaut-lot.service.d/20-lot.conf :  [Service]  puis  Environment=PISTES_LOT_N=80
-# Pose : cp scripts/media-pistes-defaut-lot.{service,timer} /etc/systemd/system/ ; systemctl daemon-reload ;
-#        systemctl enable --now media-pistes-defaut-lot.timer
+# Pose (ou repose après une modification de ce fichier) : /srv/media-stack/scripts/minuteries-20261229-installer.sh --appliquer
+#        (--simuler pour voir ; pose aussi media-st-traduire-jour ; aucun service lancé, seules les minuteries sont activées)
 # Retour : systemctl disable --now media-pistes-defaut-lot.timer ; rm /etc/systemd/system/media-pistes-defaut-lot.{service,timer} ;
 #          systemctl daemon-reload ; drapeaux d'une nuit : python3 -I /srv/media-stack/scripts/qualite/pistes-defaut-corriger.py --retour
 #          /var/lib/autre-service/sauvegardes/pistes-defaut-corriger/journal-<date>-<pid>.jsonl (chemin exact au journal de l'unité et au résumé)
+#          Les deux minuteries du 29/12 d'un coup : /srv/media-stack/scripts/minuteries-20261229-installer.sh --retour
+# Suivi : tâche comptée sous le verrou commun (VERROU_NUIT de scripts/durees-taches.py) ; résumé de la nuit au bilan du matin.
 [Unit]
 Description=Pistes par défaut : lot de nuit (cache rafraîchi, puis drapeaux default/forced d'au plus N .mkv corrigés, journal et retour)
 Documentation=file:///srv/media-stack/scripts/qualite/pistes-defaut-corriger.py

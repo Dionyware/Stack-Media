@@ -5,9 +5,13 @@ Faux Trident dans un dossier temporaire, faux relevé Kodi (--releve), fausse ba
 box, ni Radarr, ni TMDb, ni docker, ni le vrai Trident ne sont touchés. La fausse base de fiches note chaque terme reçu (faux.json.demandes) :
 sans liste validée, zéro demande ; avec A-VALIDER.txt coché et --chercher-valides, seuls les titres cochés partent, et une ligne cochée qui
 ressemble à un enregistrement personnel (ou un bonus, une série, une clé inconnue, un titre retouché) est refusée. Vérifie surtout ce qui ne doit JAMAIS arriver : un dossier privé
-listé, un enregistrement personnel envoyé à la base de fiches, un .nfo écrit sans coche ou pour une ligne qui n'est pas « sûr », un .nfo
-remplacé, un fichier média modifié, un --retour qui retire autre chose que ce que l'outil a écrit."""
+listé, un enregistrement personnel envoyé à la base de fiches, un .nfo écrit sans coche ou pour une ligne qui n'est pas au rapport, un .nfo
+remplacé, un fichier média modifié, un --retour qui retire autre chose que ce que l'outil a écrit.
+trident-identifier-97-20261229 : plusieurs propositions par fichier (ENRICHISSEMENT.json), fiche locale complète et sans adresse, pile CD1/CD2
+(un seul .nfo, sur la première partie), deux coches pour un même fichier refusées, titre corrigé soumis à la même liste validée, dossiers de
+genre exclus du scan de Kodi signalés ; rien n'est jamais renommé."""
 import hashlib, importlib.util, json, os, shutil, subprocess, sys, tempfile
+import xml.etree.ElementTree as ET
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.normpath(os.path.join(ICI, "..", "qualite", "trident-identifier.py"))
@@ -24,7 +28,7 @@ TMP = tempfile.mkdtemp(prefix="trident-identifier-test-")
 FILMS, SERIES = TMP + "/trident/Films", TMP + "/trident/Séries"
 SORTIE, SAUV, FAUX, RELEVE = TMP + "/plan", TMP + "/sauv", TMP + "/faux.json", TMP + "/releve.json"
 ENV = dict(os.environ, TRIDENT_ID_FILMS=FILMS, TRIDENT_ID_SERIES=SERIES, TRIDENT_ID_MONTAGE="", TRIDENT_ID_SORTIE=SORTIE,
-           TRIDENT_ID_SAUVEGARDES=SAUV, TRIDENT_ID_FAUX=FAUX, TRIDENT_ID_PAUSE_S="0",
+           TRIDENT_ID_SAUVEGARDES=SAUV, TRIDENT_ID_FAUX=FAUX, TRIDENT_ID_PAUSE_S="0", TRIDENT_ID_ENRICHI=TMP + "/plan/ENRICHISSEMENT.json",
            TRIDENT_ID_RADARR="http://127.0.0.1:9/nulle-part", KIT_STATION_IP="10.0.0.10")
 SMB = "smb://10.0.0.10/trident/"
 
@@ -197,8 +201,17 @@ try:
     verifier("bonus et séries : jamais demandés non plus", "Casino" not in demandes and "Episode" not in demandes and "Ma S" not in demandes, demandes)
     verifier("série : jamais de nfo, jamais sûr", all(L["action"] == "laisser" and L["confiance"] != "sûr" for L in P.values() if L["genre"] == "serie"))
     verifier("série : rattachée à la fiche Kodi du dossier", P["Ma Série/Episode 5 - Titre.mkv"]["tmdb"] == "555" and P["Ma Série/Saison 1/Ma Série S01 E25.avi"]["confiance"] == "probable")
-    verifier("choix : 3 lignes, aucune cochée", ch.count("- [ ] ") == 3 and "- [x]" not in ch.lower(), ch)
-    verifier("choix : seulement des lignes sûr", all(" | sûr | " in l for l in ch.splitlines() if l.startswith("- [")))
+    verifier("choix : 5 propositions écrivables (3 sûr, 2 probable), aucune cochée", ch.count("- [ ] ") == 5 and ch.count(" | sûr | ") == 3
+             and ch.count(" | probable | ") == 2 and "- [x]" not in ch.lower(), ch)
+    cochables = "\n".join(l for l in ch.splitlines() if l.startswith("- ["))
+    verifier("choix : ni doublon, ni nfo présent, ni partie, ni extrait, ni bonus, ni personnel, ni série parmi les cases", not any(m in cochables for m in (
+        "Deja La", "Avec Fiche", "Gisele", "Extrait Court", "Casino", "Prenom", "Ma Série", "Ballet Rien")) and not any(m in ch for m in ("Prenom", "Casino", "Ma Série")), ch)
+    verifier("choix : le doublon est montré sans case (rien à cocher)", "- (rien à cocher) sûr | fiche TMDb tmdb-700" in ch and "doublon" in ch, ch)
+    verifier("propositions : une par fichier identifié, numérotée, avec sa référence", P["Tri/Inception (2010).avi"]["propositions"][0]["ref"] == "tmdb-27205"
+             and P["Tri/Inception (2010).avi"]["propositions"][0]["n"] == 1 and P["Documentaires/Ballet Rien Du Tout.mp4"]["propositions"] == []
+             and P["Tri/Deja La (2012).avi"]["propositions"][0]["bloque"].startswith("doublon"), P["Tri/Deja La (2012).avi"])
+    verifier("dossier de genre : exclu du scan de Kodi signalé (Tri/, Animation/), pas un dossier de film à la racine", P["Tri/Inception (2010).avi"]["exclu_kodi"]
+             and P["Animation/Princesse Mononoke.mkv"]["exclu_kodi"] and "exclu" in ch and "dossier de genre exclu du scan de Kodi" in md, md[:1500])
     verifier("rapport : compteurs en tête", "**5 sûr**, **6 probable**, **6 inconnu**" in md, md[:900])
     verifier("simuler : aucun fichier créé sur le faux Trident, aucun média touché", etat_medias() == avant
              and sorted(n for r, _, fs in os.walk(TMP + "/trident") for n in fs if n.endswith(".nfo")) == ["Avec Fiche (2011).nfo"])
@@ -242,8 +255,9 @@ try:
              and json.load(open(SAUV + "/" + journaux[-1])) == J)
     code, sortie = lancer("--simuler", "--releve", RELEVE)
     ch2 = open(SORTIE + "/CHOIX.md").read()
-    verifier("simuler après coup : la ligne écrite sort du choix, rien de forgé ne reste", code == 0 and "deadbeef" not in ch2 and "tmdb-301" not in ch2
-             and "tmdb-800" not in ch2 and "tmdb-999999" not in ch2 and cle("Tri/Inception (2010).avi") not in ch2, ch2)
+    verifier("simuler après coup : la ligne écrite sort du choix, rien de forgé ne reste", code == 0 and "deadbeef" not in ch2 and "| sûr | tmdb-301" not in ch2
+             and "tmdb-800" not in ch2 and "tmdb-999999" not in ch2 and cle("Tri/Inception (2010).avi") not in ch2 and "Inception" not in ch2
+             and "- [ ] %s | probable | tmdb-301" % cle("Animation/Sans Duree.mkv") in ch2, ch2)
 
     # ------------------------------------------------------------------------------------------------------------------------- --retour
     code, sortie = lancer("--retour")
@@ -271,6 +285,153 @@ try:
     code, sortie = lancer("--retour", faux_journal)
     verifier("retour : journal forgé, rien retiré hors de Films/ ni autre chose qu'un .nfo", os.path.exists(TMP + "/dehors/x.nfo")
              and os.path.exists(FILMS + "/Tri/Inception (2010).avi") and etat_medias() == avant, sortie)
+
+    # ------------------------------------------------------------- trident-identifier-97-20261229 : relecture, fiche locale, pile, plusieurs choix
+    for n in os.listdir(SAUV):
+        if n.startswith("applique-"):
+            os.unlink(SAUV + "/" + n)
+    os.unlink(rare)
+    os.unlink(SORTIE + "/CHOIX.md")                                                     # coches des essais précédents : on repart de cases vides
+    fiche_l = lambda titre, an=2011, **k: dict({"title": titre, "originaltitle": titre, "year": an, "plot": "Captation d'essai : « %s » & Cie <1>." % titre,
+                                               "runtime": 109, "genre": ["Ballet"], "studio": ["Chaîne d'essai"], "tag": ["Trident"]}, **k)
+    gis1, gis2 = "Documentaires/Gisele CD01.avi", "Documentaires/Gisele CD02.avi"
+    ballet, tarzan, arlot, extrait = "Documentaires/Ballet Rien Du Tout.mp4", "01 - Disney/Tarzan.avi", "Tri/Le Voyage d'Arlot.mkv", "Tri/Extrait Court.mkv"
+    ENR = {"fiches": {
+        cle(gis1): {"fichier": gis1, "groupe": "giselle", "constat": "générique lu", "propositions": [
+            {"type": "locale", "confiance": "probable", "raison": "générique du Bolchoï", "nfo": fiche_l("Giselle (essai)")}]},
+        cle(gis2): {"fichier": gis2, "groupe": "giselle", "propositions": [
+            {"type": "locale", "confiance": "probable", "raison": "générique du Bolchoï", "nfo": fiche_l("Giselle (essai)")}]},
+        cle(ballet): {"fichier": ballet, "propositions": [
+            {"type": "locale", "confiance": "sûr", "raison": "titre à l'écran", "nfo": fiche_l("Ballet de rien")},
+            {"type": "tmdb", "confiance": "incertain", "raison": "même titre, autre distribution", "tmdb": 777, "titre": "Rien du tout", "annee": 1999},
+            {"type": "laisser", "confiance": "incertain", "raison": "ou ne rien faire"},
+            {"type": "locale", "confiance": "probable", "raison": "fiche piégée", "nfo": fiche_l("Piège", plot="voir https://exemple.invalid/fiche")},
+            {"type": "locale", "confiance": "probable", "raison": "champ inconnu", "nfo": fiche_l("Piège 2", poster="x.jpg")},
+            {"type": "tmdb", "confiance": "certain", "raison": "confiance inconnue", "tmdb": 778}]},
+        cle(tarzan): {"fichier": tarzan, "propositions": [
+            {"type": "tmdb", "confiance": "probable", "raison": "dossier Disney, durée proche", "tmdb": 37135, "titre": "Tarzan", "annee": 1999}]},
+        cle("Tri/Deja La (2012).avi"): {"fichier": "Tri/Deja La (2012).avi", "propositions": [
+            {"type": "tmdb", "confiance": "sûr", "raison": "bibliothèque Kodi", "tmdb": 700, "titre": "Déjà là", "annee": 2012}]},
+        cle(arlot): {"fichier": arlot, "auto_ecartee": "ce n'est pas ce film", "propositions": [
+            {"type": "laisser", "confiance": "probable", "raison": "fichier de travail"}]},
+        cle(extrait): {"fichier": extrait, "cherche": {"titre": "Titre Corrige", "annee": 2005}, "propositions": []},
+        cle(perso): {"fichier": perso, "cherche": {"titre": "Nom Qui Ne Doit Pas Sortir", "annee": 2001}, "propositions": [
+            {"type": "locale", "confiance": "sûr", "raison": "enregistrement personnel", "nfo": fiche_l("Fête de l'école", 2001, genre=["Spectacle"])}]},
+        cle("Ma Série/Episode 5 - Titre.mkv"): {"fichier": "Ma Série/Episode 5 - Titre.mkv", "propositions": [
+            {"type": "locale", "confiance": "sûr", "raison": "épisode", "nfo": fiche_l("Épisode")}]},
+        cle("Animation/Sans Duree.mkv"): {"fichier": "Animation/Autre Fichier.mkv", "propositions": [
+            {"type": "tmdb", "confiance": "sûr", "raison": "clé recopiée d'un autre fichier", "tmdb": 4040, "titre": "Faux", "annee": 2000}]},
+        "0badc0de": {"fichier": "Dossier privé 1/Secret (1999).mkv", "propositions": [
+            {"type": "locale", "confiance": "sûr", "raison": "x", "nfo": fiche_l("Secret")}]}},
+        "groupes": {"giselle": {"titre": "Giselle (essai)", "mode": "pile", "membres": [cle(gis1), cle(gis2)], "empile_tel_quel": True, "note": "CD01 + CD02"},
+                    }}
+    ENR["fiches"][cle(tarzan)]["groupe"] = "ballet2"                                    # dit « pile empilable » à tort : un seul fichier, pas de CD
+    ENR["groupes"]["ballet2"] = {"titre": "Faux ensemble", "mode": "pile", "membres": [cle(ballet), cle(tarzan)], "empile_tel_quel": True}
+    ENR["fiches"][cle(ballet)]["groupe"] = "ballet"
+    ENR["groupes"]["ballet"] = {"titre": "Ballet de rien", "mode": "fiches", "membres": [cle(ballet)], "empile_tel_quel": False,
+                                "renommages": {cle(ballet): "Ballet de rien part1.mp4"}}
+    json.dump(ENR, open(ENV["TRIDENT_ID_ENRICHI"], "w"), ensure_ascii=False)
+    for l in (gis1, gis2):                                                              # pas de .nfo à côté des parties, pour l'essai de pile
+        if os.path.exists(FILMS + "/" + os.path.splitext(l)[0] + ".nfo"):
+            os.unlink(FILMS + "/" + os.path.splitext(l)[0] + ".nfo")
+    avant = etat_medias()
+    n3 = len(recues())
+    code, sortie = lancer("--chercher-valides", "--releve", RELEVE)
+    Q = {L["fichier"]: L for L in json.load(open(SORTIE + "/PROPOSITIONS.json"))["lignes"]}
+    md, ch, av = open(SORTIE + "/PROPOSITIONS.md").read(), open(SORTIE + "/CHOIX.md").read(), open(VALIDER).read()
+    pr = lambda k: [(x["type"], x["confiance"], x["ref"] if x["type"] != "locale" else "locale", bool(x["bloque"])) for x in Q[k]["propositions"]]
+    verifier("relecture : code 0", code == 0, sortie)
+    verifier("relecture : plusieurs propositions, la meilleure en tête, dans l'ordre donné", pr(ballet) == [
+        ("locale", "sûr", "locale", False), ("tmdb", "incertain", "tmdb-777", False), ("laisser", "incertain", "laisser", False)], pr(ballet))
+    verifier("relecture : fiche avec adresse, champ inconnu ou confiance inconnue ignorée, et c'est dit", sortie.count("ignoré  %s : " % cle(ballet)) == 3
+             and "contient une adresse" in sortie and "champ inconnu" in sortie and "Piège" not in ch + md, sortie)
+    verifier("relecture : clé recopiée sur un autre fichier ignorée, clé hors relevé (privé) ignorée", "n'est pas celui du relevé" in sortie
+             and "ignoré  0badc0de : " in sortie and "tmdb-4040" not in ch + md and "Secret" not in ch + md + sortie, sortie)
+    verifier("relecture : proposition de l'outil gardée à son rang quand la relecture ne dit rien d'autre", pr("Animation/Sans Duree.mkv") == [("tmdb", "probable", "tmdb-301", False)])
+    def rangs(conf_outil, relues):
+        Lx = {"cle": "abcdef01", "fichier": "Tri/X.mkv", "genre": "film", "tmdb": 5, "imdb": None, "titre": "X", "annee": 2000, "confiance": conf_outil,
+              "raison": "outil", "action": "nfo", "nfo_present": False}
+        return [(P["type"], P["confiance"]) for P in ti.assembler(Lx, {"fichier": "Tri/X.mkv", "propositions": [
+            dict({"type": t, "confiance": c, "raison": "r"}, **({"nfo": fiche_l("X local")} if t == "locale" else {})) for t, c in relues]}, {}, {}, [])]
+    verifier("relecture : à confiance égale, la fiche TMDb trouvée passe devant la fiche locale, pas devant « laisser » ni devant plus sûr", (
+        rangs("sûr", [("locale", "sûr"), ("laisser", "incertain")]), rangs("probable", [("locale", "sûr"), ("locale", "probable")]),
+        rangs("sûr", [("laisser", "sûr"), ("locale", "sûr")]), rangs("incertain", [("locale", "probable")])) == (
+        [("tmdb", "sûr"), ("locale", "sûr"), ("laisser", "incertain")], [("locale", "sûr"), ("tmdb", "probable"), ("locale", "probable")],
+        [("laisser", "sûr"), ("tmdb", "sûr"), ("locale", "sûr")], [("locale", "probable"), ("tmdb", "incertain")]))
+    verifier("relecture : proposition de l'outil écartée (auto_ecartee), reste « laisser »", pr(arlot) == [("laisser", "probable", "laisser", False)] and "tmdb-105864" not in ch
+             and "- (rien à cocher) probable | laisser hors de Kodi : fichier de travail" in ch, pr(arlot))
+    verifier("relecture : fiche TMDb déjà dans Kodi = doublon, non écrivable", pr("Tri/Deja La (2012).avi") == [("tmdb", "sûr", "tmdb-700", True)] and "| tmdb-700 |" not in ch)
+    verifier("relecture : fiche TMDb relue écrivable sans passer par la base de fiches", pr(tarzan) == [("tmdb", "probable", "tmdb-37135", False)] and "| probable | tmdb-37135 |" in ch)
+    verifier("pile : fiche sur la première partie seulement", [x[3] for x in pr(gis1)] == [False] and [x[3] for x in pr(gis2)] == [True]
+             and "partie 2 d'une pile" in Q[gis2]["propositions"][0]["bloque"] and cle(gis2) not in ch and cle(gis1) in ch and "une seule fiche pour la pile" in ch
+             and "- (rien à cocher) probable | fiche locale : Giselle (essai) (2011)" in ch, ch)
+    verifier("pile : la règle de Kodi (cd, dvd, part, pt, disc, disk + numéro ; même début, même fin)", [ti.pile_noms(x) for x in (
+        ["X CD01.avi", "X CD02.avi"], ["T CD1 Fin.avi.mp4", "T CD2 Fin.avi.mp4"], ["X part1.mkv", "x Part2.mkv", "X part3.mkv"], ["X pt 1.mkv", "X pt 2.mkv"], ["X.disc1.iso", "X.disc2.iso"],
+        ["X Partie 1.mp4", "X Partie 2.mp4"], ["A.1-6.mkv", "A.2-6.mkv"], ["Essai CD01.ts", "Essai Bis CD02.ts"], ["X CD1.avi", "X CD1.avi"], ["X CD1.avi", "X CD2.mkv"], ["X CD1.avi"],
+        ["2001-01-01 10.00.00 S.avi", "2001-01-01 11.00.00 S.avi"])] == [True] * 5 + [False] * 7)
+    verifier("pile : « empilable tel quel » recalculé, jamais cru sur parole (ensemble « ballet » dit pile par erreur ci-dessous)", Q[gis1]["groupe"]["empile_tel_quel"] is True
+             and Q[ballet]["groupe"]["empile_tel_quel"] is False and "ignoré  ballet2 : " in sortie and "la règle de Kodi recalculée" in sortie
+             and Q[tarzan]["groupe"]["empile_tel_quel"] is False and not Q[tarzan]["propositions"][0]["bloque"], sortie)
+    verifier("pile et renommages : listés au rapport, rien de renommé", "## Empilements et ensembles" in md and "nom déjà empilable" in md and "Kodi empile ces noms tels quels" in md
+             and "renommage proposé : `Ballet de rien part1.mp4`" in md and etat_medias() == avant, md[-1500:])
+    verifier("série : fiche locale jamais écrivable", pr("Ma Série/Episode 5 - Titre.mkv") == [("locale", "sûr", "locale", True)]
+             and cle("Ma Série/Episode 5 - Titre.mkv") not in ch and "série : cet outil n'écrit pas de fiche d'épisode" in ch)
+    verifier("personnel : fiche locale possible (rien ne sort), titre corrigé ignoré", pr(perso) == [("locale", "sûr", "locale", False)] and "Nom Qui Ne Doit" not in av
+             and not any("Nom Qui" in t or "Prenom" in t for t in recues()), av)
+    verifier("titre corrigé : proposé à la validation à la place du nom, pas envoyé sans coche", "| Titre Corrige | 2005 |" in av and "- [x] %s" % cle(extrait) not in av
+             and not any("Titre Corrige" in t for t in recues()[n3:]), av)
+    open(VALIDER, "w").write(av.replace("- [ ] %s" % cle(extrait), "- [x] %s" % cle(extrait)))
+    code, sortie = lancer("--chercher-valides", "--releve", RELEVE)
+    verifier("titre corrigé coché : c'est lui qui part, jamais le nom du fichier", code == 0 and sorted(set(recues()[n3:])) == ["Titre Corrige", "Titre Corrige 2005", "titre corrige"]
+             or sorted(set(recues()[n3:])) == ["Titre Corrige", "Titre Corrige 2005"], recues()[n3:])
+    lignes_ch = [l for l in ch.splitlines() if l.startswith("- [")]
+    verifier("choix : toutes les cases vides, 9 propositions écrivables (4 de l'outil, 5 de la relecture)", all(l.startswith("- [ ] ") for l in lignes_ch)
+             and len(lignes_ch) == 9 and sum("| locale-" in l for l in lignes_ch) == 3, "\n".join(lignes_ch))
+    # fiche locale : texte exact, complet, sans adresse
+    texte = ti.nfo_local(fiche_l("Giselle (essai)"), "abcdef12")
+    x = ET.fromstring(texte.encode())
+    verifier("fiche locale : <movie> complet et bien formé", x.tag == "movie" and x.findtext("title") == "Giselle (essai)" and x.findtext("year") == "2011"
+             and x.findtext("runtime") == "109" and x.findtext("genre") == "Ballet" and x.findtext("studio") == "Chaîne d'essai"
+             and x.findtext("plot") == "Captation d'essai : « Giselle (essai) » & Cie <1>." and x.find("uniqueid").get("type") == "local", texte)
+    verifier("fiche locale : aucune adresse (Kodi n'appelle pas son scraper)", "://" not in texte and "themoviedb" not in texte and "imdb" not in texte)
+    refuse = 0
+    for mauvais in ({"title": ""}, {"title": "X", "plot": "www.exemple.invalid"}, {"title": "X", "year": "deux mille"}, {"title": "X", "fanart": "y"}, None):
+        try:
+            ti.nfo_local(mauvais, "abcdef12")
+        except ValueError:
+            refuse += 1
+    verifier("fiche locale : sans titre, avec adresse, année non numérique, champ inconnu ou vide = refus", refuse == 5)
+    # --appliquer : une fiche locale, une pile, une fiche TMDb probable ; deux coches pour un même fichier, partie 2 et fiche retouchée refusées
+    L3 = []
+    for l in ch.splitlines():
+        if l.startswith("- [ ] ") and any(k in l for k in (cle(gis1), cle(ballet), cle(tarzan), cle(perso))):
+            l = l.replace("- [ ]", "- [x]")
+        L3.append(l)
+    ref2 = "locale-" + hashlib.sha256(ti.nfo_local(fiche_l("Giselle (essai)"), cle(gis2)).encode()).hexdigest()[:8]
+    L3 += ["- [x] %s | probable | %s | Giselle (essai) (2011) | %s" % (cle(gis2), ref2, gis2),
+           "- [x] %s | probable | locale-00000000 | Fiche retouchée (2011) | x" % cle("Animation/Sans Duree.mkv"),
+           "- [x] %s | sûr | tmdb-700 | Déjà là (2012) | x" % cle("Tri/Deja La (2012).avi")]
+    open(SORTIE + "/CHOIX.md", "w").write("\n".join(L3) + "\n")
+    code, sortie = lancer("--appliquer")
+    nfos = sorted(os.path.relpath(os.path.join(r, n), FILMS) for r, _, fs in os.walk(FILMS) for n in fs if n.endswith(".nfo"))
+    attendus = sorted(["Tri/Avec Fiche (2011).nfo", "Documentaires/Gisele CD01.nfo", "01 - Disney/Tarzan.nfo", os.path.splitext(perso)[0] + ".nfo"])
+    verifier("appliquer (relecture) : 3 .nfo écrits, pas un de plus", code == 0 and nfos == attendus and "3 .nfo écrit(s), 4 refus" in sortie, (nfos, sortie))
+    verifier("appliquer : deux coches pour un même fichier = rien pour lui", "2 propositions cochées pour ce fichier" in sortie and not os.path.exists(FILMS + "/Documentaires/Ballet Rien Du Tout.nfo"))
+    verifier("appliquer : partie 2 de la pile, doublon et référence inconnue refusés", "partie 2 d'une pile" in sortie and "doublon" in sortie
+             and "n'est pas, ou plus, une proposition du rapport" in sortie and not os.path.exists(FILMS + "/Documentaires/Gisele CD02.nfo"), sortie)
+    ecrit = open(FILMS + "/Documentaires/Gisele CD01.nfo").read()
+    verifier("appliquer : la fiche locale écrite est celle du rapport, complète, sans adresse", ecrit == ti.nfo_local(fiche_l("Giselle (essai)"), cle(gis1))
+             and ET.fromstring(ecrit.encode()).findtext("title") == "Giselle (essai)" and "://" not in ecrit)
+    verifier("appliquer : fiche TMDb probable cochée = adresse de la fiche", open(FILMS + "/01 - Disney/Tarzan.nfo").read() == "https://www.themoviedb.org/movie/37135\n")
+    verifier("appliquer : dossier de genre exclu rappelé à l'écriture", sortie.count("dossier de genre exclu du scan de Kodi") == 3, sortie)
+    verifier("appliquer : aucun média touché ni renommé", etat_medias() == avant)
+    code, sortie = lancer("--simuler", "--releve", RELEVE)
+    ch3 = open(SORTIE + "/CHOIX.md").read()
+    verifier("simuler après coup : fichiers fichés sortis du choix, coches restantes gardées (deux pour le ballet)", code == 0 and cle(gis1) not in ch3 and cle(tarzan) not in ch3
+             and ch3.count("- [x] %s" % cle(ballet)) == 2, ch3)
+    code, sortie = lancer("--retour")
+    verifier("retour : les 3 .nfo retirés, l'ancien reste, aucun média touché", code == 0 and "3 .nfo retiré(s)" in sortie and etat_medias() == avant
+             and sorted(os.path.relpath(os.path.join(r, n), FILMS) for r, _, fs in os.walk(FILMS) for n in fs if n.endswith(".nfo")) == ["Tri/Avec Fiche (2011).nfo"], sortie)
 finally:
     shutil.rmtree(TMP, ignore_errors=True)
 

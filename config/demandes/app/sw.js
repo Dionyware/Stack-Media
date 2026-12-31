@@ -42,8 +42,12 @@
 // 28/12 (session-moonlight, poids du premier paquet) : cache demandes-v95 (design.js v40, design_suite.js v2, bouchons.js v2 ; prochains.js, precedemment.js, fiche_claire.js v2 au second paquet ; page.html : pastille « Époque » et choix du mois du Bilan ronds en WebKit)
 // 29/12 (session-page, coupure, posée à 01:36) : cache demandes-v97 (apercu.js retiré de page.html : retour à l'aperçu de la v95)
 // 29/12 (session-page, vague 6) : cache demandes-v98 (seconde passe du style Verre ; textes du Trident : trident.py, design.js, design_suite.js, demandes.js ; Enfants : Nouveau et Collections à l'accueil ; identifiants de session retirés des commentaires, ?v= des 8 scripts touchés)
+// 29/12 (session-page) : cache demandes-v99 (hauteur du Bilan : « Ton visionnage » replié avec résumé dans page.html, cartes de la rétrospective au-delà de six derrière « Voir les N autres cartes » ; retro.js v9)
 // 28/12 (session-moonlight, seconde passe du style Verre, après la vague 5 en v96) : cache demandes-v97 (page.html seul : bloc #verre-20261228 ; aucun script changé)
-const CACHE = "demandes-v98", IMG = "demandes-img-v1", MAX_IMG = 400, IMG_T = "demandes-img-tiers-v1", MAX_TIERS = 200;   // audits-20261227 : images locales et tierces, chacune son cache et son plafond
+// 29/12 (session-page) : cache demandes-v99 (bouton « Fusionner » du Trident dans la feuille de la demande : design.js v43, demandes.js v5 ; POST /w/trident/fusion, trident_fusion.py ; invisible tant que l'unité de la station n'est pas installée)
+// 29/12 (session-page, vague 7) : cache demandes-v100 (bouton « Fusionner » du Trident et hauteur du Bilan réunis ; notifs.js v5 : 0 écriture au repos)
+// 29/12 (session-page) : cache demandes-v100 aussi pour le correctif de l'appui simple (message de résultat au-dessus des feuilles ; Garder, versions et bouchons ne sortent plus en silence)
+const CACHE = "demandes-v100", IMG = "demandes-img-v1", MAX_IMG = 400, IMG_T = "demandes-img-tiers-v1", MAX_TIERS = 200;   // audits-20261227 : images locales et tierces, chacune son cache et son plafond
 // pwa-suite-20261224 lot À voir ensemble : ensemble.js (proposer un titre à l'autre adulte, réponse, liste commune, « Ce soir » à deux)
 // pwa-suite-20261224 lot Ce soir : ce_soir.js (« Ce soir », équipe et même réalisateur sur la fiche), collec.js (rayons montés au défilement, retour)
 // pwa-suite-20261224 lot Demandes : demandes.js (groupes, frise d'étapes, état vide)

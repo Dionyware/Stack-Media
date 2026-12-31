@@ -1,4 +1,4 @@
-# chaine-kodi-20261228 : PRÉPARÉE, PAS INSTALLÉE (voir media-kodi-coherence.service)
+# chaine-kodi-20261228 : INSTALLÉE le 28/12/2026 à 16:15 (accord du propriétaire) ; pose et retour : voir media-kodi-coherence.service
 [Unit]
 Description=Cohérence station / Kodi : chaque nuit à 04:52, après le nettoyage ciblé de 04:40 (chaine-kodi-20261228)
 

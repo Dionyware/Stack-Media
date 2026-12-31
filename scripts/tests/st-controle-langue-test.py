@@ -39,6 +39,8 @@ verif("fichier absent : pas d'erreur", st.signaler_langue({"fichier": "/nexiste/
 # bilan complet, tout simulé : la traduction reste « réussie » et la notification ajoute une ligne
 import contextlib, io, time   # noqa: E402
 with tempfile.NamedTemporaryFile("w", suffix=".fr.srt", encoding="utf-8") as h:
+    # st-rapide-20261229 : réplique de marque, comme toute traduction notée dans l'état (sans elle, le bilan interroge Bazarr)
+    h.write("0\n00:00:00,000 --> 00:00:00,500\n# Subtitles translated with Lingarr #\n\n")
     h.write("".join("%d\n00:00:%02d,000 --> 00:00:%02d,500\n%s\n\n" % (i, i, i, t) for i, t in enumerate(["affrontier", "villageurs", "drown", "commer", "Oui."], 1)))
     h.flush()
     f = {"cle": "e1", "titre": "Série 1x1", "fichier": h.name, "quand": time.time(), "type": "episode", "id": 1}

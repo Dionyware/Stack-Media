@@ -75,6 +75,7 @@ import ast, calendar, datetime, glob, hashlib, base64, html, json, math, os, re,
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib_commun as lc   # noqa: E402
+import corbeille_delai    # noqa: E402  corbeille-delai-lu-20261229 : délai de purge de la corbeille lu dans Radarr et Sonarr
 
 PILE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
@@ -109,9 +110,9 @@ PLACE_GARDE = 400                                         # relevés gardés (pl
 PLACE_ORANGE_J, PLACE_ROUGE_J = 90, 14                    # vert au-delà de 90 jours, orange sous 90, rouge sous 14
 PLACE_MARGE_SYSTEME_GO = 50                               # NVMe « plein » sous 50 Go libres (journal, Docker et mises à jour en ont besoin)
 PLACE_STABLE_GO_J = 0.5                                   # en dessous, le volume est dit stable
-# place-corbeille-20261228 : le rythme du pool est calculé SANS la corbeille Radarr/Sonarr (purgée au bout de CORBEILLE_JOURS : réserve qui se
+# place-corbeille-20261228 : le rythme du pool est calculé SANS la corbeille Radarr/Sonarr (purgée au bout du délai lu : réserve qui se
 # libère, pas une croissance durable) ni le cache VFS de Decypharr (plafonné). Radarr et Sonarr : recycleBin = /data/library/.corbeille/{radarr,
-# sonarr} (= /srv/media/library, mergerfs d'une seule branche : le WD), recycleBinCleanupDays = 7 (relu dans leurs bases le 28/12). Mesure sur
+# sonarr} (= /srv/media/library, mergerfs d'une seule branche : le WD), recycleBinCleanupDays lu par scripts/corbeille_delai.py (7 le 28/12, 14 le 29/12 : plus de nombre écrit ici). Mesure sur
 # le disque lui-même (pas à travers mergerfs) : find -P -xdev (liens non suivis : jamais le montage AllDebrid) et du -sx, bornés en durée.
 
 
@@ -143,7 +144,6 @@ def pool_disque_defaut(pile=None):
 
 
 POOL_DISQUE = os.environ.get("BILAN_SANTE_POOL_DISQUE") or pool_disque_defaut()
-CORBEILLE_JOURS = 7
 PLACE_HISTO_MIN_J = 14                                    # en dessous : « estimation sur N jours » dans le détail
 RESERVES_DELAI_S = 60
 RELEVES_DISQUES = os.environ.get("BILAN_SANTE_RELEVES_DISQUES", "/var/lib/media-disques/releves.jsonl")
@@ -1221,7 +1221,8 @@ def sonde_place(maintenant, garder):
         rv = mesurer_reserves()
         if nouveau:
             actuel["reserves"] = {k: rv.get(k) for k in ("corbeille", "cache")}
-        series["pool"], reserves_det = sans_reserves(series.get("pool") or [], rv, hist, maintenant)
+        series["pool"], reserves_det = sans_reserves(series.get("pool") or [], rv, hist, maintenant,
+                                                     corbeille_delai.delais(maintenant=maintenant, ecrire=garder is not None))
     volumes = [{"id": i, "nom": n, "libre": actuel["volumes"][i]["libre"], "total": actuel["volumes"][i]["total"], "seuil_go": sg,
                 "points": series.get(i) or [], "palier": pal, "reserves_det": reserves_det if i == "pool" else []}
                for i, n, _, sg, pal in vols if i in actuel["volumes"]]
@@ -1258,9 +1259,9 @@ def mesurer_reserves(disque=None):
     return res
 
 
-def sans_reserves(points, rv, hist, maintenant):
+def sans_reserves(points, rv, hist, maintenant, delais=None):
     """points [(epoch, octets libres)] du pool -> (points pour le rythme, détails). Place « durable » = libre + corbeille + cache : un
-    remplacement qui envoie l'ancien fichier en corbeille la réduit tout de suite, la purge (7 jours plus tard) ne la change plus, et le
+    remplacement qui envoie l'ancien fichier en corbeille la réduit tout de suite, la purge (au délai lu, `delais`) ne la change plus, et le
     cache plafonné n'y pèse pas. Seuls les points dont la corbeille a été RELEVÉE servent (relevé quotidien du bilan, place.jsonl, champ
     reserves, apparié par jour) + le point de l'instant. Avant 2 relevés sur au moins 1,5 jour : rythme brut, dit dans le détail.
     Pas de reconstitution par les dates de mise en corbeille : les fichiers déjà purgés manquent et la place paraîtrait se libérer
@@ -1269,8 +1270,11 @@ def sans_reserves(points, rv, hist, maintenant):
     corb, cache, fichiers = rv.get("corbeille"), rv.get("cache"), rv.get("fichiers") or []
     if corb is not None:
         dates = [m for m, o in fichiers if o]
-        det.append("%s en corbeille Radarr/Sonarr, rendus sous %d jours (réserve qui se libérera)%s" % (
-            go_fin(corb), CORBEILLE_JOURS, " ; entrés du %s au %s" % (time.strftime("%d/%m", time.localtime(min(dates))),
+        dl = delais or corbeille_delai.delais(maintenant=maintenant)
+        mention = corbeille_delai.mention_texte(dl, noms=True)
+        duree = "rendus sous " + corbeille_delai.duree_texte(dl) if corbeille_delai.jours_prudents(dl) else "purge automatique coupée (%s)" % corbeille_delai.duree_texte(dl)
+        det.append("%s en corbeille Radarr/Sonarr, %s%s (réserve qui se libérera)%s" % (
+            go_fin(corb), duree, " (%s)" % mention if mention else "", " ; entrés du %s au %s" % (time.strftime("%d/%m", time.localtime(min(dates))),
                                                                       time.strftime("%d/%m", time.localtime(max(dates)))) if dates else ""))
     if cache is not None:
         det.append("cache Decypharr : %s (plafonné)" % go_fin(cache))

@@ -35,7 +35,8 @@ window.dejaVuBouton=async function(id){
   const b=document.createElement("button");b.type="button";b.className="dv-bt";b.innerHTML=`${I("check")}Déjà vu…`;b.addEventListener("click",()=>ouvrir(id));
   (sec.querySelector(".sous")||sec.querySelector("h2")).after(b)};
 async function ouvrir(id){
-  const d=await lire(id);if(!d){msg("Pas lisible pour l'instant. Réessaie dans un moment.","err");return}
+  const lent=setTimeout(()=>msg("Chargement…"),1200),d=await lire(id);clearTimeout(lent);   /* 29/12 : attente longue dite */
+  if(!d){msg("Pas lisible pour l'instant. Réessaie dans un moment.","err");return}
   S=d.saga;F=d.films;const f=window.designFeuille("dv-feuille","Lesquels as-tu déjà vus ?"),c=$(".d-feuille-c",f);
   c.innerHTML=`<p class="dv-n">Coche les films vus ailleurs ou avant. Cela sert seulement à te proposer la bonne suite${"\u00a0"}: rien n'est effacé, et tu peux revenir en arrière.</p>
     <div class="dv-r"><button type="button" data-dv="tous">Tous les films</button><button type="button" data-dv="chez">Ceux chez toi</button><button type="button" data-dv="aucun">Aucun</button></div>

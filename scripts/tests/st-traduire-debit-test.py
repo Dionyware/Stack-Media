@@ -14,7 +14,8 @@ Vérifie :
 Lancer : python3 -I scripts/tests/st-traduire-debit-test.py   (code 0 = tout vert)"""
 import contextlib, datetime, http.server, importlib.util, io, json, os, shutil, sys, tempfile, threading, time, urllib.parse, urllib.request
 
-for _v in ("NOTIFS_POLITIQUE", "NTFY_ESSAI", "NTFY_SIMULER"):
+# ST_TRADUIRE_JUSQUA : heure limite de nuit lue À L'IMPORT du script ; héritée du lanceur, elle changerait le passage de nuit de l'essai
+for _v in ("NOTIFS_POLITIQUE", "NTFY_ESSAI", "NTFY_SIMULER", "ST_TRADUIRE_JUSQUA"):
     os.environ.pop(_v, None)
 TMP = tempfile.mkdtemp(prefix="st-debit-")
 os.environ["ST_TRADUIRE_ETAT"] = TMP + "/etat"
@@ -266,11 +267,29 @@ depart(jour=[{"quand": i, "echecs": []} for i in range(30)])
 muet(st.passage, 1, True, True)
 verif("mémoire de jour bornée (%d passages)" % st.JOUR_MEMOIRE, len(st.charger()["jour"]) == st.JOUR_MEMOIRE)
 # le passage de nuit et l'essai à la main ne changent pas
+# Heure FIXÉE pour le passage de nuit : passage() relit l'horloge avant chaque élément (avant_fin, limite_passee, et film_refuse à travers
+# elles). Sans cela l'essai n'était vert que lancé entre 00:00 et 02:15 (heure limite 02:30, aucun film dans le quart d'heure d'avant) :
+# rouge tout le reste de la journée, avec une liste vide. Même procédé que st-traduire-budget-test.py.
+_avant_fin, _limite_passee = st.avant_fin, st.limite_passee
+HORLOGE = [a(1, 30)]
+st.avant_fin = lambda m=None, marge=None: _avant_fin(m or HORLOGE[0], marge)
+st.limite_passee = lambda m=None, marge=0: _limite_passee(m or HORLOGE[0], marge)
+verif("heure limite de nuit : celle du script (02:30), pas celle du lanceur", st.limite_texte() == st.HEURE_LIMITE == "02:30" and st.FILMS_MAX_NUIT == 2, st.limite_texte())
 depart(); st.de_nuit = lambda *x: True
 muet(st.passage, 2, False)
 e = st.charger()
 verif("passage de nuit : écrit toujours derniere_nuit, pas la mémoire de jour", e["derniere_nuit"]["echecs"] == [] and e["derniere_nuit"]["quand"] != NUIT["quand"] and "jour" not in e, e)
 verif("passage de nuit : 2 films permis comme avant", PRIS == ["Film Un (film)", "Film Deux (film)"], PRIS)
+depart()
+muet(st.passage, 4, False)
+verif("passage de nuit (01:30) : 2 films au plus, les épisodes continuent", PRIS == ["Film Un (film)", "Film Deux (film)", "Épisode 1", "Épisode 2"], PRIS)
+depart(); HORLOGE[0] = a(2, 20)
+muet(st.passage, 2, False)
+verif("passage de nuit (02:20) : plus de film dans le quart d'heure avant l'heure limite, épisodes pris", PRIS == ["Épisode 1", "Épisode 2"], PRIS)
+depart(); HORLOGE[0] = a(2, 40)
+muet(st.passage, 2, False)
+verif("passage de nuit (02:40) : heure limite passée, rien n'est pris", PRIS == [] and "heure limite" in st.charger()["derniere_nuit"].get("arret", ""), st.charger().get("derniere_nuit"))
+st.avant_fin, st.limite_passee = _avant_fin, _limite_passee
 depart(); st.de_nuit = lambda *x: False
 muet(st.passage, 2, True)
 verif("essai à la main (--hors-nuit seul) : ni derniere_nuit ni mémoire de jour", st.charger() == {"tentatives": st.charger()["tentatives"], "faits": [], "derniere_nuit": NUIT})

@@ -1256,13 +1256,16 @@ PROPRES_STATION = {
     "media-st-calage.timer": "calage sur la parole des sous-titres récents (st-calage-20261228) : lit l'historique de Bazarr et les disques de la station",
     "media-st-suspects.timer": "sous-titres français qui dépassent la vidéo ou tronqués, cas sûrs corrigés (srt-suspects-20261228) : suit le rapport de couverture et le calage de la station d'origine, installée le 28/12/2026 sur la station d'origine (accord du propriétaire), pas encore essayée ailleurs",
     # pistes-nuit-20261229 (29/12/2026) : lot de nuit des drapeaux default / forced (préparé, à poser après la fusion)
-    "media-pistes-defaut-lot.timer": "lot de nuit des pistes par défaut (pistes-nuit-20261229) : écrit dans l'en-tête des .mkv du pool et du Trident de la station d'origine, d'après les préférences de langue de ce foyer ; préparée et non posée, pas encore essayée ailleurs",
+    "media-pistes-defaut-lot.timer": "lot de nuit des pistes par défaut (pistes-nuit-20261229) : écrit dans l'en-tête des .mkv du pool et du Trident de la station d'origine, d'après les préférences de langue de ce foyer ; installée le 29/12/2026 sur la station d'origine (accord du propriétaire, scripts/minuteries-20261229-installer.sh), jamais essayée ailleurs",
     "media-st-traduire.timer": "traduction de nuit des sous-titres anglais -> français (lingarr-20261227) : va avec media-lingarr-relais (modèle local de la station d'origine), box Kodi de la maison, pas encore essayé ailleurs",
-    "media-st-traduire-jour.timer": "traduction de jour des sous-titres anglais -> français (st-debit-20261229) : même chaîne que media-st-traduire.timer (relais Lingarr et modèle local de la station d'origine, box Kodi de la maison), préparée et non posée, pas encore essayée ailleurs",
+    "media-st-traduire-jour.timer": "traduction de jour des sous-titres anglais -> français (st-debit-20261229) : même chaîne que media-st-traduire.timer (relais Lingarr et modèle local de la station d'origine, box Kodi de la maison) ; installée le 29/12/2026 sur la station d'origine (accord du propriétaire, scripts/minuteries-20261229-installer.sh), jamais essayée ailleurs",
     # notifs-20261227 (27/12/2026) : bilan du matin des traductions (contrôle de qualité) et « Prêt à regarder » (séries suivies)
     "media-st-traduire-bilan.timer": "bilan de 07:05 des traductions de nuit (notifs-20261227) : suit media-st-traduire.timer, donc la traduction locale (Lingarr + qwen4) de la station d'origine, pas encore essayé ailleurs",
     "media-pret-a-regarder.timer": "notification « Prêt à regarder » (notifs-20261227) : lit les séries suivies de Sonarr et Bazarr, sous-titres de nuit de la station d'origine, pas encore essayée ailleurs",
     "media-precedemment.timer": "« Précédemment dans… » des séries en cours (precedemment-20261227) : modèle local qwen4 de la station d'origine (rien ne sort de la station), 03:00 après la traduction des sous-titres ; pas encore essayée ailleurs",
+    "media-maj-images.timer": "Mises à jour prudentes des images Docker (maj-images-20261229) : posée par scripts/maj-images-installer.sh --appliquer, sur accord, jamais par le kit (plan/MAJ-IMAGES.md ; retour : --retour)",
+    "media-trident-fusion-demandes.path": "Fusion Trident, demandes déposées par la page (trident-fusion-demandes-20261229) : posée par scripts/trident-fusion-demandes-installer.sh --appliquer, sur accord, jamais par le kit (plan/trident-fusion-20261228/INSTALLER-DEMANDES.md)",
+    "media-trident-fusion-demandes.timer": "Fusion Trident, rattrapage des demandes déposées (même installateur que le .path)",
     "media-ata5-veille.service": "veille d'un port SATA précis (ata5) de la station d'origine",
     "media-arr-ntfy-nuit.timer": "heures calmes de Radarr/Sonarr : réglée pour les sujets de la station d'origine, pas encore essayée ailleurs",
     "media-box-telemetrie.timer": "télémétrie de la box de référence (diagnostic du mainteneur)",
@@ -1358,7 +1361,7 @@ PROPRES_STATION = {
     # chaine-kodi-20261228 (28/12/2026) : adresses d'illustrations réparées puis rapport de cohérence station / Kodi (PAS ENCORE INSTALLÉE : accord attendu)
     "media-kodi-resumes-fr.service": "résumés d'épisodes en français repris de TMDb (kodi-resumes-fr-20261228) : box Kodi et clé TMDb de la station d'origine ; PAS ENCORE INSTALLÉE (clé TMDb absente)",
     "media-kodi-resumes-fr.timer": "résumés d'épisodes en français chaque jour à 14:20 (kodi-resumes-fr-20261228) ; PAS ENCORE INSTALLÉE (clé TMDb absente)",
-    "media-kodi-coherence.timer": "cohérence station / Kodi chaque nuit à 04:52 (chaine-kodi-20261228) : box Kodi, partages Samba et disques d'archives de la station d'origine ; PAS ENCORE INSTALLÉE même sur la station d'origine (le premier pas écrit des adresses d'illustrations dans la bibliothèque de la box : accord attendu)",
+    "media-kodi-coherence.timer": "cohérence station / Kodi chaque nuit à 04:52 (chaine-kodi-20261228) : box Kodi, partages Samba et disques d'archives de la station d'origine ; installée le 28/12/2026 sur la station d'origine (accord du propriétaire : le premier pas écrit des adresses d'illustrations dans la bibliothèque de la box)",
     "media-audit-fichiers.timer": "audit hebdomadaire en lecture seule des fichiers de la bibliothèque (bibliotheque-reconciliation-20261226, reprise-20261227) : PAS ENCORE INSTALLÉE même sur la station d'origine (décision de jmorin en attente) ; bâtie sur le pool WD, les liens du Trident et les chemins du débrideur de la station, jamais essayée ailleurs",
 }
 UNITE_CONTROLE = """[Unit]

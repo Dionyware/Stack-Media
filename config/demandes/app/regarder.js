@@ -177,6 +177,7 @@ function carteChoix(x,dansFeuille){return window.regarderCarteChoix(x,dansFeuill
 
 document.addEventListener("click",ev=>{
   const b=ev.target.closest("[data-choix-ouvrir]");if(!b||!window.designFeuille)return;
+  if(typeof window.regarderCarteChoix!=="function"){(window.journalAppui&&window.journalAppui("regarder.js : commande absente"),msg("Cette commande n'a pas pu se charger : recharge la page puis réessaie.","err"));return}   /* 29/12 : plus d'appui muet */
   const x=CH[+b.dataset.choixOuvrir];if(!x)return;
   const dl=window.designFeuille("rg-choix","À choisir");const c=dl.querySelector(".d-feuille-c");
   c.innerHTML=carteChoix(x)+(x.tmdb?`<button type="button" class="rg-cl" data-choix-fiche="${+x.tmdb}"><span><b>Voir la fiche du film</b><small>Toutes les versions, « Regarder »</small></span>${IC("chevron-right")}</button>`:"");

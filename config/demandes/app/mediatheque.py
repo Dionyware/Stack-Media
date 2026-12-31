@@ -18,7 +18,8 @@ vague4-20261227 (idée n° 1, réécrite) : filtres par format, combinables : f 
   - mediaInfo de Radarr (videoDynamicRangeType « DV… » -> dv ; audioCodec de la 1re piste) et /data/pistes-audio.json (toutes les pistes
     mesurées du même fichier) : « TrueHD Atmos » ou « EAC3 Atmos » -> atmos ; « DTS-X » -> dtsx.
   (Le relevé Kodi de biblio.py a bien atmos et dtsx, mais toujours faux : Kodi ne nomme que le codec, « truehd », « dtshd_ma ».)
-Profil Enfants : filtrage CÔTÉ SERVEUR (profil imposé, ou profil enfant du foyer) : seuls les titres marqués enfants passent.
+Profil Enfants : filtrage CÔTÉ SERVEUR (profil imposé, ou profil enfant du foyer) : seuls les titres marqués enfants passent, moins ceux de la
+  liste d'exclusion manuelle et ceux que leur fiche refuse (filtre_enfants.refuse, revue-code 29/12).
 """
 import calendar, json, os, sys, threading, time
 
@@ -267,6 +268,29 @@ def construire():
     return titres
 
 
+def _permis_enfants(x):
+    """revue-code 29/12 (constat 1) : la marque « enfants » de la fiche ne suffit pas ; même règle que le filtre commun (filtre_enfants.refuse :
+    liste d'exclusion manuelle, puis règle de la fiche). Le filtre commun ne reconnaît pas les lignes courtes {t, id, ti} : c'est fait ici.
+    Dans le doute (erreur, verdict inconnu) : retiré. Module employé seul, sans le moteur de règles (portail.py, toujours chargé par serveur.py) :
+    la marque seule, comme avant (aucune règle à appliquer)."""
+    if "portail" not in sys.modules:
+        return True
+    try:
+        import filtre_enfants
+        return not filtre_enfants.refuse(x["t"], x["id"], x["ti"])
+    except Exception as e:
+        # une panne du filtre retire le titre (prudence) mais ne doit pas vider la médiathèque Enfants en silence : journal, une ligne
+        # par type d'erreur et par 10 min au plus (pas de flot pour une liste de plusieurs milliers de titres)
+        k, t = type(e).__name__, time.time()
+        if t - _PANNE.get(k, 0) > 600:
+            _PANNE[k] = t
+            print("mediatheque : filtre Enfants en panne (%s : %s), titres retirés par prudence" % (k, str(e)[:200]), file=sys.stderr, flush=True)
+        return False
+
+
+_PANNE = {}
+
+
 def liste(enfants=False, pid="parent"):
     cle = (_mtime(os.path.join(FONCTIONS, "fiches", "index.json")), _mtime(FILTRES), _mtime(QFICHES), _mtime(PISTES))
     with _V:
@@ -276,7 +300,7 @@ def liste(enfants=False, pid="parent"):
     L = sys.modules.get("series_tele")
     v = v + L.pour_mediatheque() if L else v   # lot Télé (26/12) : séries de la télé sans TMDb (relevé local, lisible box éteinte)
     if enfants:
-        v = [x for x in v if x["e"]]
+        v = [x for x in v if x["e"] and _permis_enfants(x)]
     films = [x for x in v if x["t"] == "movie" and not x["an"]]
     V_ = sys.modules.get("vues")
     vu = V_.de(pid) if V_ else None                    # lot Cohérence : même donnée « vu » que la fiche et le Bilan, gestes récents compris

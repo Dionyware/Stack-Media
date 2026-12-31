@@ -187,12 +187,26 @@ sous = sorted(dt.tache_de(os.path.basename(f)) for f in glob.glob(os.path.join(o
               if _re.search(r"^ExecStart=.*flock .*-E 75 /run/media-nuit-gpu\.lock", open(f, encoding="utf-8").read(), _re.M))
 # Unités préparées mais NON installées : hors de VERROU_NUIT exprès, sinon chaine-nuit dirait chaque matin « pas lancée
 # (minuterie absente) ». Le jour de leur installation, les ajouter à VERROU_NUIT et les retirer d'ici.
-PREPAREES_NON_INSTALLEES = ("pistes-defaut-lot", "st-traduire-jour")
+# minuteries-finitions-20261229 : pistes-defaut-lot et st-traduire-jour sont installées (29/12/2026, 09:15) : plus aucune exemption.
+PREPAREES_NON_INSTALLEES = ()
 manquent = [t for t in sous if t not in dt.VERROU_NUIT and t not in PREPAREES_NON_INSTALLEES]
 verifier("toute unité du dépôt lancée sous le verrou commun (flock -E 75) est dans VERROU_NUIT (hors préparées non installées) : %s" % ", ".join(manquent),
          len(sous) >= 12 and not manquent)
 verifier("une unité « préparée non installée » n'est pas déjà suivie (sinon la retirer de l'exemption)",
          not any(t in dt.VERROU_NUIT for t in PREPAREES_NON_INSTALLEES))
+# minuteries-finitions-20261229 : les deux minuteries installées le 29/12 sont suivies ; leur code 75 est un passage sauté, le code 3 du
+# lot des pistes (« la box lit ») reste une exécution réussie ordinaire
+verifier("verrou : pistes-defaut-lot et st-traduire-jour suivies, et lancées sous le verrou dans le dépôt",
+         all(t in dt.VERROU_NUIT and t in sous for t in ("pistes-defaut-lot", "st-traduire-jour")))
+for u, h, ses in (("pistes-defaut-lot", (5, 25), "75 3"), ("st-traduire-jour", (12, 5), "75")):
+    p = dict(unite(J29(*h), J29(h[0], h[1] + 15), code=75), Id="media-%s.service" % u, SuccessExitStatus=ses)
+    verifier("exécution : code 75 de %s (sous verrou) -> sautée, réussie" % u, bool(dt.execution(p).get("saute")) and dt.execution(p)["resultat"] == "success")
+p = dict(unite(J29(5, 25), J29(5, 26), code=3), Id="media-pistes-defaut-lot.service", SuccessExitStatus="75 3")
+verifier("exécution : code 3 de pistes-defaut-lot (la box lit) -> réussie, pas « sautée faute de verrou »",
+         not dt.execution(p).get("saute") and dt.execution(p)["resultat"] == "success")
+c = dt.chevauchements([ex("dv-cm", J29(4, 35), J29(5, 31)), ex("pistes-defaut-lot", J29(5, 25), J29(5, 40))], (J29(0), J29(7)))
+verifier("verrou de nuit : pistes-defaut-lot qui attend dv-cm : paire marquée « verrou » (attente, pas un vrai chevauchement)",
+         len(c) == 1 and c[0]["verrou"] and not c[0]["lourdes"])
 p = dict(unite(J29(12, 6), J29(12, 36), code=2), Id="media-tests-nuit.service", SuccessExitStatus="3 75")
 verifier("exécution : Result=success mais code 2 hors SuccessExitStatus (reset-failed) -> échec", dt.execution(p)["resultat"] == "exit-code")
 p = dict(unite(J29(5, 45), J29(6, 20), code=1), Id="media-pwa-garde.service", SuccessExitStatus="1 75")

@@ -12,6 +12,8 @@
 #   5) pièces non reconstructibles présentes (repères, goûts, Ma liste, Garder/état, relais assistant, unités, Séance, réglages TV, clé d'appairage TV)
 #   6) secrets exclus ABSENTS (ssd-prive*, rclone.conf, rclone-crypt*, disque-proche*) 7) scripts : python compilable, shell « bash -n »
 #   8) unités media-* / prive-* / hors-site-* vivantes présentes dans l'archive (différence = avertissement).
+# 29/12/2026 : un lien d'activation systemd (…/X.wants/U -> /etc/systemd/system/U, écrit par « systemctl enable ») est admis si U est dans l'archive ;
+#   les autres liens à cible absolue ou sortant de l'archive restent des échecs (juger_lien). Essai : scripts/tests/config-restauration-liens-test.py
 # Verdict : OK (0), OK AVEC RÉSERVES (0), ÉCHEC (1), usage (2). Un échec déclenche OnFailure= (ntfy) dans l'unité systemd.
 # Archives chiffrées (22/12/2026, audit M-8) : media-config-*.tar.zst.gpg (gpg AES256, clé secrets/sauvegarde-config.cle) ; les anciennes archives en clair
 #   (media-config-*.tar.zst) restent lisibles. Le déchiffrement se fait EN FLUX (gpg -> zstd -> tar) : le clair de l'archive ne touche jamais le disque ;
@@ -125,6 +127,35 @@ def nettoyer(*_):
         sys.exit(1)
 
 
+# Liens d'activation de systemd (29/12/2026). « systemctl enable » écrit TOUJOURS une cible absolue :
+#   /etc/systemd/system/<déclencheur>.wants/<unité> -> /etc/systemd/system/<unité>
+# La sauvegarde prend /etc/systemd/system/media-* : dès qu'une unité media-* est tirée par une autre unité media-* (WantedBy=media-x.service),
+# le dossier media-x.service.wants/ entre dans l'archive avec son lien absolu. Ce lien est sain SI sa cible est elle-même un fichier ordinaire
+# de l'archive : la restauration (tar -xpf -C /) remet le lien ET l'unité. Tout autre lien à cible absolue, ou qui remonte hors de l'archive,
+# reste un échec : restauré, il pointerait sur un fichier que l'archive ne contient pas, et, dans l'extraction de contrôle, hors du dossier temporaire.
+RE_LIEN_ACTIVATION = re.compile(r"^(etc/systemd/system)/[^/]+\.(?:wants|requires|upholds)/([^/]+)$")
+RE_NOM_UNITE = re.compile(r"^[A-Za-z0-9:_.\\@-]+\.(?:service|timer|path|socket|target|mount|automount|slice|swap|device|scope)$")
+
+
+def juger_lien(n, cible, symbolique=True):
+    """Verdict sur un lien de l'archive : ("dedans", None), ("hors", None) ou ("activation", membre attendu dans l'archive).
+    n : chemin du membre (relatif, sans « ./ ») ; cible : cible telle qu'écrite dans le tar ; symbolique : False pour un lien physique."""
+    if not symbolique:
+        return ("hors" if cible.startswith("/") or cible.lstrip("./").startswith("..") or ".." in cible.split("/") else "dedans"), None
+    if cible.startswith("/"):
+        m = RE_LIEN_ACTIVATION.match(n)
+        if m and ".." not in cible.split("/") and os.path.dirname(cible) == "/" + m.group(1) and RE_NOM_UNITE.match(os.path.basename(cible)) and RE_NOM_UNITE.match(m.group(2)):
+            return "activation", cible.lstrip("/")
+        return "hors", None
+    res = os.path.normpath(os.path.join(os.path.dirname(n), cible))
+    return ("hors" if res.startswith("..") or res.startswith("/") else "dedans"), None
+
+
+def activations_sans_cible(activations, reguliers):
+    """Liens d'activation dont l'unité visée n'est pas un fichier ordinaire de l'archive (une restauration laisserait un lien mort)."""
+    return [(n, c) for n, c in activations if c not in reguliers]
+
+
 def archives(d):
     if not Path(d).is_dir():
         return []
@@ -215,6 +246,7 @@ def main():
     # liste et chemins sûrs (lecture complète du tar)
     p = subprocess.Popen("set -o pipefail; %s | zstd -dcq" % cmd_flux(arch), shell=True, executable="/bin/bash", stdout=subprocess.PIPE)
     membres = {}
+    reguliers, activations = set(), []     # fichiers ordinaires de l'archive ; liens d'activation systemd à cible absolue (membre, cible attendue)
     brut = 0
     try:
         with tarfile.open(fileobj=p.stdout, mode="r|") as tf:
@@ -223,16 +255,22 @@ def main():
                 if n.startswith("/") or ".." in n.split("/"):
                     log("ECHEC", "chemin dangereux dans l'archive : %s" % n)
                 if m.issym() or m.islnk():
-                    tgt = m.linkname
-                    res = os.path.normpath(os.path.join(os.path.dirname(n), tgt)) if m.issym() else tgt
-                    if tgt.startswith("/") or res.startswith(".."):
+                    verdict, cible = juger_lien(n, m.linkname, m.issym())
+                    if verdict == "hors":
                         log("ECHEC", "lien hors arbre : %s" % n)
+                    elif verdict == "activation":
+                        activations.append((n, cible))
                 membres[n] = m.size if m.isreg() else 0
+                if m.isreg(): reguliers.add(n)
                 brut += m.size if m.isreg() else 0
     finally:
         p.stdout.close(); p.wait()
     if p.returncode != 0:
         log("ECHEC", "lecture du tar interrompue"); return 1
+    for n, cible in activations_sans_cible(activations, reguliers):
+        log("ECHEC", "lien d'activation sans sa cible dans l'archive : %s (attendu : %s)" % (n, cible))
+    if activations:
+        log("INFO", "liens d'activation systemd (cible absolue, unité présente dans l'archive) : %d" % len(activations))
     log("INFO", "%d entrées, %.0f Mo décompressés" % (len(membres), brut / 1e6))
     if nb_echec:
         return finir(ecrire_etat, arch, t0)

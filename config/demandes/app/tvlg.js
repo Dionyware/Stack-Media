@@ -83,7 +83,9 @@ async function eteindre(){
   rendre(d.etat?d:null);setTimeout(()=>maj(true),4000);
 }
 const vib=n=>{try{navigator.vibrate&&navigator.vibrate(n)}catch(e){}};
-async function allumer(silencieux){
+let enAllumage=null;   /* 29/12 : un seul allumage à la fois ; un second appui (feuille, télécommande) se raccroche à l'attente en cours */
+function allumer(silencieux){return enAllumage||(enAllumage=allumer1(silencieux).finally(()=>{enAllumage=null}))}
+async function allumer1(silencieux){
   occupe=true;B.disabled=true;B.setAttribute("aria-busy","true");B.lastChild.textContent="Allumage…";
   const d=await post({cmd:"allumer"});
   if(!d.ok){occupe=false;B.removeAttribute("aria-busy");B.disabled=false;msg(d.message||"Pas allumée.","err");rendre();return false}
@@ -120,11 +122,18 @@ async function avantLecture(){
   let e=E&&E.age!=null&&E.age<60&&(Date.now()-(E._lu||0))<60000?E:null;
   if(!e){e=await Promise.race([lire(true),new Promise(r=>setTimeout(()=>r(null),5000))]);if(e){e._lu=Date.now();E=e}}
   if(!eteinte(e))return true;
-  return new Promise(res=>{
+  /* 29/12 : « Allumer la TV et lire » allumait la TV mais la lecture ne partait jamais : la feuille était fermée dès l'appui et sa fermeture
+     répondait « non » pendant que l'allumage attendait encore la TV. La feuille reste maintenant ouverte pendant l'attente (« La TV s'allume… »,
+     Annuler) et l'issue est décidée AVANT de la fermer (« choix ») : TV allumée -> lecture ; TV muette -> dit par allumer(), pas de lecture ;
+     feuille fermée pendant l'attente -> abandon voulu, dit (la TV, elle, finit de s'allumer). */
+  return new Promise(res=>{let choix="";
     const f=feuille("La TV est éteinte",`<p>La lecture démarre sur la box, mais la TV est éteinte.</p><div class="grp"><button type="button" class="prim" data-r="allumer">${ic("power")} Allumer la TV et lire</button><button type="button" data-r="lire">Lire quand même</button><button type="button" data-r="non">Annuler</button></div>`,
-      (c,f)=>c.onclick=async ev=>{const b=ev.target.closest("[data-r]");if(!b)return;f.close();
-        if(b.dataset.r==="allumer"){msg("Allumage de la TV…");await allumer(true);res(true)}else res(b.dataset.r==="lire")});
-    if(!f)res(true);else f.addEventListener("close",()=>setTimeout(()=>res(false),0),{once:true});
+      (c,f)=>c.onclick=async ev=>{const b=ev.target.closest("[data-r]");if(!b)return;const r=b.dataset.r;
+        if(r!=="allumer"||choix){if(r==="allumer")return;if(!choix)choix=r;f.close();res(r==="lire");return}
+        choix="attente";c.innerHTML=`<p role="status">La TV s'allume… La lecture part dès qu'elle répond.</p><div class="grp"><button type="button" data-r="non">Annuler</button></div>`;
+        msg("La TV s'allume…");const ok=await allumer(true);if(choix!=="attente")return;
+        choix="fait";f.close();res(ok)});
+    if(!f)res(true);else f.addEventListener("close",()=>{if(choix==="attente"){choix="abandon";msg("Lecture annulée. La TV s'allume quand même.")}res(false)},{once:true});
   });
 }
 let passe=false;
@@ -132,7 +141,9 @@ document.addEventListener("click",async ev=>{
   const b=ev.target.closest&&ev.target.closest(".tv-lire,.tvb,#d-une-tv");
   if(!b||passe)return;
   ev.stopPropagation();ev.preventDefault();
-  if(await avantLecture()){passe=true;try{b.click()}finally{passe=false}}
+  if(await avantLecture()){
+    if(b.isConnected===false){msg("TV allumée : touche encore « Lire sur la TV ».");return}   /* la fiche a été redessinée pendant l'attente : le bouton touché n'existe plus */
+    passe=true;try{b.click()}finally{passe=false}}
 },true);
 const lire0=window.lireTV;
 if(lire0)window.lireTV=async function(o,s,e,b){if(!passe&&!await avantLecture())return;return lire0(o,s,e,b)};

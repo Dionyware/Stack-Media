@@ -26,14 +26,14 @@ SCRIPTS = os.path.abspath(os.path.join(ICI, ".."))
 VERROU = "/run/media-nuit-gpu.lock"
 VERROUILLEES = ["media-st-traduire", "media-st-ocr", "media-bazarr-synchro-lot", "media-remux-file", "media-son-animation",
                 "media-dv-cm", "media-tests-nuit", "media-pwa-garde", "media-st-calage", "media-skin-suivi",
-                "media-st-ocr-jour", "media-st-suspects", "media-pistes-defaut-lot", "media-st-traduire-jour"]   # srt-suspects-20261228 : unité préparée, non installée (06:40, après le calage) ; chaine-langues-20261228 : OCR de jour, même verrou (attente courte : une tâche lourde tourne = passage sauté)
+                "media-st-ocr-jour", "media-st-suspects", "media-pistes-defaut-lot", "media-st-traduire-jour"]   # srt-suspects-20261228 : 06:40, après le calage ; chaine-langues-20261228 : OCR de jour, même verrou (attente courte : une tâche lourde tourne = passage sauté)
 # horaires installés hors de ce chantier (drop-ins .timer.d du dépôt) : bazarr-synchro-lot 02:50 (20-horaire-20261222.conf)
 HORAIRES_ATTENDUS = {"media-tests-nuit": ["00:30"], "media-dv-cm": ["04:35"], "media-trailarr-kodi": ["04:27", "14:00", "21:30"],
                      "media-sauvegarde-github": ["05:10"], "media-st-traduire": ["01:30"], "media-st-ocr": ["02:10"],
                      "media-remux-file": ["03:10"], "media-son-animation": ["03:02"], "media-pwa-garde": ["05:45"], "media-skin-suivi": ["04:00"], "media-st-calage": ["06:20"], "media-st-suspects": ["06:40"],
                      "media-st-ocr-jour": ["08:40", "10:40", "12:40", "14:40", "16:40"],
                      "media-pistes-defaut-lot": ["05:25"],
-                     "media-st-traduire-jour": ["10:05", "12:05", "14:05"]}   # pistes-nuit-20261229 : unité préparée, non installée (entre dv-cm et pwa-garde) ; st-debit-20261229 : traduction de jour, unité préparée, non installée
+                     "media-st-traduire-jour": ["10:05", "12:05", "14:05"]}   # pistes-nuit-20261229 : entre dv-cm et pwa-garde ; st-debit-20261229 : traduction de jour ; toutes deux installées le 29/12/2026 (minuteries-finitions-20261229)
 ok = ko = 0
 
 
@@ -132,7 +132,7 @@ verifier("st-traduire-jour : même script que la nuit, --appliquer --hors-nuit -
          "/srv/media-stack/scripts/st-traduire-nuit.py --appliquer --hors-nuit --jour" in extj and plafond is not None and 1 <= int(plafond.group(1)) <= 6, extj)
 verifier("st-traduire-jour : aucun départ entre un départ de l'OCR de jour et 75 min après (verrou tenu), 30 min au moins avant le suivant",
          all(not (minutes(o) - 30 < minutes(h) < minutes(o) + 75) for h in tj for o in hj), (tj, hj))
-verifier("st-traduire-jour : alerte en cas d'échec, sautée tant que l'unité n'est pas sur main",
+verifier("st-traduire-jour : alerte en cas d'échec ; garde d'origine gardée (sautée si l'unité n'est pas dans le dépôt de main)",
          "media-notifier-echec@%n.service" in cles(lire("media-st-traduire-jour.service"), "OnFailure")
          and "/srv/media-stack/scripts/media-st-traduire-jour.service" in cles(lire("media-st-traduire-jour.service"), "ConditionPathExists"))
 socle = lambda u: [l for l in lire(u + ".service.d/40-socle-durcissement-20261228.conf").splitlines() if l and not l.startswith("#")]

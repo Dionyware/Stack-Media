@@ -10,7 +10,7 @@ rien chez les indexeurs, ne demande rien. Ce qui serait à préparer est rendu e
   A-2  sorties.json    sorties qui le concernent (suites de sagas possédées, mêmes réalisateurs que ses films aimés) d'après les fiches
                         déjà sur la station ; la DISPONIBILITÉ vient de ce qui a été réellement trouvé chez les indexeurs (dispo.db,
                         relevé des versions réelles), jamais de la seule date de sortie.
-  A-3  espace.json     projection chiffrée des deux disques sur 60 jours (rythme mesuré de la corbeille, purges à 14 jours depuis le 25/12, plafond de nuit,
+  A-3  espace.json     projection chiffrée des deux disques sur 60 jours (rythme mesuré de la corbeille, purges au délai LU dans Radarr et Sonarr par scripts/corbeille_delai.py, plafond de nuit,
                         files en cours) et dates où chaque seuil de l'échelle serait franchi.
        priorite.json   ce qui « sera regardé bientôt » et porte un défaut (son, langue, sous-titres décalés, fichier incomplet, lien) :
                         un ORDRE proposé aux files existantes, sans changer leurs règles (elles ne le lisent pas encore : proposition).
@@ -27,7 +27,9 @@ import collections, datetime, json, os, re, shutil, sys, time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(1, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import intel_commun as C  # noqa: E402
+import corbeille_delai as CD  # noqa: E402  corbeille-delai-lu-20261229 : délai de purge lu, plus de nombre de jours écrit ici
 
 DOSSIER = os.path.join(C.SORTIE, "anticiper")
 Q = os.path.join(C.RACINE, "config/qualite")
@@ -344,10 +346,12 @@ def _libre(chemin):
 
 
 def corbeille(t):
-    """Tailles et dates d'arrivée (mtime) de la corbeille Radarr/Sonarr du WD : métadonnées seulement."""
+    """Tailles et dates d'arrivée (mtime) de la corbeille Radarr/Sonarr du WD : métadonnées seulement.
+    « entrees » : [(dossier de premier niveau : radarr, sonarr ou autre, date d'arrivée epoch, Go)] pour l'échéancier des purges."""
     racine = os.path.join(LIB, ".corbeille")
     par_jour = collections.Counter()
     total = n = 0
+    entrees = []
     for d, _, fs in os.walk(racine):
         for f in fs:
             try:
@@ -360,7 +364,8 @@ def corbeille(t):
             par_jour[jour] += st.st_size / 1e9
             total += st.st_size / 1e9
             n += 1
-    return {"go": round(total, 1), "fichiers": n, "par_jour": {k: round(v, 1) for k, v in sorted(par_jour.items())}}
+            entrees.append((os.path.relpath(d, racine).split(os.sep)[0], st.st_mtime, st.st_size / 1e9))
+    return {"go": round(total, 1), "fichiers": n, "par_jour": {k: round(v, 1) for k, v in sorted(par_jour.items())}, "entrees": entrees}
 
 
 def taille_fichier(ch):
@@ -378,7 +383,12 @@ def espace(ctx):
     plaf = C.lire_json(os.path.join(C.RACINE, "config/plafond-nuit.json"), {}) or {}
     wd_libre, wd_taille = _libre(LIB)
     tr_libre, tr_taille = _libre(TRIDENT)
-    jours_corb = 7           # recycleBinCleanupDays de Radarr et Sonarr : 30 -> 14 le 25/12, 14 -> 7 le 26/12 (correctifs B, accord jmorin)
+    # corbeille-delai-lu-20261229 : délai lu par application. Cette tâche tourne sans réseau : en service, la valeur vient du fichier
+    # d'état tenu par espace.py et le bilan de santé (« dernière valeur connue ») ; sans lui, 7 jours « valeur supposée », dit en clair.
+    dl = CD.delais(maintenant=t)
+    jours_corb = CD.jours_prudents(dl)      # ce qui n'est pas encore en corbeille : le plus long des deux ; None = jamais vidée
+    regle = "Radarr %s, Sonarr %s%s" % (CD.jours_texte(dl["radarr"]["jours"]), CD.jours_texte(dl["sonarr"]["jours"]),
+                                         " (%s)" % CD.mention_texte(dl, noms=True) if CD.mention_texte(dl) else "")
     cb = corbeille(t)
     nuits = sorted(cb["par_jour"].items())[-7:]
     rythme = sorted(v for _, v in nuits) or [0]
@@ -398,11 +408,14 @@ def espace(ctx):
     files["remplacements-langue"] = {"titres": n_rl, "go_anciens": None}
     total_files = sum(v["go_anciens"] or 0 for v in files.values())
     # projection : entrées = rythme médian des 7 dernières nuits, borné par le plafond de nuit (Go), tant qu'il reste des files ;
-    # sorties = purges à jours_corb jours (dates connues pour ce qui est déjà là ; pour le reste, jours_corb jours après l'entrée).
+    # sorties = purges au délai de chaque application (échéancier de ce qui est déjà là ; pour le reste, jours_corb jours après l'entrée).
+    # Un dossier de la corbeille qui n'est ni celui de Radarr ni celui de Sonarr n'est vidé par personne : il n'est pas compté rendu.
     entree = min(median, float(plaf.get("go") or 400)) if total_files > 0 else 0.0
-    purge = collections.Counter()
-    for j, go in cb["par_jour"].items():
-        purge[(datetime.date.fromisoformat(j) + datetime.timedelta(days=jours_corb)).isoformat()] += go
+    ech, jamais = CD.echeancier(cb.pop("entrees"), dl, maintenant=t)
+    purge = collections.Counter({j.isoformat(): sum(v.values()) for j, v in ech.items()})
+    purges_liste = [{"date": j, "go": round(go, 1)} for j, go in sorted(purge.items())]
+    auj = datetime.date.fromtimestamp(t)       # ce qui part aujourd'hui n'est pas encore dans la place libre mesurée : compté rendu demain
+    purge[(auj + datetime.timedelta(days=1)).isoformat()] += purge.pop(auj.isoformat(), 0.0)
     wd = wd_libre or 0.0
     tr = tr_libre or 0.0
     reste = total_files
@@ -418,7 +431,8 @@ def espace(ctx):
             reste -= e
             wd += purge.get(jour.isoformat(), 0.0) - e
             tr += e                              # les anciens fichiers quittent le Trident (estimation : ils y étaient)
-            purge[(jour + datetime.timedelta(days=jours_corb)).isoformat()] += e
+            if jours_corb:
+                purge[(jour + datetime.timedelta(days=jours_corb)).isoformat()] += e
         for k in arrets:
             if arrets[k] is None and wd < float(sp.get(k) or 0):
                 arrets[k] = jour.isoformat()
@@ -433,14 +447,20 @@ def espace(ctx):
             entree, k.replace("_go", "").replace("_", " "), datetime.date.fromisoformat(v).strftime("%d/%m"))
     else:
         ligne = None
+    if ligne and CD.mention_texte(dl) == "valeur supposée":
+        ligne += " Délai de la corbeille non lu : %s, valeur supposée." % CD.duree_texte(dl)
     return {"maj": int(t), "disques": {"wd": {"libre_go": round(wd_libre or 0), "taille_go": round(wd_taille or 0), "alerte_go": round(alerte_go),
                                                 "seuils": {k: sp.get(k) for k in arrets}},
                                          "trident": {"libre_go": round(tr_libre or 0), "taille_go": round(tr_taille or 0), "alerte_go": st.get("alerte_go"), "arret_go": st.get("arret_go")}},
-            "corbeille": {"go": cb["go"], "fichiers": cb["fichiers"], "jours": jours_corb, "arrivees_7_nuits": dict(nuits)},
+            "corbeille": {"go": cb["go"], "fichiers": cb["fichiers"], "jours": jours_corb, "arrivees_7_nuits": dict(nuits),
+                          "delais": {a: {k: dl[a].get(k) for k in ("jours", "source", "supposee", "lu")} for a in dl},
+                          "mention": CD.mention_texte(dl) or None, "purges": purges_liste,
+                          "jamais_rendu_go": round(sum(jamais.values()), 1)},
             "rythme_go_nuit": round(entree, 1), "files": files, "go_en_file_sur_trident": round(total_files, 1),
             "projection": proj, "seuils_franchis": franchis, "alerte_wd": date_alerte, "ligne_bilan": ligne,
             "hypotheses": "entrées = médiane des 7 dernières nuits de la corbeille, bornée par le plafond de nuit (Go) et par ce qui reste dans les files ; "
-                          "purges %d jours après l'arrivée ; les montées s'arrêtent sous le seuil facultatif ; rapatriements et ajouts à la main non projetés." % jours_corb}
+                          "purges au délai lu dans chaque application (%s ; le plus long des deux pour ce qui n'est pas encore en corbeille) ; "
+                          "les montées s'arrêtent sous le seuil facultatif ; rapatriements et ajouts à la main non projetés." % regle}
 
 
 # ------------------------------------------------------------------------------------------------ A-3 priorité « sera regardé bientôt »
@@ -582,6 +602,12 @@ def main(a):
     print("A-3 espace : WD %s Go libres, Trident %s Go ; corbeille %s Go ; rythme %s Go/nuit ; files %s Go ; seuils : %s" % (
         es["disques"]["wd"]["libre_go"], es["disques"]["trident"]["libre_go"], es["corbeille"]["go"], es["rythme_go_nuit"], es["go_en_file_sur_trident"],
         es["seuils_franchis"] or "aucun dans 60 jours"))
+    print("   corbeille : %s ; rendu par les purges : %s%s" % (
+        "délai " + ", ".join("%s %s%s" % (CD.APPS[a]["nom"], CD.jours_texte(d["jours"]), " (%s)" % CD.mention(d) if CD.mention(d) else "")
+                             for a, d in es["corbeille"]["delais"].items()),
+        " ; ".join("%s/%s %s Go" % (x["date"][8:10], x["date"][5:7], round(x["go"])) for x in es["corbeille"]["purges"]) or "rien",
+        " ; hors purge automatique : %s Go" % es["corbeille"]["jamais_rendu_go"] if es["corbeille"]["jamais_rendu_go"] else ""))
+    print("   seuil d'alerte du WD (%s Go libres) : %s" % (es["disques"]["wd"]["alerte_go"], es["alerte_wd"] or "pas franchi dans 60 jours"))
     pr = R["priorite"]
     print("A-3 priorité « bientôt » : %d titres avec un défaut ; ordre proposé : %s" % (len(pr["titres"]), {k: len(v) for k, v in pr["ordre_par_file"].items()}))
     for x in pr["titres"][:6]:

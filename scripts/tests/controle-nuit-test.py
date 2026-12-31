@@ -13,6 +13,8 @@ aucun vrai service joint (faux cgroups, faux journaux, faux Radarr/Sonarr, faux 
   7. (chaine-nuit-perf-20261228) imports en attente avec avertissement depuis plus de 6 h (cas réel « Série Fictive - Film.mkv ») ;
   9. (chaine-nuit-perf-20261228) racine du montage AllDebrid lue dans un sous-processus borné : un montage figé ne fige plus le contrôle ;
   8. (chaine-nuit-perf-20261228) fournisseurs Bazarr en pause (faux Bazarr) : « à voir », nom et statut seulement, jamais d'identifiant ;
+ 11. (audit-arr-20261229) avertissements utiles de la santé Radarr/Sonarr (indexeur en pause, client, dossier racine) en « à voir »,
+     UpdateCheck ignoré ; définitions Prowlarr au même id dans deux fichiers (cas réel torrentleech.avant-agent-20261226.yml) en « à voir » ;
  10. (fiabilite-suite-20261228) sonde restée bloquée après le rapport : l'unité a KillMode=process et l'enveloppe fait « exec » (le
      programme principal vu par systemd est python3) ; avec --systemd (root, à la main) : preuve par exécution dans deux unités
      transitoires (systemd-run, rien d'installé) d'une copie de l'enveloppe et d'un faux contrôle qui laisse un sous-processus sourd à
@@ -44,6 +46,7 @@ def charger(nom, chemin):
 cn = charger("controle_nuit_audits", os.path.join(SCRIPTS, "controle-nuit.py"))
 cn.ETAT = TMP + "/etat"
 VRAI_FOURNISSEURS = cn.fournisseurs_bazarr   # la partie 4 remplace les contrôles de main() par des faux
+VRAI_DEFINITIONS = cn.definitions_prowlarr   # idem (audit-arr-20261229)
 MAINTENANT = time.time()
 
 
@@ -171,7 +174,7 @@ vrai_ntfy = lc.ntfy
 def lancer(anomalie, envoi):
     cn.R.clear()
     for f in ("pages", "chaine", "environnement", "adresses_tailscale", "coherence", "lecture_telephone", "calendrier",
-              "automatismes_sautes", "essais_muets", "secrets_journaux", "corbeille_arr", "fournisseurs_bazarr"):
+              "automatismes_sautes", "essais_muets", "secrets_journaux", "corbeille_arr", "fournisseurs_bazarr", "definitions_prowlarr"):
         setattr(cn, f, (lambda: cn.note("Pages", "Ombi 3579", False, "HTTP injoignable")) if anomalie and f == "pages" else (lambda: None))
     cn.sh = lambda *a, **k: appels.__setitem__("homepage", appels["homepage"] + ("homepage-etat" in " ".join(a))) or ""
 
@@ -336,6 +339,36 @@ def casse(*a, **k):
 cn.R.clear()
 verifier("fournisseurs : ne lève jamais", cn.fournisseurs_bazarr(casse) is None and "ValueError" in derniere(NOM_F)["detail"] and not derniere(NOM_F)["grave"])
 verifier("fournisseurs : appelé par main()", "fournisseurs_bazarr" in open(os.path.join(SCRIPTS, "controle-nuit.py"), encoding="utf-8").read().split("def main()")[1])
+
+# ---------------------------------------------------------------- 11. santé Arr et définitions Prowlarr (audit-arr-20261229)
+sante = [{"source": "UpdateCheck", "type": "warning", "message": "Une nouvelle mise à jour est disponible"},
+         {"source": "IndexerStatusCheck", "type": "warning", "message": "Indexers unavailable due to failures:\n C411 (Prowlarr)"},
+         {"source": "DownloadClientStatusCheck", "type": "error", "message": "x"}, "pas un dict", {"type": "warning"}]
+u = cn.avertissements_utiles(sante)
+verifier("santé : indexeur en pause retenu, message sur une ligne", u == ["IndexerStatusCheck : Indexers unavailable due to failures: C411 (Prowlarr)"], u)
+verifier("santé : mise à jour disponible ignorée, réponse inattendue sans exception",
+         cn.avertissements_utiles([{"source": "UpdateCheck", "type": "warning"}]) == [] and cn.avertissements_utiles(None) == [] and cn.avertissements_utiles({"a": 1}) == [])
+verifier("santé : la ligne « Avertissements » est appelée par chaine()", "avertissements_utiles(h)" in open(os.path.join(SCRIPTS, "controle-nuit.py"), encoding="utf-8").read().split("def chaine()")[1].split("def ")[0])
+NOM_D = "Définitions Prowlarr en double"
+cn.definitions_prowlarr = VRAI_DEFINITIONS
+D = TMP + "/Definitions"
+os.makedirs(D + "/Custom")
+open(D + "/torrentleech.yml", "w").write("---\nid: torrentleech\nname: TorrentLeech\n")
+open(D + "/c411.yml", "w").write("---\nid: c411\n")
+open(D + "/notes.txt", "w").write("id: torrentleech\n")             # pas un .yml : ignoré
+cn.R.clear()
+verifier("définitions : un fichier par id -> rien à voir", cn.definitions_prowlarr(D) == {} and derniere(NOM_D)["ok"] and "2 définitions" in derniere(NOM_D)["detail"], derniere(NOM_D))
+open(D + "/torrentleech.avant-agent-20261226.yml", "w").write("---\nid: torrentleech\nname: TorrentLeech\n")
+open(D + "/Custom/c411.yml", "w").write("---\nid: 'c411'\n")
+cn.R.clear()
+d = cn.definitions_prowlarr(D)
+r = derniere(NOM_D)
+verifier("définitions : copie au même id (dossier et Custom/) -> « à voir », fichiers nommés",
+         set(d) == {"torrentleech", "c411"} and "torrentleech.avant-agent-20261226.yml" in d["torrentleech"] and "Custom/c411.yml" in d["c411"]
+         and not r["ok"] and not r["grave"] and "sauvegardes/" in r["detail"], (d, r))
+cn.R.clear()
+verifier("définitions : dossier absent -> « à voir », jamais une anomalie", cn.definitions_prowlarr(TMP + "/absent") is None and not derniere(NOM_D)["ok"] and not derniere(NOM_D)["grave"])
+verifier("définitions : appelé par main()", "definitions_prowlarr" in open(os.path.join(SCRIPTS, "controle-nuit.py"), encoding="utf-8").read().split("def main()")[1])
 
 # ---------------------------------------------------------------- 9. montage figé : le contrôle ne se fige plus (chaine-nuit-perf-20261228)
 os.makedirs(TMP + "/montage/a")

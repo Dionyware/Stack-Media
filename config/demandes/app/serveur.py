@@ -16,7 +16,8 @@ from http.client import HTTPException   # pwa-bugs-20261222 (le nom « http » e
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # python -I n'ajoute pas le dossier du script
-import trident   # trident-textes-20261229 : textes « arrivé, fusion possible avec votre copie du Trident » (propositions.json, lecture seule)
+import trident   # trident-textes-20261229 : textes « arrivé, fusion possible avec ta copie du Trident » (propositions.json, lecture seule)
+import trident_fusion   # trident-bouton-20261229 : bouton « Fusionner » : POST /w/trident/fusion dépose une demande, la station fusionne (rien n'est exécuté ici)
 import dispo   # disponibilité + suggestions (14/12/2026) : module voisin dispo.py
 import gouts   # moteur de goûts « Pour toi » (18/12/2026) : module voisin gouts.py (/api/pour-toi, /w/pour-toi, /a/pour-toi*)
 import options   # « Regarder maintenant » / « Télécharger », épisodes, tailles et provenance A/H (19/12/2026, portails-20261219)
@@ -1199,8 +1200,9 @@ def trident_texte(genre, t, mine, maintenant):
     """{court, detail} pour un titre bloqué au rangement qui touche le Trident, None sinon (profil Enfants : le filtre commun ne laisse pas passer ces demandes)."""
     bl = next((x for x in (progression.blocage(m_, maintenant) for m_ in mine) if x), None)
     chemins = [t.get("path"), (t.get("movieFile") or {}).get("path") if isinstance(t.get("movieFile"), dict) else None]
-    return trident.texte(genre, t.get("id"), [q.get("downloadId") for q in mine], any(isinstance(c, str) and "trident" in c.lower() for c in chemins),
-                         (bl or {}).get("depuis_s"))
+    ids = [q.get("downloadId") for q in mine]
+    tr = trident.texte(genre, t.get("id"), ids, any(isinstance(c, str) and "trident" in c.lower() for c in chemins), (bl or {}).get("depuis_s"))
+    return trident_fusion.completer(tr, genre, t.get("id"), ids)   # trident-bouton-20261229 : « fusion » {dl, bouton, etat, libelle, raison} si l'unité est installée
 
 
 def demandes():
@@ -1941,10 +1943,26 @@ class H(BaseHTTPRequestHandler):
             u, p = base64.b64decode(a[6:]).decode().split(":", 1)
         except Exception:
             return False
-        if len(WEB_ENF_USER) >= 1 and len(WEB_ENF_PASS) >= 8 and hmac.compare_digest(u.encode(), WEB_ENF_USER.encode()) and hmac.compare_digest(p.encode(), WEB_ENF_PASS.encode()):
-            self._enf_login = True        # REVUE-CODE I-2 : identifiant « enfants » (optionnel)
+        if self.identifiant_enfants():        # REVUE-CODE I-2 : identifiant « enfants » (optionnel)
             return True
         return hmac.compare_digest(u.encode(), WEB_USER.encode()) and hmac.compare_digest(p.encode(), WEB_PASS.encode())
+
+    def identifiant_enfants(self):
+        """revue de code (17) : l'identifiant Basic « enfants » est reconnu dès le DÉBUT de la requête (avant foyer.debut_requete), sans toucher
+        au limiteur d'essais : un X-Profil adulte n'est alors jamais retenu avec cet identifiant. Pose _enf_login (remis à zéro à chaque appel).
+        N'autorise rien : l'accès reste décidé par autorise_web."""
+        self._enf_login = False
+        if client_local(self.client_address[0], self.headers) or not WEB_USER or limiteur_bloque(self.client_address[0]):
+            return False
+        a = self.headers.get("Authorization", "")
+        if not a.startswith("Basic ") or len(WEB_ENF_USER) < 1 or len(WEB_ENF_PASS) < 8:
+            return False
+        try:
+            u, p = base64.b64decode(a[6:]).decode().split(":", 1)
+        except Exception:
+            return False
+        self._enf_login = hmac.compare_digest(u.encode(), WEB_ENF_USER.encode()) and hmac.compare_digest(p.encode(), WEB_ENF_PASS.encode())
+        return self._enf_login
 
     def profil_impose(self):
         """REVUE-CODE I-2 : « enfants » si le navigateur est verrouillé en profil Enfants (cookie signé) ou connecté avec l'identifiant enfants."""
@@ -2011,6 +2029,7 @@ class H(BaseHTTPRequestHandler):
         self.send_header("WWW-Authenticate", 'Basic realm="Mes demandes", charset="UTF-8"')
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(b)))
+        self.send_header("Cache-Control", "no-store")   # revue de code (24) : en-têtes écrits ici, hors envoyer()
         self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(b)
@@ -2035,7 +2054,7 @@ class H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         dispo._ESSAI.oui = self.headers.get("X-Essai-Navigateur") == "1"   # pwa-qualite-20261223 : essai : aucune recherche d'indexeur lancée
-        foyer.COURANT.api_enfant = False; foyer.debut_requete(self, self.profil_impose())   # pwa-suite-20261224 : profil de données (en-tête X-Profil ; /api/* de la box : profil de la TV)
+        foyer.COURANT.api_enfant = False; self.identifiant_enfants(); foyer.debut_requete(self, self.profil_impose())   # pwa-suite-20261224 : profil de données (en-tête X-Profil ; /api/* de la box : profil de la TV) ; revue de code (17) : identifiant « enfants » reconnu AVANT
         try:
             if self.refuser_hote():
                 return
@@ -2198,7 +2217,7 @@ class H(BaseHTTPRequestHandler):
     def do_HEAD(self):
         """Lot 4 : VLC / Infuse / iOS sondent parfois le fichier par HEAD avant de lire (seules les routes du fichier répondent)."""
         dispo._ESSAI.oui = self.headers.get("X-Essai-Navigateur") == "1"   # pwa-qualite-20261223 : essai : aucune recherche d'indexeur lancée
-        foyer.COURANT.api_enfant = False; foyer.debut_requete(self, self.profil_impose())   # pwa-suite-20261224 : profil de données (en-tête X-Profil ; /api/* de la box : profil de la TV)
+        foyer.COURANT.api_enfant = False; self.identifiant_enfants(); foyer.debut_requete(self, self.profil_impose())   # pwa-suite-20261224 : profil de données (en-tête X-Profil ; /api/* de la box : profil de la TV) ; revue de code (17) : identifiant « enfants » reconnu AVANT
         try:
             if self.refuser_hote():
                 return
@@ -2218,7 +2237,7 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         dispo._ESSAI.oui = self.headers.get("X-Essai-Navigateur") == "1"   # pwa-qualite-20261223 : essai : aucune recherche d'indexeur lancée
-        foyer.COURANT.api_enfant = False; foyer.debut_requete(self, self.profil_impose())   # pwa-suite-20261224 : profil de données (en-tête X-Profil ; /api/* de la box : profil de la TV)
+        foyer.COURANT.api_enfant = False; self.identifiant_enfants(); foyer.debut_requete(self, self.profil_impose())   # pwa-suite-20261224 : profil de données (en-tête X-Profil ; /api/* de la box : profil de la TV) ; revue de code (17) : identifiant « enfants » reconnu AVANT
         try:
             if self.refuser_hote():
                 return
@@ -2241,6 +2260,8 @@ class H(BaseHTTPRequestHandler):
             if retro and retro.route(self, "POST", self.path.split("?")[0]):   # sante-fichiers-20261226 (03) : POST /w/integrite/laisser
                 return
             oublier_titres()   # pwa-suite-20261224 : une action ou un webhook peut changer la liste « En cours »
+            if trident_fusion.route(self, "POST", self.path.split("?")[0]):   # trident-bouton-20261229 : POST /w/trident/fusion (dépôt d'une demande)
+                return
             m = re.fullmatch(r"/a/(garder|supprimer)/([A-Za-z0-9_.\-]+)", self.path)
             if m:
                 return self.bouton(m.group(1), m.group(2))
@@ -2284,6 +2305,11 @@ class H(BaseHTTPRequestHandler):
                     tmdb = 0
                 if genre not in ("movie", "tv") or tmdb <= 0 or profil not in ("parent", "enfants") or c.get("action") not in ("ajouter", "retirer"):
                     return self.envoyer(400, {"ok": False, "message": "Cette demande n'a pas été comprise."})
+                if self.profil_impose() == "enfants":   # revue de code (16) : profil Enfants imposé (TV sur un profil enfant, X-Profil enfant) : sa liste seulement
+                    profil = "enfants"
+                if profil == "enfants" and c["action"] == "ajouter" and not portail.ok_enfants(genre, tmdb):   # revue de code (16) : même contrôle que portail (liste_ajouter)
+                    return self.envoyer(200, {"ok": False, "refuse": True, "dans_liste": False,
+                                              "message": "Profil Enfants : seuls les dessins animés et les titres familiaux vont dans la liste."})
                 portail.liste_modifier(profil, genre, tmdb, c["action"] == "ajouter")
                 return self.envoyer(200, {"ok": True, "dans_liste": c["action"] == "ajouter"})
             if self.path == "/w/action":
@@ -2467,6 +2493,7 @@ def main():
     options.init({"log": log, "arr": arr, "Erreur": Erreur, "dispo": dispo, "demandes": demandes, "profils": profils, "journaliser": journaliser,
                   "vider_cache": lambda: _CACHE.update(t=0)})
     garder_disque.init({"log": log, "dispo": dispo, "journaliser": journaliser})   # rapatriement-20261219
+    trident_fusion.init({"log": log})   # trident-bouton-20261229
     tv.init({"log": log, "journaliser": journaliser, "signer": signer, "public": PUBLIC, "consommer": consommer, "liberer": liberer})   # registre-20261219
     assistant.init({"log": log, "arr": arr})   # assistant-20261219
     notes.init({"log": log, "dispo": dispo})   # notes-20261222

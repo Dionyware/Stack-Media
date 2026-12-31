@@ -115,7 +115,7 @@ async function charger(force){
   const s=SAISON!=null?SAISON:F.d.saison;let d=null;
   try{const r=await fetch(`/w/versions-ici?type=${O.type}&tmdb=${+O.tmdb}${O.type==="tv"&&s!=null?"&saison="+(+s):""}`,{credentials:"same-origin"});d=r.ok?await r.json():null}catch(e){}
   if(CLE!==cle||n!==SEQ)return;
-  if(d&&d.ok&&Array.isArray(d.versions)){D=d;rendre()}
+  if(d&&d.ok&&Array.isArray(d.versions)){D=d;rendre()}else if(force)msg("Cette saison n'a pas pu se charger : réessaie dans un instant.","err")   /* 29/12 : plus d'appui muet sur « Saison N » */
 }
 async function envoyer(corps){
   if(OCCUPE)return false;OCCUPE=true;
@@ -135,7 +135,7 @@ const retenir=(v,portee,e)=>envoyer(D.type==="movie"?{id:v.id}:{id:v.id,portee,s
 const deja=(v,e)=>D.type==="movie"?D.lue===v.id&&D.pourquoi==="choix":PORTEE==="saison"?D.choix_saison===v.id&&lue(v):(D.lues||{})[e]===v.id&&D.pourquoi==="choix";
 function changer(ev){if(ev.target.id==="vi-ep"){EP=+ev.target.value;EPVOULU=true;rendre()}}
 async function clic(ev){
-  const b=ev.target.closest("button");if(!b||b.disabled||!D)return;const x=b.dataset;
+  const b=ev.target.closest("button");if(!b||b.disabled)return;if(!D){window.journalAppui&&window.journalAppui("versions_ici.js : versions absentes");typeof msg==="function"&&msg("Les versions se rechargent : touche encore une fois dans un instant.","err");return}   /* 29/12 : plus de sortie silencieuse */const x=b.dataset;
   if(x.viPortee){PORTEE=x.viPortee;rendre();return}
   if(x.viSaison){SAISON=+x.viSaison;EP=0;EPVOULU=false;charger(true);return}
   if("viAnnuler" in x){await envoyer(D.type==="tv"?{annuler:true,s:+D.saison}:{annuler:true});return}

@@ -1095,10 +1095,11 @@ def tele(op, nouveaux, anciens):
 
 
 def rescan(op):
-    """Option coupée par défaut : Radarr/Sonarr relisent le dossier du titre. Commande de lecture de dossier, pas une recherche."""
+    """Option coupée par défaut : Radarr/Sonarr relisent le dossier du titre. Commande de lecture de dossier, pas une recherche.
+    garder-les-deux-rescan-20261229 : RescanMovie ne connaît que « movieId » (un entier) ; avec « movieIds », Radarr relisait tous ses films."""
     if not RESCAN or not op["arr_id"]:
         return
-    base, cle, corps = (RADARR, "RADARR_API_KEY", {"name": "RescanMovie", "movieIds": [op["arr_id"]]}) if op["genre"] == "movie" else \
+    base, cle, corps = (RADARR, "RADARR_API_KEY", {"name": "RescanMovie", "movieId": op["arr_id"]}) if op["genre"] == "movie" else \
                        (SONARR, "SONARR_API_KEY", {"name": "RescanSeries", "seriesId": op["arr_id"]})
     try:
         urllib.request.urlopen(urllib.request.Request(base + "/command", json.dumps(corps).encode(), {"X-Api-Key": lc.env(cle) or "",

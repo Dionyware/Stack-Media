@@ -6,7 +6,8 @@ Sources (métadonnées seulement, aucun contenu lu) :
   - Radarr / Sonarr locaux : fichiers de chaque titre (chemin, date d'ajout) ; taille RÉELLE par lstat du chemin connu (un lien vers le
     débrideur pèse 0 octet sur le disque, même si les API comptent la taille de sa cible) ;
   - WD : tailles des dossiers déjà connus de la médiathèque (pas du dossier privé, compté dans « autre ») ; corbeille Radarr / Sonarr :
-    taille et date d'arrivée de chaque fichier (purge à 14 jours depuis le 25/12, accord jmorin ; 30 avant) ;
+    taille et date d'arrivée de chaque fichier ; délai de purge LU dans chaque application (scripts/corbeille_delai.py,
+    corbeille-delai-lu-20261229 : plus aucun nombre de jours écrit ici ; repli : dernière valeur connue, sinon « valeur supposée ») ;
   - Trident : seulement les fichiers connus de Radarr / Sonarr ; le premier niveau n'est jamais listé (le reste est « autre, non détaillé ») ;
   - config/seuils-espace.json, config/plafond-nuit.json, intelligence/anticiper/espace.json (rythme mesuré et files de montée),
     config/decypharr/config.json (taille du cache), qualite/versions-gardees.json (doubles versions).
@@ -18,7 +19,9 @@ import collections, datetime, json, os, re, sys, time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(1, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import fonctions_commun as F  # noqa: E402
+import corbeille_delai as CD  # noqa: E402
 
 LIB = os.environ.get("FONCTIONS_LIB", "/srv/media/library")
 TRIDENT = os.environ.get("FONCTIONS_TRIDENT", "/srv/media/trident")
@@ -32,7 +35,6 @@ DOSSIERS_WD = [("films", "Films (fichiers sur le disque)", "movies"), ("series",
                ("sauvegardes", "Sauvegardes", ".sauvegardes-config"), ("sauvegardes_box", "Sauvegardes de la box", ".sauvegardes-box"),
                ("essais", "Essais de débit", ".tests-debit")]
 GO = 1e9
-JOURS_CORBEILLE = 7      # recycleBinCleanupDays de Radarr et Sonarr : 30 -> 14 le 25/12, 14 -> 7 le 26/12 (correctifs B, accord jmorin)
 
 
 def hote(p):
@@ -72,8 +74,8 @@ def statvfs(p):
 
 
 def corbeille():
-    """{jour d'arrivée: octets}, nombre de fichiers (métadonnées seulement)."""
-    par_jour, n = collections.Counter(), 0
+    """{jour d'arrivée: octets}, nombre de fichiers, [(application, date d'arrivée epoch, octets)] (métadonnées seulement)."""
+    par_jour, n, entrees = collections.Counter(), 0, []
     for sous in ("radarr", "sonarr"):
         for r, _, fs in os.walk(os.path.join(LIB, ".corbeille", sous)):
             for f in fs:
@@ -85,8 +87,9 @@ def corbeille():
                 if os.path.islink(p):
                     continue
                 par_jour[datetime.date.fromtimestamp(st.st_mtime)] += st.st_blocks * 512
+                entrees.append((sous, st.st_mtime, st.st_blocks * 512))
                 n += 1
-    return par_jour, n
+    return par_jour, n, entrees
 
 
 def fichiers_pile():
@@ -130,7 +133,9 @@ def gfr(x):
     return "%s Go" % F.nombre(int(round(x)))
 
 
-def calculer():
+def calculer(ecrire=False):
+    """ecrire=True (--appliquer) : le délai de corbeille lu à l'instant est gardé dans le fichier d'état de corbeille_delai (repli des
+    tâches sans réseau)."""
     t0 = time.time()
     auj = F.aujourdhui()
     seuils = F.lire_json(os.path.join(F.RACINE, "config/seuils-espace.json"), {}) or {}
@@ -170,12 +175,21 @@ def calculer():
     medialib = {"wd": {typ: go(par[("wd", typ)]) for typ in libs}, "trident": {typ: go(par[("trident", typ)]) for typ in libs},
                 "liens_vers_le_debrideur": dict(liens), "liens_de_lecture": dict(liens)}    # second nom : celui à afficher (25/12 soir)
 
-    # ---- corbeille : purges à venir (JOURS_CORBEILLE après l'arrivée)
-    cb, nb = corbeille()
-    purges = collections.Counter()
-    for j, o in cb.items():
-        purges[j + datetime.timedelta(days=JOURS_CORBEILLE)] += o
-    purges_liste = [{"date": d.isoformat(), "go": go(o)} for d, o in sorted(purges.items()) if d >= auj]
+    # ---- corbeille : purges à venir. Délai lu par application (films : Radarr ; séries : Sonarr), échéancier par jour de purge.
+    dl = CD.delais(maintenant=F.maintenant(), ecrire=ecrire)
+    JOURS_CORBEILLE = CD.jours_prudents(dl)          # ce qui n'est pas encore en corbeille : le plus long des deux ; None = jamais vidée
+    duree, mention = CD.duree_texte(dl), CD.mention_texte(dl)
+    suppose = " (%s)" % mention if mention else ""
+    cb, nb, entrees = corbeille()
+    ech, jamais = CD.echeancier(entrees, dl, maintenant=F.maintenant())
+    purges = collections.Counter({d: sum(v.values()) for d, v in ech.items()})
+    purges_liste = [{"date": d.isoformat(), "go": go(purges[d]), "films_go": go(v.get("radarr")), "series_go": go(v.get("sonarr"))}
+                    for d, v in sorted(ech.items()) if d >= auj]
+    gros = max(purges_liste, key=lambda x: x["go"]) if purges_liste else None
+    phrase_purges = (("Purges à venir de la corbeille (%s après l'arrivée%s%s) : %s." % (
+        duree, suppose, ", passage vers %s" % CD.passage_texte(dl) if CD.passage_texte(dl) else "",
+        " ; ".join("%s %s" % (F.date_fr(x["date"]), gfr(x["go"])) for x in purges_liste[:14])))
+        + (" Le plus gros lot : %s le %s." % (gfr(gros["go"]), F.date_fr(gros["date"])) if gros and len(purges_liste) > 1 else "")) if purges_liste else None
     libere = lambda n: go(sum(o for d, o in purges.items() if auj <= d <= auj + datetime.timedelta(days=n)))  # noqa: E731
     cb_go = go(sum(cb.values()))
 
@@ -202,12 +216,15 @@ def calculer():
     def projeter(r, retention=JOURS_CORBEILLE, cache_gain=0.0, purge_avancee=0.0):
         wd, tr, reste = (wd_libre or 0) / GO + cache_gain + purge_avancee, (tr_libre or 0) / GO, file_go
         pur = collections.Counter({d: o / GO for d, o in purges.items()})
-        if retention < JOURS_CORBEILLE:                            # purges existantes avancées
+        if retention and (JOURS_CORBEILLE is None or retention < JOURS_CORBEILLE):   # purges existantes avancées
             pur = collections.Counter()
             for j, o in cb.items():
                 d = j + datetime.timedelta(days=retention)
                 if d > auj:
                     pur[d] += o / GO
+        # ce qui part aujourd'hui (passage de la purge encore à venir) n'est pas dans la place libre mesurée : compté rendu demain
+        # (avant corbeille-delai-lu-20261229, la purge du jour n'était jamais comptée)
+        pur[auj + datetime.timedelta(days=1)] += pur.pop(auj, 0.0)
         pts, monte_tot, date_alerte = [], 0.0, None
         for n in range(0, 91):
             d = auj + datetime.timedelta(days=n)
@@ -217,7 +234,8 @@ def calculer():
                 monte_tot += e
                 wd += pur.get(d, 0.0) - e - ajout_wd
                 tr += e - ajout_tr
-                pur[d + datetime.timedelta(days=retention)] += e
+                if retention:                                          # None : corbeille jamais vidée, rien n'est rendu
+                    pur[d + datetime.timedelta(days=retention)] += e
             if date_alerte is None and wd * GO < alerte_wd:
                 date_alerte = d.isoformat()
             pts.append({"jour": n, "date": d.isoformat(), "wd_libre_go": round(wd), "trident_libre_go": round(tr)})
@@ -236,21 +254,26 @@ def calculer():
     gain_a = go(sum(o for jj, o in cb.items() if jj + datetime.timedelta(days=14) <= auj))
     gain_a_txt = gfr(gain_a) + " libérés tout de suite" if gain_a else "rien tout de suite (tout est arrivé depuis moins de 14 jours)"
     a_pts, a_alerte, _ = projeter(rythme, retention=14, purge_avancee=gain_a)
-    if JOURS_CORBEILLE <= 14:                                     # environnement-20261225 : appliqué (accord jmorin du 25/12)
-        sc.append({"id": "corbeille_14_jours", "titre": "Corbeille gardée %d jours (en place depuis le 26/12)" % JOURS_CORBEILLE, "applique": True,
-                   "gain_immediat_go": 0.0, "wd_libre_j30_go": j(base, 30)["wd_libre_go"], "wd_libre_min_go": min_wd["wd_libre_go"],
-                   "alerte": alerte_base, "reversible": True,
-                   "phrase": "Les anciennes versions restent %d jours dans la corbeille (14 jours avant le 26/12, 30 avant le 25/12) : au plus bas %s libres sur le disque principal."
-                             % (JOURS_CORBEILLE, gfr(min_wd["wd_libre_go"])),
-                   "en_place_depuis": int(datetime.datetime(2026, 12, 26).timestamp()),
-                   "_interne": {"comment": "Réglage « nettoyage de la corbeille » de Radarr et Sonarr : %d (retour : 14)." % JOURS_CORBEILLE}})
+    regle = "Radarr %s, Sonarr %s%s" % (CD.jours_texte(dl["radarr"]["jours"]), CD.jours_texte(dl["sonarr"]["jours"]),
+                                         " (%s)" % CD.mention_texte(dl, noms=True) if mention else "")
+    if JOURS_CORBEILLE is not None and JOURS_CORBEILLE <= 14:     # environnement-20261225 : appliqué (accord jmorin du 25/12)
+        depuis = [dl[a]["depuis"] for a in dl if dl[a].get("depuis")]
+        x = {"id": "corbeille_14_jours", "titre": "Corbeille gardée %s%s" % (duree, suppose), "applique": True,
+             "gain_immediat_go": 0.0, "wd_libre_j30_go": j(base, 30)["wd_libre_go"], "wd_libre_min_go": min_wd["wd_libre_go"],
+             "alerte": alerte_base, "reversible": True,
+             "phrase": "Les anciennes versions restent %s dans la corbeille%s : au plus bas %s libres sur le disque principal."
+                       % (duree, suppose, gfr(min_wd["wd_libre_go"])),
+             "_interne": {"comment": "Réglage « nettoyage de la corbeille », lu dans les applications : %s." % regle}}
+        if depuis:                                                # date du dernier changement constaté (inconnue tant que rien n'a changé)
+            x["en_place_depuis"] = int(max(depuis))
+        sc.append(x)
     else:
-        sc.append({"id": "corbeille_14_jours", "titre": "Garder la corbeille 14 jours au lieu de %d" % JOURS_CORBEILLE,
+        sc.append({"id": "corbeille_14_jours", "titre": "Garder la corbeille 14 jours au lieu de %s" % duree,
                    "gain_immediat_go": gain_a, "wd_libre_j30_go": j(a_pts, 30)["wd_libre_go"], "wd_libre_min_go": min(p["wd_libre_go"] for p in a_pts),
                    "alerte": a_alerte, "reversible": True,
-                   "phrase": "Les anciennes versions resteraient 14 jours au lieu de %d : %s, puis au plus bas %s libres sur le disque principal au lieu de %s."
-                             % (JOURS_CORBEILLE, gain_a_txt, gfr(min(p["wd_libre_go"] for p in a_pts)), gfr(min_wd["wd_libre_go"])),
-                   "_interne": {"comment": "Réglage « nettoyage de la corbeille » de Radarr et Sonarr : %d → 14." % JOURS_CORBEILLE}})
+                   "phrase": "Les anciennes versions resteraient 14 jours au lieu de %s%s : %s, puis au plus bas %s libres sur le disque principal au lieu de %s."
+                             % (duree, suppose, gain_a_txt, gfr(min(p["wd_libre_go"] for p in a_pts)), gfr(min_wd["wd_libre_go"])),
+                   "_interne": {"comment": "Réglage « nettoyage de la corbeille », lu dans les applications : %s → 14." % regle}})
     cible_cache = 200
     gain_c = max(0.0, round(cache_go - cible_cache, 1))
     c_pts, c_alerte, _ = projeter(rythme, cache_gain=gain_c)
@@ -271,8 +294,9 @@ def calculer():
 
     # ---- ce qui se libère tout seul
     seul = [{"quoi": "corbeille", "go_7j": libere(7), "go_30j": libere(30),
-             "phrase": "La corbeille (%s, %s fichiers) se vide toute seule %d jours après chaque arrivée : %s dans les 7 jours, %s dans les 30 jours."
-                       % (gfr(cb_go), F.nombre(nb), JOURS_CORBEILLE, gfr(libere(7)), gfr(libere(30)))},
+             "phrase": ("La corbeille (%s, %s fichiers) se vide toute seule %s après chaque arrivée%s : %s dans les 7 jours, %s dans les 30 jours."
+                        % (gfr(cb_go), F.nombre(nb), duree, suppose, gfr(libere(7)), gfr(libere(30)))) if JOURS_CORBEILLE is not None or purges_liste else
+                       "La corbeille (%s, %s fichiers) n'est plus vidée automatiquement : rien ne se libère tout seul." % (gfr(cb_go), F.nombre(nb))},
             {"quoi": "cache_lecture", "go_7j": 0.0, "go_30j": 0.0,
              "phrase": "Le cache de lecture en ligne (%s) se renouvelle seul au-delà de %s Go ou de 30 jours sans lecture : il ne baisse pas de lui-même."
                        % (gfr(cache_go), cache_max or "?")}]
@@ -294,14 +318,16 @@ def calculer():
             gfr((wd_libre or 0) / GO), gfr(min_wd["wd_libre_go"]), F.date_fr(min_wd["date"]), gfr(j90["wd_libre_go"]), F.date_fr(j90["date"])),
         "trident": "Grand disque : %s libres sur %s (%d %% occupé). Les montées de qualité le libèrent : %s dans 30 jours, %s dans 90 jours." % (
             gfr((tr_libre or 0) / GO), gfr((tr_taille or 0) / GO), round(100 * (tr_utilise or 0) / (tr_taille or 1)), gfr(j30["trident_libre_go"]), gfr(j90["trident_libre_go"])),
-        "montee": "Montées de qualité : %s encore en file ; %s par nuit partent dans la corbeille du disque principal et y restent %d jours." % (
-            gfr(file_go), gfr(rythme), JOURS_CORBEILLE),
+        "montee": "Montées de qualité : %s encore en file ; %s par nuit partent dans la corbeille du disque principal et y restent %s%s." % (
+            gfr(file_go), gfr(rythme), duree if JOURS_CORBEILLE is not None else "sans purge automatique", suppose),
         "doubles": ("%d film%s gardé%s en deux versions : %s." % (len(doubles), "s" if len(doubles) > 1 else "", "s" if len(doubles) > 1 else "", gfr(doubles_go))) if doubles else None,
     }
     return {"genere": F.date_courte(auj), "maj": int(F.maintenant()), "duree_s": round(time.time() - t0, 2),
             "forme": "disques{wd|trident: {taille_go, libre_go, utilise_go, part_occupee, alerte_go}} ; repartition{wd|trident: [{id, libelle, go, part}]} ; "
                      "mediatheque{wd|trident{films, animation, series, anime (Go réels)}, liens_vers_le_debrideur{type: n}} ; "
-                     "corbeille{go, fichiers, jours, purges[{date, go}], libere_7j_go, libere_30j_go} ; doubles{n, go, titres[]} ; "
+                     "corbeille{go, fichiers, jours (le plus long des deux délais, null = jamais vidée), delais{radarr|sonarr: {jours, source (api|etat|defaut), "
+                     "supposee, lu (epoch)}}, mention (texte ou null : « valeur supposée »…), purges[{date, go, films_go, series_go}] (échéancier par jour de purge), "
+                     "jamais_rendu_go, passage (heure du passage de la purge ou null), phrase_purges, libere_7j_go, libere_30j_go} ; doubles{n, go, titres[]} ; "
                      "cache_lecture{go, plafond_go} ; se_libere_seul[{quoi, go_7j, go_30j, phrase}] ; projection{points[{jour, date, wd_libre_go, "
                      "trident_libre_go}] (91 jours), j30, j90, alerte_wd (date)|null, plus_bas{date, t (epoch), wd_libre_go}, haute{par_nuit_go, alerte_wd, plus_bas_wd_go, j30, j90} (moyenne des 7 nuits), montee{file_go, par_nuit_go, "
                      "go_90j}, ajouts_par_jour_go{wd, trident}} ; scenarios[{id, titre, gain_immediat_go, wd_libre_j30_go, wd_libre_min_go, alerte, "
@@ -315,7 +341,10 @@ def calculer():
                                     "part_occupee": round((tr_utilise or 0) / (tr_taille or 1), 3), "alerte_go": st_tr.get("alerte_go"),
                                     "nom": "grand disque"}},
             "repartition": {"wd": rep_wd, "trident": rep_tr}, "mediatheque": medialib,
-            "corbeille": {"go": cb_go, "fichiers": nb, "jours": JOURS_CORBEILLE, "purges": purges_liste, "libere_7j_go": libere(7), "libere_30j_go": libere(30)},
+            "corbeille": {"go": cb_go, "fichiers": nb, "jours": JOURS_CORBEILLE,
+                          "delais": {a: {k: dl[a].get(k) for k in ("jours", "source", "supposee", "lu")} for a in dl}, "mention": mention or None,
+                          "purges": purges_liste, "jamais_rendu_go": go(sum(jamais.values())), "passage": CD.passage_texte(dl) or None,
+                          "phrase_purges": phrase_purges, "libere_7j_go": libere(7), "libere_30j_go": libere(30)},
             "doubles": {"n": len(doubles), "go": doubles_go, "titres": doubles}, "cache_lecture": {"go": cache_go, "plafond_go": cache_max},
             "se_libere_seul": seul,
             "projection": {"points": base, "j30": j30, "j90": j90, "alerte_wd": alerte_base, "plus_bas": {"date": min_wd["date"], "t": int(datetime.datetime.combine(F.jour(min_wd["date"]), datetime.time(12)).timestamp()), "wd_libre_go": min_wd["wd_libre_go"]},
@@ -325,8 +354,8 @@ def calculer():
                            "ajouts_par_jour_go": {"wd": round(ajout_wd, 1), "trident": round(ajout_tr, 1)}},
             "scenarios": sc, "phrases": phrases,
             "_interne": {"hypotheses": "Lecture seule. Montées : rythme mesuré des 7 dernières nuits (borné par le plafond de nuit) tant qu'il reste des titres "
-                          "en file, arrêtées sous le seuil facultatif du disque principal ; l'ancienne version quitte le Trident et reste 14 jours dans "
-                          "la corbeille ; la nouvelle arrive en lien (0 octet). Ajouts : les nouveautés arrivent en lien (0 octet) ; rapatriements et copies à la main non projetés. "
+                          "en file, arrêtées sous le seuil facultatif du disque principal ; l'ancienne version quitte le Trident et reste dans "
+                          "la corbeille le délai lu dans Radarr et Sonarr (" + regle + " ; le plus long des deux pour ce qui n'y est pas encore) ; la nouvelle arrive en lien (0 octet). Ajouts : les nouveautés arrivent en lien (0 octet) ; rapatriements et copies à la main non projetés. "
                           "Le premier niveau du Trident n'est pas lu : ce qui n'est pas un fichier de Radarr ou Sonarr y est « autre »."}}
 
 
@@ -335,8 +364,10 @@ def main(a):
     if mode not in ("--simuler", "--appliquer"):
         print("usage : espace.py --simuler | --appliquer", file=sys.stderr)
         return 2
-    e = calculer()
+    e = calculer(ecrire=mode == "--appliquer")
     print("\n".join(v for v in e["phrases"].values() if v))
+    if e["corbeille"]["phrase_purges"]:
+        print(e["corbeille"]["phrase_purges"])
     for s in e["scenarios"]:
         print("scénario :", s["phrase"])
     print("mesuré en %.1f s" % e["duree_s"])

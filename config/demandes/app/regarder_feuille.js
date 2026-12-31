@@ -163,9 +163,9 @@ function brancher(c,o,def,g,L){
     const a=b.dataset.rg,dl=c.closest("dialog");
     /* lot Versions (26/12) : ces deux boutons parlent de la version principale : elle devient la version lue si une autre était retenue */
     if((a==="regarder"||a==="telecharger")&&window.versionsIci)await window.versionsIci.principale(o);
-    if(a==="regarder"){dl.close();if(!vise(".tv-bt.tv-lire"))vise('#tel-film [data-t="ici-orig"],#tel-film [data-t="vlc"]');return}
-    if(a==="telecharger"){dl.close();vise('#tel-film [data-t="vlc"],#tel-film [data-t="dl-orig"],#tel-film [data-t="infuse"]');return}
-    if(a==="ne-plus"){dl.close();vise('[data-g="retour"]');return}
+    if(a==="regarder"){dl.close();if(!vise(".tv-bt.tv-lire")&&!vise('#tel-film [data-t="ici-orig"],#tel-film [data-t="vlc"]'))(window.journalAppui&&window.journalAppui("regarder_feuille.js : fiche pas prête"),msg("La fiche se met à jour : touche encore une fois dans un instant.","err"));return}   /* 29/12 : plus d'appui muet */
+    if(a==="telecharger"){dl.close();if(!vise('#tel-film [data-t="vlc"],#tel-film [data-t="dl-orig"],#tel-film [data-t="infuse"]'))(window.journalAppui&&window.journalAppui("regarder_feuille.js : fiche pas prête"),msg("La fiche se met à jour : touche encore une fois dans un instant.","err"));return}
+    if(a==="ne-plus"){dl.close();if(!vise('[data-g="retour"]'))(window.journalAppui&&window.journalAppui("regarder_feuille.js : fiche pas prête"),msg("La fiche se met à jour : touche encore une fois dans un instant.","err"));return}
     if(a==="garder"){
       const pris=(def&&def.taille_txt)||g.taille_txt||"";
       const reste=L&&L.proposition&&L.proposition.reste_apres_go!=null?go(L.proposition.reste_apres_go):"";

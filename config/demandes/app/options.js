@@ -219,7 +219,7 @@ document.addEventListener("click",async ev=>{
   const dt=ev.target.closest("[data-detail]");
   if(dt){const x=document.getElementById("det-"+dt.dataset.detail);if(x){x.hidden=!x.hidden;dt.setAttribute("aria-expanded",String(!x.hidden))}return}
   const sb=ev.target.closest("[data-saison]");
-  if(sb&&OPT){ev.preventDefault();blocOptions(OPT.o,+sb.dataset.saison);return}
+  if(sb&&OPT){ev.preventDefault();Promise.resolve(blocOptions(OPT.o,+sb.dataset.saison)).then(()=>{if(sb.isConnected&&$("#fiche").open)msg("La saison n'a pas pu se charger : réessaie dans un instant.","err")});return}   /* 29/12 : onglet resté en place = saison non chargée, on le dit */
   const b=ev.target.closest("[data-o]");if(!b||!OPT)return;
   const {o,d}=OPT,a=b.dataset.o,e=b.dataset.e?+b.dataset.e:null,nom=o.titre||d.titre||"";
   if(a==="regarder"){const sel=document.querySelector('#o-reg input[name="oreg"]:checked');const x=sel?(d.regarder.options||[])[+sel.value]:null;return regarder(o,0,0,$("#o-lecture"),x&&x.mode==="rapide"?"rapide":"")}

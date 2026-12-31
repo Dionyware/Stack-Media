@@ -271,7 +271,7 @@ Voir [sauvegardes, essais de restauration et contrôles](docs/sauvegarde-et-rest
 Le dossier [`installation/`](installation/LISEZMOI.md) contient un kit qui fait l'essentiel de la mise en route, pour un Raspberry Pi 4 (4 Go suffisent), un PC sous Linux ou Windows (WSL, le Linux intégré à Windows), puis une box Ugoos AM6B+ sous CoreELEC.
 
 ```bash
-git clone --depth 1 https://github.com/jmorin-info/Stack-Media.git kit-media
+git clone --depth 1 https://github.com/Dionyware/Stack-Media.git kit-media
 cd kit-media/installation/serveur
 cp maison.env.exemple maison.env
 cp secrets-maison.env.exemple secrets-maison.env
@@ -377,3 +377,5 @@ Le détail est dans [docs/installation.md](docs/installation.md).
 
 This project is licensed under the GNU General Public License v3.0.
 See the [LICENSE](LICENSE) file for details.
+
+Les add-ons Kodi du kit portent chacun leur licence, indiquée dans leur `addon.xml` (GPL ou, pour les sons, CC0) ; le code repris, les icônes et les images de films gardent celle de leur origine, indiquée ci-dessus.

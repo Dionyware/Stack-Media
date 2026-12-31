@@ -289,6 +289,7 @@ section{margin:24px 0 8px}
 .carte.d-dem.c-telechargement .d-pt,.carte.d-dem.c-import .d-pt,.carte.d-dem.c-recherche .d-pt{background:var(--laiton-fond)}
 .carte.d-dem.c-disponible .d-pt,.carte.d-dem.c-partiel .d-pt{background:var(--ok)}
 .carte.d-dem.c-echec .d-pt,.carte.d-dem.c-bloque .d-pt{background:var(--bad)}
+.carte.d-dem.c-bloque.tf-att .d-pt{background:var(--laiton-fond)}   /* Trident : fusion possible = décision attendue, pas une erreur */
 .carte.d-dem.c-attente .d-pt{background:var(--warn)}
 .carte.d-dem .barre{height:4px;margin-top:6px}
 .carte.d-dem .d-ouvrir{min-height:44px;min-width:44px;width:44px;padding:0;background:transparent;color:var(--t3);display:grid;place-items:center}
@@ -301,6 +302,7 @@ section{margin:24px 0 8px}
 .d-dem-feuille .d-etat{font-size:16px;font-weight:600;margin:0 0 4px}
 .d-dem-feuille .actions{display:flex;flex-direction:column;gap:8px;margin-top:16px}
 .d-dem-feuille .actions button{width:100%}
+.d-dem-feuille .d-tf{margin-top:16px}.d-dem-feuille .d-tf-e{margin:0;font-size:14px;line-height:1.5;color:var(--t1)}.d-dem-feuille .d-tf .actions{margin-top:8px}.d-dem-feuille .d-tf-err{color:var(--bad)}   /* trident-bouton-20261229 ; rouge pour l'échec seulement */
 `);
 
 CSS.push(`
@@ -411,6 +413,7 @@ function glisser(dl,poignee){
  };
  HTMLDialogElement.prototype.showModal=function(){
    if(this._dSort){clearTimeout(this._dSort);this._dSort=0;this.classList.remove("d-sort");if(this.open)return}
+   if(this.hasAttribute("open"))return;   /* 29/12 : déjà ouverte (fermeture animée annulée juste avant par feuille()) : pas de showModal natif sur un dialog ouvert (InvalidStateError sur certains WebKit) */
    return ouvrir.apply(this,arguments);
  };
  /* pendant la fermeture animée, la feuille est déjà « fermée » pour le code (if(!x.open)x.showModal() la rouvre) */
@@ -695,6 +698,8 @@ function rendreUne(manuel){
 
 /* ---------- En cours : une ligne par demande ; détail (étapes, explication, actions) en feuille ---------- */
 const AVENIR=/^(Pas encore sorti|Au cinéma)/;
+/* Trident arrivé, bloqué au rangement : « att » (bonne nouvelle qui attend une décision : doré), « err » (fusion en échec : rouge), « » sinon */
+function tfAtt(d){const tr=d&&d.code==="bloque"&&d.trident;if(!tr||typeof tr.court!=="string"||!tr.court)return "";const f=tr.fusion;return f&&typeof f==="object"&&f.etat==="erreur"?"err":"att"}
 function libelleEtat(d){
   if(d.code==="bloque"&&d.trident&&typeof d.trident.court==="string"&&d.trident.court)return {t:d.trident.court,s:""};   /* trident-textes-20261229 */
   if(d.a_venir||(d.code==="introuvable"&&AVENIR.test(d.etat||"")))return {t:"À venir",s:d.etat};
@@ -704,7 +709,7 @@ function libelleEtat(d){
 window.carteEnCours=function(d){
   const k=garder(d),E=libelleEtat(d),dl=d.code==="telechargement"||d.code==="import";
   const img=urlOk(d.poster)?`<img src="${esc(d.poster)}" alt="" loading="lazy">`:"";
-  return `<article class="carte d-dem c-${esc(d.code)}" data-n="${esc(norm(d.titre))}" data-dem="${k}">
+  return `<article class="carte d-dem c-${esc(d.code)}${tfAtt(d)==="att"?" tf-att":""}" data-n="${esc(norm(d.titre))}" data-dem="${k}">
    <button type="button" class="aff d-aff" data-a="fiche" data-k="${k}" aria-label="Fiche de ${esc(d.titre)}">${img}</button>
    <div class="d-corps"><h3 class="titre d-t">${esc(d.titre)}</h3>
     <div class="d-e"><span class="d-pt" aria-hidden="true"></span><span>${dl?(+d.progres||0)+" % · ":""}${esc(E.t)}${E.s&&E.s!==E.t?" · "+esc(E.s.replace(AVENIR,"").replace(/^[\s(]+|[)]+$/g,"")||""):""}</span>${d.repli?`<span class="d-badge-repli">Version de repli</span>`:""}</div>
@@ -722,10 +727,11 @@ function detailDemande(k,sans){
   else if(d.code==="introuvable")pourquoi=d.type==="movie"?AIDE_INTROUVABLE_FILM:"Pas encore trouvé : une nouvelle recherche est faite automatiquement et régulièrement ; rien à faire de ton côté.";
   else if(d.code==="attente")pourquoi="Une version a été trouvée ; la station attend 30 min au cas où une meilleure arrive, puis la prend.";
   else if(d.code==="echec")pourquoi="Le téléchargement a échoué. « Relancer la recherche » essaie une autre version.";
-  else if(d.code==="bloque"&&d.trident&&typeof d.trident.court==="string"&&d.trident.court)pourquoi=esc(d.trident.court)+"."+(typeof d.trident.detail==="string"&&d.trident.detail?" "+esc(d.trident.detail)+(/[.!?]$/.test(d.trident.detail)?"":"."):"");   /* trident-textes-20261229 : rien n'est fait sans toi */
+  else if(d.code==="bloque"&&d.trident&&typeof d.trident.court==="string"&&d.trident.court)pourquoi=typeof d.trident.detail==="string"&&d.trident.detail?esc(d.trident.detail)+(/[.!?]$/.test(d.trident.detail)?"":"."):"";   /* trident-textes-20261229 : la phrase courte est déjà en tête et dans la frise : « Et ensuite ? » commence par la suite */
   else if(d.code==="bloque")pourquoi=(d.blocage?"Le titre est arrivé mais n'a pas pu être rangé : "+esc(d.blocage)+". ":"Cette demande est bloquée. ")+"La station a besoin d'un coup de main : préviens l'administrateur."+(d.amelioration?" Ta copie actuelle reste en place.":"");   /* chaine-page-20261228 */
   if(d.repli)pourquoi+=(pourquoi?" ":"")+"Version de repli : une meilleure est recherchée ; elle remplacera celle-ci dès qu'elle sera trouvée.";
-  let act=`<button type="button" class="ba" data-a="ba" data-k="${k}">${ico("play")} Bande-annonce</button><button type="button" data-a="fiche" data-k="${k}">${ico("info")} Fiche du titre</button>`;
+  const tfB=!!tfHtml(d)&&!!d.trident.fusion.bouton;   /* « Fusionner » présent : il devient l'action principale, la bande-annonce passe en secondaire (cette feuille seulement) */
+  let act=`<button type="button"${tfB?"":' class="ba"'} data-a="ba" data-k="${k}">${ico("play")} Bande-annonce</button><button type="button" data-a="fiche" data-k="${k}">${ico("info")} Fiche du titre</button>`;
   if(!d.amelioration){act+=`<button type="button" data-a="relancer" data-k="${k}">${ico("rotate-cw")} Relancer la recherche</button>`;
     if(!enfants())act+=`<button type="button" class="danger" data-a="annuler" data-k="${k}">${ico("x")} Annuler la demande</button>`}
   /* pwa-design-20261223b C3 : étapes en suivi de colis + « Et ensuite ? » (suiviColis, plus bas) à la place de la barre d'étapes */
@@ -734,9 +740,24 @@ function detailDemande(k,sans){
     ${d.repli?`<p><span class="d-badge-repli">Version de repli : une meilleure est recherchée</span></p>`:""}
     ${d.raison?`<p class="sous">${esc(d.raison)}</p>`:""}
     <p class="detail">${typeTxt(d.type)}${d.demande_le?" · demandé le "+esc(d.demande_le):""}${d.langue_prevue?" · "+esc(d.langue_prevue):""}</p>
-    <div class="actions">${act}</div></div>`;
+    ${tfHtml(d)}<div class="actions">${act}</div></div>`;
   if(!f.open)f.showModal();
 }
+/* trident-bouton-20261229 : « Fusionner » (profil Parent seulement, jamais Enfants ; le serveur refuse aussi) : dépose une demande, la station fusionne et dit l'état */
+function tfHtml(d){const f=d&&d.trident&&d.trident.fusion;if(!f||typeof f.dl!=="string"||enfants()||(window.QUI||"parent")!=="parent")return "";
+  return `<div class="d-tf" data-tf="${esc(f.dl)}" data-tf-t="${esc(d.titre||"")}">${f.libelle?`<p class="d-tf-e${f.etat==="erreur"?" d-tf-err":""}" role="status"><b>${esc(f.libelle)}</b>${f.raison?" · "+esc(f.raison):""}</p>`:""}${f.bouton?`<div class="actions"><button type="button" class="prim" data-tf-b>${ico("hard-drive")} <span>Fusionner avec ta copie</span></button></div>`:""}</div>`}
+document.addEventListener("click",async e=>{const b=e.target.closest("[data-tf-b]"),z=b&&b.closest("[data-tf]");if(!z||b.disabled)return;
+  b.disabled=true;const t=z.dataset.tfT;
+  if(!await confirmerPage(`Fusionner « ${t||"ce titre"} » avec ta copie du Trident ?\nImage, VO et sous-titres du nouveau fichier ; ta VF est gardée. L'ancienne copie est mise de côté, jamais supprimée. La station vérifie d'abord, puis fusionne : plusieurs minutes.`)){b.disabled=false;return}
+  b.setAttribute("aria-busy","true");b.querySelector("span").textContent="Envoi…";let r=null;
+  try{const x=await fetch("/w/trident/fusion",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","X-Requested-With":"demandes"},body:JSON.stringify({download_id:z.dataset.tf})});r=await x.json()}catch(_){}
+  const m=r&&typeof r.message==="string"&&r.message?r.message:"Station injoignable : nouvel essai possible dans un moment.";
+  if(r&&r.fusion&&typeof r.fusion==="object"){const n=document.createElement("div");n.innerHTML=tfHtml({titre:t,trident:{fusion:r.fusion}});z.replaceWith(n.firstChild||document.createTextNode(""))}
+  else if(r&&r.ok===false&&(r.refuse||r.absent||r.enfants)){z.innerHTML=`<p class="d-tf-e" role="status">${esc(m)}</p>`}
+  else{b.disabled=false;b.removeAttribute("aria-busy");b.querySelector("span").textContent="Fusionner avec ta copie";
+    /* 29/12 : le toast #msg reste sous la feuille modale : l'échec s'écrit aussi dans la feuille */
+    let p=z.querySelector(".d-tf-err");if(!p){p=document.createElement("p");p.className="d-tf-e d-tf-err";p.setAttribute("role","alert");z.insertBefore(p,z.querySelector(".actions"))}p.textContent=m}
+  msg(m,r&&r.ok?"":"err")});
 document.addEventListener("click",e=>{
   const o=e.target.closest("[data-dem-ouvrir]");if(o){e.preventDefault();detailDemande(o.dataset.demOuvrir);return}
   const l=e.target.closest(".carte.d-dem");if(l&&!e.target.closest("button,a"))detailDemande(l.dataset.dem);
@@ -1381,6 +1402,7 @@ html body .d-rang>button.d-fl{display:none}
 .d-colis li.avenir .d-c-t{color:var(--t2);font-weight:400}
 .d-colis .d-c-s{display:block;font-size:14px;color:var(--t2);margin-top:2px;line-height:1.4}
 .d-colis li.mauvais .d-c-s{color:var(--bad)}
+.d-colis li.attention .d-c-s{color:var(--laiton)}   /* Trident : fusion possible, décision attendue (doré ; --laiton = brun de texte en clair) */
 .d-ensuite{background:var(--s2);border-radius:var(--r);padding:12px 14px;margin:0 0 12px}
 .d-ensuite b{display:block;font-size:14px;font-weight:600;color:var(--t1);margin-bottom:2px}
 .d-ensuite p{margin:0;font-size:14px;color:var(--t2);line-height:1.45}
@@ -1512,7 +1534,7 @@ async function pasInteresse(b){
 }
 document.addEventListener("click",e=>{
   const n=e.target.closest("[data-pt-non]");if(n){e.preventDefault();e.stopPropagation();pasInteresse(n);return}
-  if(e.target.closest("[data-d-pt-reessayer]")){chargerPT(true);return}
+  if(e.target.closest("[data-d-pt-reessayer]")){chargerPT(true).then(()=>{if(PT&&!PT.maj)msg("Toujours en préparation : reviens dans quelques minutes.")});return}   /* 29/12 : plus d'appui muet */
   if(e.target.closest("[data-d-pt-notes]")){if(window.ouvrirMesNotes)window.ouvrirMesNotes();return}
 },true);
 function allerPT(){history.replaceState(null,"","#pour-toi");window.montrerVue("pour-toi");scrollTo({top:0})}
@@ -1605,16 +1627,18 @@ function confirmerFeuille(titre,texte,bouton,destructif){
     const dl=feuille("d-conf",titre);const c=dl.querySelector(".d-feuille-c");let fini=false;
     c.innerHTML=`<p></p><div class="d-conf-bts"><button type="button" class="d-conf-ok${destructif?" d-destr":""}"></button><button type="button" class="d-conf-non">Annuler</button></div>`;
     c.querySelector("p").textContent=texte||"";c.querySelector(".d-conf-ok").textContent=bouton||"Confirmer";
-    const fin=v=>{if(fini)return;fini=true;if(dl.open)dl.close();res(v)};
+    const surClose=()=>{if(dl.hasAttribute("open"))return;fin(false)};   /* 29/12 : un « close » tardif de la confirmation précédente (fermeture animée) n'annule pas celle-ci */
+    const fin=v=>{if(fini)return;fini=true;dl.removeEventListener("close",surClose);if(dl.open)dl.close();res(v)};
     c.querySelector(".d-conf-ok").onclick=()=>fin(true);c.querySelector(".d-conf-non").onclick=()=>fin(false);
-    dl.addEventListener("close",()=>fin(false),{once:true});
-    dl.showModal();setTimeout(()=>{const b=c.querySelector(".d-conf-ok");if(b)b.focus()},30);
+    dl.addEventListener("close",surClose);
+    try{dl.showModal()}catch(e){window.journalAppui&&window.journalAppui("confirmation : "+(e&&e.name||e));if(!dl.hasAttribute("open")){fini=true;typeof msg==="function"&&msg("La confirmation n'a pas pu s'ouvrir : touche encore une fois.","err");res(false);return}}   /* 29/12 : jamais d'échec muet */
+    setTimeout(()=>{const b=c.querySelector(".d-conf-ok");if(b)b.focus()},30);
   });
 }
 window.confirmerFeuille=confirmerFeuille;
 /* pwa-suite-20261224 : les anciennes boîtes confirm(texte) passent par la même feuille : 1re ligne = titre, reste = texte, verbe = bouton */
 window.confirmerPage=function(x){const s=String(x??"");const i=s.indexOf("\n");let t=i>0?s.slice(0,i).trim():s.trim(),txt=i>0?s.slice(i+1).trim():"";
-  if(t.length>90){txt=s.trim();t="Confirmer"}const m=/^(Supprimer|Arrêter|Garder|Remettre|Revenir|Prendre|Proposer|Lire|Lancer)/.exec(t);
+  if(t.length>90){txt=s.trim();t="Confirmer"}const m=/^(Supprimer|Arrêter|Garder|Remettre|Revenir|Prendre|Proposer|Lire|Lancer|Fusionner)/.exec(t);
   return confirmerFeuille(t,txt,m?m[1]:"Confirmer",!!(m&&/^(Supprimer|Arrêter|Revenir)/.test(m[1])))};
 
 /* ---------- F1 à F5 : la fiche ---------- */
@@ -1638,9 +1662,11 @@ function prBouton(z,icone,lib,sous,clic,secondaire){
 function prEtat(z,icone,html){z.insertAdjacentHTML("beforeend",`<p class="d-pr-etat" role="status">${ico(icone)}<span>${html}</span></p>`)}
 const ee2=n=>String(n);
 let SAUT_SAISON="";
+/* parcours-20261227 : dès que quelqu'un choisit une saison, plus de saut automatique vers celle à reprendre (une fiche ouverte directement sur la bonne saison annulait le premier choix) */
+document.addEventListener("click",e=>{if(!e.target.closest("#fiche [data-saison],#fiche [data-pg-s],#fiche [data-se-eps]"))return;const O=window.optFiche&&window.optFiche();if(O&&O.o)SAUT_SAISON=window.ficheN+":"+O.o.tmdb},true);
 async function demanderSerie(o,d,b){
   const S=(d.saisons||[]).filter(s=>s.n>0&&!(s.fichiers>=s.episodes&&s.episodes));
-  if(!S.length)return;
+  if(!S.length){msg("Aucune saison à demander pour ce titre.","err");return}   /* 29/12 : plus d'appui muet */
   const nom=o.titre||d.titre||"";
   if(!await confirmerFeuille("Demander la série",`« ${nom} » : ${S.length} saison${S.length>1?"s":""} ajoutée${S.length>1?"s":""} à la médiathèque de la maison.${d.langue_prevue?"\nLangue prévue : "+d.langue_prevue:""}`,"Demander la série"))return;
   b.disabled=true;let ok=0,dern="";const faites=[];
@@ -1651,7 +1677,7 @@ async function demanderSerie(o,d,b){
       if(x.refuse)break}catch(e){dern="service injoignable";break}
   }
   msg(ok?`${ok} saison${ok>1?"s":""} demandée${ok>1?"s":""} : suivi dans Plus › Demandes.`:(dern||"Demande impossible pour l'instant."));
-  b.querySelector("span").textContent=ok?"Série demandée":"Demander la série";
+  b.querySelector("span").textContent=ok?"Série demandée":"Demander la série";if(!ok)b.disabled=false;   /* 29/12 : rien demandé -> le bouton se réarme */
   try{chargerVue()}catch(e){}
   if(ok&&window.progressionDemande)window.progressionDemande(o,faites);   /* 26/12 : « Demandé › Recherche des épisodes… » tout de suite (progression.js) */
   if(ok&&window.blocOptions)setTimeout(()=>window.blocOptions(o,d.saison),2500);
@@ -1660,13 +1686,24 @@ async function demanderSerie(o,d,b){
    ses éléments sont recréés (plus de bloc périmé ni de doublon) ; tv.js et mobile.js retrouvent leurs boutons (descendants de #f-options).
    Le résumé dit ce qu'il contient (« Streaming, TV, version… »). */
 const RES_PO=[["#o-reg","streaming"],[".tv-bt.tv-lire","TV"],["#tel-film:not(.d-masque)","téléphone"],["#o-garder","garder"],["#tel-saison","saison sur le téléphone"],[".vx-entree","version"],[".d-ref","qualité"],[".d-prov","provenance"]];
+/* 30/12 (session-page) : un redessin de #f-options (série : passage à la saison en cours ~1,5 s après l'ouverture) recréait le repli FERMÉ
+   sous le doigt : « Garder la saison » ou « Choisir la version » partaient, le toucher tombait sur « Ta note ». L'état ouvert est gardé pour la
+   même fiche (window.ficheN + titre TMDb : #f-titre peut porter l'ancien titre ; la fiche entière peut être reconstruite) et rendu au repli recréé. */
+const cleFichePO=()=>{const O=window.optFiche&&window.optFiche();return window.ficheN+":"+(O&&O.o?O.o.type+":"+O.o.tmdb:"")};
+let PO_OUV={cle:"",ouvert:false};
+{const f=document.getElementById("fiche");if(f)f.addEventListener("close",()=>{PO_OUV={cle:"",ouvert:false}})}
+/* le redessin peut retirer le repli avant que « toggle » (asynchrone) parte : l'état voulu est noté dès le clic sur le résumé */
+document.addEventListener("click",e=>{const sm=e.target.closest&&e.target.closest("#d-plus-opt>summary");if(!sm)return;const d=sm.parentElement;
+  PO_OUV={cle:cleFichePO(),ouvert:!d.open}},true);
 function plusOptions(el,items,prov){
   const txt=$("#f-corps .fiche-txt");if(!txt)return;
   let p=$("#d-plus-opt");
   const vrais=items.filter(Boolean);
   if(!vrais.length&&!prov){if(p)p.remove();return}
   if(!p){p=document.createElement("details");p.className="d-repli";p.id="d-plus-opt";
-    p.innerHTML=`<summary><span>Plus d'options</span><span class="d-res"></span></summary><div class="d-corps"></div>`}
+    p.innerHTML=`<summary><span>Plus d'options</span><span class="d-res"></span></summary><div class="d-corps"></div>`;
+    if(PO_OUV.ouvert&&PO_OUV.cle===cleFichePO())p.open=true;
+    p.addEventListener("toggle",()=>{if(p.isConnected)PO_OUV={cle:cleFichePO(),ouvert:p.open}})}
   if(p.parentNode!==el)el.appendChild(p);
   const c=p.querySelector(".d-corps");
   vrais.forEach((x,i)=>{if(c.children[i]!==x)c.insertBefore(x,c.children[i]||null)});
@@ -1812,7 +1849,7 @@ function ficheEssentiel(){
   const ds=el.querySelector('[data-o="telecharger-saison"]');
   if(ds&&cle.startsWith("serie")&&!ds.dataset.dSeul){ds.dataset.dSeul="1";ds.classList.remove("prim");ds.innerHTML=ds.innerHTML.replace(/Demander la saison/,"Seulement la saison")}
   /* les boutons d'origine sont relus au toucher (les modules redessinent la carte) ; leur présence fait partie de la clé */
-  const vise=q=>()=>{const b=$("#f-options "+q);if(b)b.click()};
+  const vise=q=>()=>{const b=$("#f-options "+q);if(b)b.click();else (window.journalAppui&&window.journalAppui("design.js : fiche pas prête"),msg("La fiche se met à jour : touche encore une fois dans un instant.","err"))};   /* 29/12 : plus d'appui muet */
   const telB=tel&&tel.querySelector('[data-t="ici-orig"],[data-t="vlc"]');
   const VG=o.type==="movie"&&d.versions_gardees&&(d.versions_gardees.versions||[]).length?d.versions_gardees:null;   /* lot E : deux versions gardées */
   const FTV=o.type==="movie"&&cle.startsWith("lire")&&tv&&!VG?filmTV(o,FI,enf):null;   /* L1-fiche-film : libellé et ligne du dessous font partie de la clé */
@@ -1826,7 +1863,7 @@ function ficheEssentiel(){
   z.dataset.k=cle2;z.innerHTML="";PR_FTV=FTV?cleB:"";
   if(cle.startsWith("lire")){
     /* lot E : Enfants ou règle de langue VF : la version avec piste française devient le bouton principal ; l'autre passe en seconde entrée */
-    const P=VG&&VG.principale?VG.versions.find(v=>v.id===VG.principale):null,vg=v=>()=>{if(window.versionGardee)window.versionGardee(o,v)};
+    const P=VG&&VG.principale?VG.versions.find(v=>v.id===VG.principale):null,vg=v=>()=>{if(window.versionGardee)window.versionGardee(o,v);else (window.journalAppui&&window.journalAppui("design.js : commande absente"),msg("Cette commande n'a pas pu se charger : recharge la page puis réessaie.","err"))};   /* 29/12 : plus d'appui muet (gardees.js au second paquet) */
     if(P){
       if(tv)prBouton(z,"tv","Lire sur la TV",P.libelle,b=>{if(window.lireTV)window.lireTV(Object.assign({},o,{version:P.id}),null,null,b)});
       else prBouton(z,"play","Regarder",P.libelle,vg(P));

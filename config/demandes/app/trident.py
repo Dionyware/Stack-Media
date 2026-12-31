@@ -1,6 +1,8 @@
 """trident-textes-20261229 : « film ou série rangé sur le Trident, arrivé mais bloqué au rangement » : les textes de la page.
 LECTURE SEULE de propositions.json (écrit par scripts/qualite/import-noms-debrid.py --signaler, toutes les 30 min) : fusions[] et refus[].
-Aucun bouton, aucune route, aucune écriture, aucune fusion lancée d'ici : « Rien n'est fait sans vous » reste vrai.
+Aucun bouton, aucune route, aucune écriture, aucune fusion lancée d'ici : « Rien n'est fait sans toi » reste vrai.
+La page tutoie : les textes d'ici sont écrits au tutoiement ; les raisons reprises telles quelles du fichier (écrit par une autre unité) passent
+par tutoyer(), table de remplacements LIMITÉE (formules courantes seulement, voir TUTOIEMENT) : une tournure absente de la table reste telle quelle.
 Fichier absent, illisible, trop vieux (> 6 h) ou sans rapport avec le titre : texte() rend None et la page dit « Rangement bloqué … » comme avant.
 Rapprochement : download_id (file de Radarr / Sonarr), sinon radarr_id / sonarr_id."""
 import json, os, re, time
@@ -12,6 +14,44 @@ ATTENTE_MAX_S = 90 * 60    # titre du Trident absent du fichier depuis plus de 9
 TAILLE_MAX = 4 * 1024 * 1024
 PREFIXE = re.compile(r"^\s*titre rangé sur le Trident\s*:\s*jamais d'import\s*;\s*", re.I)
 _M = {"t": 0.0, "c": None, "v": None}
+# vouvoiement -> tutoiement, à l'affichage (propositions.json n'est jamais modifié). Ordre : les tournures longues d'abord.
+TUTOIEMENT = (
+    (r"rien n'est fait sans vous", "rien n'est fait sans toi"),
+    (r"vous pouvez", "tu peux"), (r"vous devez", "tu dois"), (r"vous avez", "tu as"),
+    (r"votre ancienne copie", "ton ancienne copie"), (r"votre ancien fichier", "ton ancien fichier"),
+    (r"votre copie", "ta copie"), (r"votre VF", "ta VF"), (r"votre VO", "ta VO"), (r"votre version", "ta version"),
+    (r"votre fichier", "ton fichier"), (r"votre Trident", "ton Trident"), (r"votre médiathèque", "ta médiathèque"),
+    (r"votre box", "ta box"), (r"vos fichiers", "tes fichiers"), (r"vos copies", "tes copies"), (r"vos épisodes", "tes épisodes"),
+    (r"sans vous", "sans toi"), (r"pour vous", "pour toi"), (r"chez vous", "chez toi"), (r"avec vous", "avec toi"),
+    (r"réessayez", "réessaie"), (r"vérifiez", "vérifie"), (r"relancez", "relance"), (r"patientez", "patiente"),
+)
+_RX_TU = [(re.compile(r"\b" + a + r"\b", re.I), b) for a, b in TUTOIEMENT]
+
+
+def tutoyer(x):
+    """Texte venu d'une autre unité -> mêmes mots au tutoiement pour les formules de TUTOIEMENT (majuscule initiale gardée). Jamais d'exception."""
+    if not isinstance(x, str) or not x:
+        return x if isinstance(x, str) else ""
+    for rx, b in _RX_TU:
+        x = rx.sub(lambda m, b=b: b[:1].upper() + b[1:] if m.group(0)[:1].isupper() else b, x)
+    return x
+
+
+def recalage(ms):
+    """Décalage mesuré (ms) -> « recalée de 1,2 s » ; « » si absent, illisible ou nul une fois arrondi.
+    Moins de 10 s : au dixième (« 0,4 s », « 2 s ») ; au-delà : à la seconde (« 12 s »)."""
+    if not isinstance(ms, (int, float)) or isinstance(ms, bool) or ms != ms or abs(ms) >= 1e9:
+        return ""
+    s = abs(ms) / 1000.0
+    v = round(s, 1)
+    if v < 10:
+        if v == 0:
+            return ""
+        t = ("%.1f" % v).replace(".", ",")
+        t = t[:-2] if t.endswith(",0") else t
+    else:
+        t = "%d" % round(s)
+    return "recalée de %s s" % t
 
 
 def lire(chemin=None, maintenant=None):
@@ -85,23 +125,22 @@ def _serie(x):
     att = len([e for e in eps if e.get("verdict") == "en attente"]) if att is None else att
     pos = len([e for e in eps if e.get("verdict") == "fusion possible"]) if pos is None else pos
     if att > 0:
-        return "Arrivé. Vérification en cours avec votre copie du Trident (%d/%d)" % (max(0, n - att), n), ""
+        return "Arrivé. Vérification en cours avec ta copie du Trident (%d/%d)" % (max(0, n - att), n), ""
     if ref == 0:
-        return ("Arrivé. Fusion possible avec votre copie du Trident (%d épisode%s)" % (n, _s(n)),
-                "Image, VO et sous-titres des nouveaux fichiers ; votre VF est gardée. Rien n'est fait sans vous.")
-    morceaux = ["%s : %s" % (_t(e.get("nom"), 60) or "épisode", _t(PREFIXE.sub("", e.get("raison") or ""), 160) or "refusé")
+        return ("Arrivé. Fusion possible avec ta copie du Trident (%d épisode%s)" % (n, _s(n)),
+                "Image, VO et sous-titres des nouveaux fichiers ; ta VF est gardée. Rien n'est fait sans toi.")
+    morceaux = ["%s : %s" % (_t(e.get("nom"), 60) or "épisode", tutoyer(_t(PREFIXE.sub("", e.get("raison") or ""), 160)) or "refusé")
                 for e in eps if e.get("verdict") == "fusion refusée"]
     plus = len(morceaux) - 4
     d = " ; ".join(morceaux[:4]) + (" ; et %d autre%s." % (plus, _s(plus)) if plus > 0 else ".") if morceaux else ""
     return ("Arrivé. Fusion possible pour %d épisode%s sur %d" % (pos, _s(pos), n),
-            (d + " " if d else "") + "Les épisodes refusés gardent votre copie ; le fichier arrivé reste en attente.")
+            (d + " " if d else "") + "Les épisodes refusés gardent ta copie ; le fichier arrivé reste en attente.")
 
 
 def _film(x):
-    ms = x.get("decalage_ms")
-    ms = round(ms) if isinstance(ms, (int, float)) and not isinstance(ms, bool) and ms == ms and abs(ms) < 1e9 else None
-    return ("Arrivé. Fusion possible avec votre copie du Trident",
-            "Image, VO et sous-titres du nouveau fichier ; votre VF est gardée%s. Rien n'est fait sans vous." % (" (recalée de %d ms)" % ms if ms is not None else ""))
+    r = recalage(x.get("decalage_ms"))
+    return ("Arrivé. Fusion possible avec ta copie du Trident",
+            "Image, VO et sous-titres du nouveau fichier ; ta VF est gardée%s. Rien n'est fait sans toi." % (" (%s)" % r if r else ""))
 
 
 def texte(genre, tid, ids_dl, sur_trident=False, depuis_s=None, prop=None, chemin=None, maintenant=None):
@@ -123,12 +162,12 @@ def texte(genre, tid, ids_dl, sur_trident=False, depuis_s=None, prop=None, chemi
                 continue                      # refus d'un titre hors Trident : texte inchangé
             reste = PREFIXE.sub("", raison)
             if re.search(r"reportée|au passage suivant", reste, re.I):
-                return {"court": "Arrivé. Vérification en cours avec votre copie du Trident", "detail": ""}
+                return {"court": "Arrivé. Vérification en cours avec ta copie du Trident", "detail": ""}
             if re.search(r"fusion refusée", reste, re.I):
-                return {"court": "Arrivé, mais pas fusionnable avec votre copie", "detail": reste}
+                return {"court": "Arrivé, mais pas fusionnable avec ta copie", "detail": tutoyer(reste)}
             return None                       # raison inconnue de ce lot (par exemple « déjà fusionnés ») : rien d'inventé
         if sur_trident and not L["refus"] and (depuis_s is None or depuis_s <= ATTENTE_MAX_S):
-            return {"court": "Arrivé. Vérification en cours avec votre copie du Trident", "detail": ""}
+            return {"court": "Arrivé. Vérification en cours avec ta copie du Trident", "detail": ""}
     except Exception:
         return None
     return None

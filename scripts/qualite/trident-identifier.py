@@ -18,8 +18,8 @@ usage : trident-identifier.py [--simuler] [--releve FICHIER]   (défaut) relevé
         trident-identifier.py [--simuler] --chercher-valides [--releve FICHIER]
                                                                même relevé, et consulte la base de fiches pour les SEULS titres cochés
                                                                « [x] » dans A-VALIDER.txt ; les refus sont affichés
-        trident-identifier.py --appliquer                      écrit SEULEMENT les .nfo des lignes « sûr » ET cochées dans CHOIX.md ; journal
-                                                               de retour sous sauvegardes/trident-identifier/
+        trident-identifier.py --appliquer                      écrit SEULEMENT les .nfo des propositions cochées dans CHOIX.md (une seule par
+                                                               fichier, telle qu'au rapport) ; journal de retour sous sauvegardes/trident-identifier/
         trident-identifier.py --retour [JOURNAL]               retire les .nfo écrits par le dernier --appliquer (ou par le journal nommé),
                                                                seulement s'ils sont restés tels qu'écrits
         --releve FICHIER : relevé Kodi déjà enregistré (même forme que kodi-coherence.py --releve) ; la box n'est alors pas interrogée.
@@ -44,8 +44,30 @@ Ce que l'outil fait, et rien d'autre :
     suivant) ou « laisser hors de Kodi » (bonus, extrait, partie, enregistrement personnel, doublon d'un titre déjà dans Kodi, série) ;
   - --appliquer : n'écrit que des .nfo NEUFS (jamais de remplacement), à côté d'un fichier inchangé depuis le rapport ; aucun fichier
     média n'est déplacé, renommé, modifié ni supprimé ; aucun scan Kodi n'est demandé ; --retour ne retire que ce que l'outil a écrit.
+
+trident-identifier-97-20261229 : PLUSIEURS propositions par fichier, fiche LOCALE, empilement.
+  - ENRICHISSEMENT.json (à côté des rapports, relu à la main ou par un agent, versionné) ajoute à chaque fichier, par sa clé, des
+    propositions classées : « tmdb » (numéro de fiche déjà connu : cache, bibliothèque Kodi ou Radarr), « locale » (fiche complète écrite
+    dans le .nfo, pour une captation, une émission ou un concert sans fiche TMDb) ou « laisser ». Confiance : sûr / probable / incertain,
+    avec la raison. Le fichier ne fait RIEN sortir de la station : un titre corrigé (« cherche ») ne part, comme les autres, que coché
+    dans A-VALIDER.txt avec --chercher-valides, et jamais pour un enregistrement personnel.
+  - fiche locale : <movie> complet (title, originaltitle, year, plot, runtime, genre, studio, tag), SANS adresse : Kodi le prend tel quel
+    et n'appelle pas son scraper (Kodi 21 « Omega », xbmc/NfoFile.cpp, CNfoFile::Create : XML valide sans adresse = FULL_NFO ;
+    xbmc/video/VideoInfoScanner.cpp, RetrieveInfoForMovie : FULL_NFO -> AddVideo, retour immédiat). Une fiche locale qui contiendrait une
+    adresse est refusée (Kodi la lirait comme « mixte » et interrogerait TMDb).
+  - empilement : Kodi réunit seul « X CD1.avi » + « X CD2.avi » (xbmc/settings/AdvancedSettings.cpp, m_videoStackRegExps : cd, dvd, part,
+    pt, disc, disk + numéro, même début et même fin de nom) ; le .nfo de la pile est celui de la PREMIÈRE partie
+    (xbmc/video/tags/VideoTagLoaderNFO.cpp, FindNFO). L'outil n'écrit donc qu'un .nfo par pile, ne renomme JAMAIS rien, et liste les
+    renommages qui permettraient d'empiler le reste (« Partie 1 », « 1-6 » ne sont pas reconnus par Kodi).
+  - dossiers de genre : scripts/trident/kodi-trident.sh les a EXCLUS du scan de Kodi (table path, exclude=1). Un .nfo écrit dans
+    « Documentaires/ », « Animation/ », « Tri/ »… n'est donc lu par Kodi que si le film est ensuite rangé dans son propre dossier à la
+    racine de Films/ (ou si l'exclusion est levée) : l'outil le dit sur chaque ligne et à l'écriture ; il ne range rien lui-même.
+  - CHOIX.md liste TOUTES les propositions écrivables, la meilleure en tête de chaque fichier, cases vides ; --appliquer accepte une
+    proposition cochée quelle que soit sa confiance (c'est le propriétaire qui coche), une seule par fichier, et refuse une ligne dont
+    la clé, la confiance ou la référence (numéro TMDb, empreinte de la fiche locale) n'est plus celle du rapport.
 Code 0 : fait (ou relevé reporté : box occupée) ; 1 : erreur ; 2 : usage."""
 import collections, difflib, hashlib, importlib.util, json, os, re, subprocess, sys, time, unicodedata, urllib.error, urllib.parse, urllib.request
+from xml.sax.saxutils import escape as xml_texte
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 PILE = os.path.dirname(os.path.dirname(ICI))
@@ -58,6 +80,7 @@ MONTAGE = E("TRIDENT_ID_MONTAGE", "/srv/media/trident")           # vide : pas d
 SORTIE = E("TRIDENT_ID_SORTIE", PILE + "/plan/" + CHANTIER)
 SAUV = E("TRIDENT_ID_SAUVEGARDES", PILE + "/sauvegardes/trident-identifier")
 CACHE = E("TRIDENT_ID_CACHE", SAUV + "/cache.json")
+ENRICHI = E("TRIDENT_ID_ENRICHI", SORTIE + "/ENRICHISSEMENT.json")   # propositions relues (fiches locales, empilements) ; absent : rien de plus
 FAUX = E("TRIDENT_ID_FAUX", "")                                   # essais : JSON {"fiches": {terme: [fiches]}, "durees": {chemin: secondes}} ; ni réseau ni docker
 PAUSE = float(E("TRIDENT_ID_PAUSE_S", "1.0"))
 RADARR = E("TRIDENT_ID_RADARR", "http://127.0.0.1:7878/api/v3")
@@ -83,7 +106,16 @@ RX_PAYS = re.compile(r"\((?:france|usa|uk|us|fr)\)", re.I)
 SXXEYY = re.compile(r"\bS(\d{1,3})[-_. ]?E(\d{1,4})", re.I)
 AN_MAX = time.localtime().tm_year + 1
 RX_VALIDER = re.compile(r"^- \[([ xX])\] ([0-9a-f]{8}) \| (.*?) \| (\d{4}|-) \| ")      # A-VALIDER.txt : case, clé, titre lu, année lue
-RX_LIGNE = re.compile(r"^- \[([ xX])\] ([0-9a-f]{8}) \| ([^|]+?) \| tmdb-(\d+) \| ")
+RX_LIGNE = re.compile(r"^- \[([ xX])\] ([0-9a-f]{8}) \| (sûr|probable|incertain) \| (tmdb-\d+|locale-[0-9a-f]{8}) \| ")
+# dossiers de genre exclus du scan de Kodi par scripts/trident/kodi-trident.sh (GENRES, table path exclude=1) : même liste
+GENRES_EXCLUS = ("01 - Disney", "01 - Disney - Films", "Action", "Animation", "Aventure", "Comédie", "Documentaires", "Drame", "Fantastique",
+                 "Horreur", "Movies", "Other", "Romantique", "Science Fiction", "Script", "Thriller", "Tri")
+CONFIANCES = ("sûr", "probable", "incertain")
+# première règle d'empilement de Kodi 21 (xbmc/settings/AdvancedSettings.cpp, m_videoStackRegExps ; sans la casse, xbmc/FileItem.cpp StackFiles)
+RX_PILE = re.compile(r"(.*?)([ _.-]*(?:cd|dvd|p(?:(?:ar)?t)|dis[ck])[ _.-]*[0-9]+)(.*?)(\.[^.]+)$", re.I)
+VIDEOS_PILE = (".mkv", ".mp4", ".avi", ".m2ts", ".ts", ".m4v", ".wmv", ".mov", ".mpg", ".divx", ".webm", ".flv", ".iso")
+RX_ADRESSE = re.compile(r"://|www\.|themoviedb|imdb\.com|tvdb", re.I)           # une fiche locale ne doit rien contenir que le scraper de Kodi prendrait pour une adresse
+CHAMPS_NFO = ("title", "originaltitle", "sorttitle", "year", "premiered", "plot", "outline", "tagline", "runtime", "genre", "studio", "country", "director", "tag", "set")
 ENTETE_NFO = "https://www.themoviedb.org/movie/%d\n"
 
 
@@ -350,13 +382,154 @@ def cle_de(perimetre, rel):
     return hashlib.sha1(("%s/%s" % (perimetre, rel)).encode()).hexdigest()[:8]
 
 
-def proposer(absents, releve, kc, perim, fiches, valides=None, suivi=None):
+def charger_enrichi(chemin=None):
+    """ENRICHISSEMENT.json -> {"fiches": {clé: {...}}, "groupes": {id: {...}}} ; absent ou illisible : vide (et c'est dit pour l'illisible)."""
+    try:
+        with open(chemin or ENRICHI, encoding="utf-8") as f:
+            d = json.load(f)
+    except FileNotFoundError:
+        return {"fiches": {}, "groupes": {}}
+    except (OSError, ValueError) as ex:
+        print("ENRICHISSEMENT.json illisible (%s) : ignoré, propositions automatiques seules" % type(ex).__name__, file=sys.stderr)
+        return {"fiches": {}, "groupes": {}}
+    return {"fiches": d.get("fiches") or {}, "groupes": d.get("groupes") or {}}
+
+
+def pile_noms(noms):
+    """True si Kodi réunirait ces noms de fichiers en UNE pile : chacun porte cd/dvd/part/pt/disc/disk + numéro, avec le même début, la même
+    fin et la même extension (sans la casse), et des numéros différents. « Partie 1 », « 1-6 », un mot en plus dans un seul nom : False."""
+    ms = [RX_PILE.match(n) for n in noms]
+    if len(noms) < 2 or not all(ms):
+        return False
+    bas = lambda x: x.casefold()
+    return (len({(bas(m.group(1)), bas(m.group(3)), bas(m.group(4))) for m in ms}) == 1
+            and len({re.sub(r"\D", "", m.group(2)).lstrip("0") for m in ms}) == len(ms))
+
+
+def pile_kodi(chemins):
+    """pile_noms, et les fichiers se suivent dans leur dossier trié (Kodi compare chaque fichier au suivant) ; dossiers différents : False."""
+    if len({os.path.dirname(c) for c in chemins}) != 1 or not pile_noms([os.path.basename(c) for c in chemins]):
+        return False
+    try:
+        voisins = sorted((n for n in os.listdir(os.path.dirname(chemins[0])) if n.lower().endswith(VIDEOS_PILE) and not n.startswith(".")), key=str.casefold)
+    except OSError:
+        return False
+    rangs = sorted(voisins.index(os.path.basename(c)) for c in chemins if os.path.basename(c) in voisins)
+    return len(rangs) == len(chemins) and rangs == list(range(rangs[0], rangs[0] + len(rangs)))
+
+
+def nfo_local(n, cle):
+    """Fiche locale -> texte du .nfo : <movie> complet, sans adresse (Kodi : FULL_NFO, aucun appel au scraper). ValueError si la fiche
+    est incomplète ou contient quelque chose qui ressemble à une adresse."""
+    if not isinstance(n, dict) or not str(n.get("title") or "").strip():
+        raise ValueError("fiche locale sans titre")
+    inconnus = sorted(set(n) - set(CHAMPS_NFO))
+    if inconnus:
+        raise ValueError("champ inconnu dans la fiche locale : " + ", ".join(inconnus))
+    T = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', "<movie>"]
+    for champ in CHAMPS_NFO:
+        v = n.get(champ)
+        if v in (None, "", []):
+            continue
+        for x in (v if isinstance(v, list) else [v]):
+            x = " ".join(str(x).split())
+            if RX_ADRESSE.search(x) or "[scrape url]" in x:
+                raise ValueError("la fiche locale contient une adresse (champ %s) : Kodi interrogerait son scraper" % champ)
+            if champ in ("year", "runtime") and not re.fullmatch(r"\d{1,4}", x):
+                raise ValueError("champ %s : nombre attendu" % champ)
+            T.append("  <%s>%s</%s>" % (champ, xml_texte(x), champ))
+    T += ['  <uniqueid type="local" default="true">trident-%s</uniqueid>' % cle, "</movie>", ""]
+    return "\n".join(T)
+
+
+def texte_nfo(L, P):
+    """Texte exact du .nfo d'une proposition écrivable."""
+    if P["type"] == "locale":
+        return nfo_local(P["nfo"], L["cle"])
+    return ENTETE_NFO % P["tmdb"] + ("https://www.imdb.com/title/%s\n" % P["imdb"] if re.fullmatch(r"tt\d+", P.get("imdb") or "") else "")
+
+
+def reference(L, P):
+    """Référence écrite dans CHOIX.md : « tmdb-N », ou « locale-<empreinte> » (la fiche cochée est celle qui sera écrite, pas une autre)."""
+    if P["type"] == "tmdb":
+        return "tmdb-%d" % P["tmdb"]
+    return "locale-" + sha(texte_nfo(L, P))[:8]
+
+
+def assembler(L, enr, groupes, films_kodi, refus_enr):
+    """Propositions d'un fichier, la meilleure en tête : celles d'ENRICHISSEMENT.json dans leur ordre, celle de l'outil glissée à son rang de
+    confiance. Une fiche TMDb déjà dans Kodi devient « laisser : doublon » ; rien n'est écrivable à côté d'un .nfo existant, pour une
+    série, ni pour la partie 2, 3… d'une pile (la fiche est portée par la première partie)."""
+    props = []
+    if enr and enr.get("fichier") != L["fichier"]:
+        refus_enr.append((L["cle"], "ENRICHISSEMENT.json : le fichier de cette clé n'est pas celui du relevé, propositions relues ignorées"))
+        enr = None
+    enr = enr or {}
+    for x in enr.get("propositions") or []:
+        t, c = x.get("type"), x.get("confiance")
+        if t not in ("tmdb", "locale", "laisser") or c not in CONFIANCES:
+            refus_enr.append((L["cle"], "ENRICHISSEMENT.json : proposition sans type ou confiance reconnus, ignorée"))
+            continue
+        P = {"type": t, "confiance": c, "raison": str(x.get("raison") or ""), "origine": "relecture", "titre": "", "annee": None}
+        if t == "tmdb":
+            if not isinstance(x.get("tmdb"), int) or x["tmdb"] <= 0:
+                refus_enr.append((L["cle"], "ENRICHISSEMENT.json : proposition TMDb sans numéro, ignorée"))
+                continue
+            P.update(tmdb=x["tmdb"], imdb=x.get("imdb"), titre=str(x.get("titre") or ""), annee=x.get("annee"))
+        elif t == "locale":
+            try:
+                nfo_local(x.get("nfo"), L["cle"])
+            except ValueError as ex:
+                refus_enr.append((L["cle"], "ENRICHISSEMENT.json : %s, proposition ignorée" % ex))
+                continue
+            P.update(nfo=x["nfo"], titre=str(x["nfo"]["title"]), annee=int(x["nfo"]["year"]) if x["nfo"].get("year") else None)
+        props.append(P)
+    if L.get("tmdb") and L["genre"] == "film" and not enr.get("auto_ecartee") and (L["action"] == "nfo" or str(L["tmdb"]) in films_kodi):
+        if not any(P["type"] == "tmdb" and P["tmdb"] == int(L["tmdb"]) for P in props):
+            A = {"type": "tmdb", "confiance": L["confiance"] if L["confiance"] in CONFIANCES else "incertain", "raison": L["raison"], "origine": "outil",
+                 "tmdb": int(L["tmdb"]), "imdb": L.get("imdb"), "titre": L["titre"], "annee": L["annee"]}
+            rang = CONFIANCES.index(A["confiance"])
+            # à confiance égale, la fiche TMDb trouvée passe devant une fiche locale (plus complète : affiche, distribution), pas devant un « laisser »
+            ou = next((i for i, P in enumerate(props) if CONFIANCES.index(P["confiance"]) > rang
+                       or (CONFIANCES.index(P["confiance"]) == rang and P["type"] == "locale")), len(props))
+            props.insert(ou, A)
+    g = groupes.get(enr.get("groupe") or "") or {}
+    membres = g.get("membres") or []
+    L["groupe"] = None
+    if g and L["cle"] in membres:
+        L["groupe"] = {"id": enr["groupe"], "titre": g.get("titre") or "", "mode": g.get("mode") or "", "rang": membres.index(L["cle"]) + 1, "total": len(membres),
+                       "empile_tel_quel": bool(g.get("empile_tel_quel")), "renommage": (g.get("renommages") or {}).get(L["cle"]),
+                       "renommages_empilent": bool(g.get("renommages_empilent")), "note": g.get("note") or ""}
+    suite_de_pile = bool(L["groupe"]) and L["groupe"]["mode"] == "pile" and L["groupe"]["empile_tel_quel"] and L["groupe"]["rang"] > 1
+    for n, P in enumerate(props, 1):
+        P["n"] = n
+        P["bloque"] = ""
+        if P["type"] == "tmdb" and str(P["tmdb"]) in films_kodi:
+            P["bloque"] = "doublon : ce film est déjà dans Kodi (%s)" % os.path.basename(urllib.parse.unquote((films_kodi[str(P["tmdb"])].get("file") or "").rstrip("/")))
+        elif P["type"] != "laisser":
+            if L["genre"] != "film":
+                P["bloque"] = "série : cet outil n'écrit pas de fiche d'épisode"
+            elif L["nfo_present"]:
+                P["bloque"] = "un .nfo est déjà à côté du fichier : jamais remplacé (à retirer à la main s'il est faux)"
+            elif suite_de_pile:
+                P["bloque"] = "partie %d d'une pile : la fiche est portée par la première partie" % L["groupe"]["rang"]
+        P["ref"] = reference(L, P) if P["type"] != "laisser" else "laisser"
+    return props
+
+
+def ecrivable(P):
+    return P["type"] in ("tmdb", "locale") and not P["bloque"]
+
+
+def proposer(absents, releve, kc, perim, fiches, valides=None, suivi=None, enrichi=None):
     """Fichiers absents de Kodi -> lignes de proposition (dicts). Aucune écriture hors du cache.
     valides : {clé: (titre, année)} des lignes cochées de A-VALIDER.txt (vide ou None : aucune consultation, le cache seul).
     suivi : {"candidats": [(clé, titre lu, année lue, fichier)], "refus": [(clé, raison)]}, rempli ici."""
     valides = dict(valides or {})
     suivi = suivi if suivi is not None else {}
     candidats, refus = suivi.setdefault("candidats", []), suivi.setdefault("refus", [])
+    enrichi = enrichi or {"fiches": {}, "groupes": {}}
+    refus_enr = suivi.setdefault("refus_enrichi", [])
     films_kodi = {}
     for m in (releve.get("movies") or {}).get("movies") or []:
         t = (m.get("uniqueid") or {}).get("tmdb")
@@ -375,6 +548,11 @@ def proposer(absents, releve, kc, perim, fiches, valides=None, suivi=None):
         if chemin_prive(rel):
             continue
         nom = analyser_nom(rel)
+        enr = enrichi["fiches"].get(cle_de(a["perimetre"], rel)) or {}
+        corrige = enr.get("cherche") if enr.get("fichier") == rel else None
+        if isinstance(corrige, dict) and str(corrige.get("titre") or "").strip() and not nom["perso"]:
+            # titre corrigé à la relecture (le nom du fichier trompe) : c'est LUI qui est proposé dans A-VALIDER.txt, aux mêmes conditions
+            nom = dict(nom, titre=" ".join(str(corrige["titre"]).split()), annee=corrige.get("annee") if isinstance(corrige.get("annee"), int) else None)
         try:
             taille = os.lstat(loc).st_size
         except OSError:
@@ -382,7 +560,8 @@ def proposer(absents, releve, kc, perim, fiches, valides=None, suivi=None):
         nfo_la = os.path.lexists(os.path.splitext(loc)[0] + ".nfo")
         L = {"cle": cle_de(a["perimetre"], rel), "perimetre": a["perimetre"], "genre": genre, "fichier": rel, "dossier": a["dossier"],
              "taille": taille, "titre_lu": nom["titre"], "annee_lue": nom["annee"], "titre": "", "annee": None, "tmdb": None, "imdb": None,
-             "duree_min": None, "nfo_present": nfo_la, "confiance": "inconnu", "raison": "", "action": "laisser", "motif": ""}
+             "duree_min": None, "nfo_present": nfo_la, "confiance": "inconnu", "raison": "", "action": "laisser", "motif": "",
+             "exclu_kodi": genre == "film" and rel.split("/")[0] in GENRES_EXCLUS, "constat": str(enr.get("constat") or "") if enr.get("fichier") == rel else ""}
         lignes.append(L)
         coche = valides.pop(L["cle"], None)
         if genre == "serie":
@@ -451,6 +630,23 @@ def proposer(absents, releve, kc, perim, fiches, valides=None, suivi=None):
             L["action"] = "nfo"
             L["motif"] = "nfo minimal à côté du fichier (adresse de la fiche tmdb-%d)" % L["tmdb"]
     refus.extend((cle, "clé inconnue du relevé (ligne ajoutée, fichier privé, déjà connu de Kodi ou disparu)") for cle in sorted(valides))
+    connues = {L["cle"]: L for L in lignes}
+    groupes = {}
+    for gid, g in enrichi["groupes"].items():       # « empilable tel quel » n'est jamais cru sur parole : recalculé avec la règle de Kodi
+        g = dict(g)
+        ms = [connues.get(c) for c in g.get("membres") or []]
+        dit = bool(g.get("empile_tel_quel"))
+        g["empile_tel_quel"] = g.get("mode") == "pile" and bool(ms) and all(m and m["genre"] == "film" for m in ms) and pile_kodi([FILMS + "/" + m["fichier"] for m in ms])
+        if g.get("mode") == "pile" and dit != g["empile_tel_quel"]:
+            refus_enr.append((gid, "ENRICHISSEMENT.json dit l'ensemble %s tel quel ; la règle de Kodi recalculée dit le contraire : c'est elle qui est retenue" % (
+                "empilable" if dit else "non empilable")))
+        nouveaux = [(g.get("renommages") or {}).get(c) for c in g.get("membres") or []]
+        g["renommages_empilent"] = g.get("mode") == "pile" and all(nouveaux) and pile_noms(nouveaux)
+        groupes[gid] = g
+    for L in lignes:
+        L["propositions"] = assembler(L, enrichi["fiches"].get(L["cle"]), groupes, films_kodi, refus_enr)
+    refus_enr.extend((cle, "ENRICHISSEMENT.json : clé absente du relevé (fichier déjà connu de Kodi, déplacé ou privé), ignorée")
+                     for cle in sorted(set(enrichi["fiches"]) - set(connues)))
     return lignes
 
 
@@ -469,10 +665,14 @@ def rapport(lignes, quand):
          "Relevé du %s par `scripts/qualite/trident-identifier.py --simuler`. **Rien n'a été écrit sur le Trident ni sur la box.**" % quand, "",
          "- Fichiers absents de Kodi : **%d** (%d sous Films/, %d sous Séries/)." % (
              len(lignes), sum(L["genre"] == "film" for L in lignes), sum(L["genre"] == "serie" for L in lignes)),
-         "- Confiance : **%d sûr**, **%d probable**, **%d inconnu**." % (c["sûr"], c["probable"], c["inconnu"]),
-         "- Action proposée : %d « nfo » (dont %d cochables : sûr), %d « laisser hors de Kodi »." % (a["nfo"], sum(cochable(L) for L in lignes), a["laisser"]),
-         "- Seules les lignes « sûr » + « nfo » figurent dans `CHOIX.md` ; `--appliquer` n'écrit que celles que tu y coches.",
-         "- Le nfo proposé ne contient que l'adresse de la fiche TMDb (`https://www.themoviedb.org/movie/<numéro>`) : Kodi complète au scan suivant.", "",
+         "- Outil seul (base de fiches ; tableaux ci-dessous) — confiance : **%d sûr**, **%d probable**, **%d inconnu**." % (c["sûr"], c["probable"], c["inconnu"]),
+         "- Outil seul — action proposée : %d « nfo » (dont %d cochables : sûr), %d « laisser hors de Kodi »." % (a["nfo"], sum(cochable(L) for L in lignes), a["laisser"]),
+         "- `CHOIX.md` liste toutes les propositions, la meilleure en tête de chaque fichier ; `--appliquer` n'écrit que celles que tu y coches (une par fichier).",
+         "- Fiche TMDb : le nfo ne contient que l'adresse de la fiche (`https://www.themoviedb.org/movie/<numéro>`), Kodi complète au scan suivant. "
+         "Fiche locale : le nfo est complet et sans adresse, Kodi le prend tel quel.",
+         "- Meilleure proposition par fichier (relecture comprise) : %s." % (", ".join("**%d %s**" % (n, k) for k, n in bilan(lignes)) or "aucune"),
+         "- **%d fichier(s) sont sous un dossier de genre exclu du scan de Kodi** (`scripts/trident/kodi-trident.sh`) : leur .nfo ne sera lu "
+         "qu'une fois le film rangé dans son propre dossier à la racine de Films/, ou l'exclusion levée (colonne « Kodi »)." % sum(bool(L.get("exclu_kodi")) for L in lignes), "",
          "Confiance : « sûr » = titre exact et année exacte (ou un seul film de ce titre et durée concordante) ; « probable » = titre exact "
          "sans seconde preuve, ou titre approchant ; « inconnu » = rien de fiable. Les titres proposés sont ceux de la base de fiches.", ""]
     groupes = collections.OrderedDict()
@@ -487,18 +687,96 @@ def rapport(lignes, quand):
                 ("%d min" % L["duree_min"]) if L["duree_min"] else "—", L["confiance"], cellule(L["raison"]),
                 ("**nfo** : " if L["action"] == "nfo" else "laisser hors de Kodi : ") + cellule(L["motif"])))
         T.append("")
+    T += detail(lignes)
     return "\n".join(T)
 
 
+def libelle_prop(P):
+    if P["type"] == "laisser":
+        return "laisser hors de Kodi"
+    return "%s : %s%s" % ("fiche TMDb tmdb-%d" % P["tmdb"] if P["type"] == "tmdb" else "fiche locale", cellule(P["titre"]) or "?", " (%s)" % P["annee"] if P["annee"] else "")
+
+
+def mode_lisible(g):
+    if g["mode"] == "pile":
+        return "pile : Kodi empile ces noms tels quels" if g["empile_tel_quel"] else "parties que Kodi n'empile pas sous ces noms"
+    return "versions d'un même programme, rien à empiler" if g["mode"] == "versions" else cellule(g["mode"])
+
+
+def bilan(lignes):
+    """[(libellé, nombre)] d'après la MEILLEURE proposition de chaque fichier."""
+    c = collections.Counter()
+    for L in lignes:
+        P = (L.get("propositions") or [None])[0]
+        if P is None:
+            c["sans proposition"] += 1
+        elif P["type"] == "laisser":
+            c["à laisser hors de Kodi (%s)" % P["confiance"]] += 1
+        elif P["bloque"]:
+            c["doublon d'un film déjà dans Kodi" if P["bloque"].startswith("doublon") else "suite d'une pile (fiche portée par la 1re partie)" if P["bloque"].startswith("partie")
+              else "fiche prête mais bloquée par un .nfo déjà présent" if ".nfo" in P["bloque"] else "non écrivable (série)"] += 1
+        else:
+            c["%s %s" % ("fiche TMDb" if P["type"] == "tmdb" else "fiche locale", P["confiance"])] += 1
+    return sorted(c.items(), key=lambda x: (-x[1], x[0]))
+
+
+def detail(lignes):
+    """Toutes les propositions, fichier par fichier, puis les empilements et les renommages proposés (jamais faits par l'outil)."""
+    if not any(L.get("propositions") for L in lignes):
+        return []
+    T = ["## Propositions détaillées, la meilleure en tête", "",
+         "« outil » : trouvée par l'outil dans la base de fiches ; « relecture » : `ENRICHISSEMENT.json` (durée, génériques, bibliothèques locales). "
+         "Kodi : « exclu » = sous un dossier de genre que Kodi ne scanne pas.", ""]
+    for L in lignes:
+        if not L.get("propositions"):
+            continue
+        T.append("### %s — `%s`" % (L["cle"], cellule(L["fichier"])))
+        T.append("%s%s%s" % ("durée %d min" % L["duree_min"] if L["duree_min"] else "durée non lue", " ; Kodi : exclu (dossier de genre)" if L.get("exclu_kodi") else "",
+                             " ; " + cellule(L["constat"]) if L.get("constat") else ""))
+        g = L.get("groupe")
+        if g:
+            T.append("Ensemble « %s » : %d/%d (%s)." % (cellule(g["titre"]), g["rang"], g["total"], mode_lisible(g)))
+        T.append("")
+        for P in L["propositions"]:
+            T.append("%d. **%s** — %s (%s) : %s%s" % (P["n"], P["confiance"], libelle_prop(P), P["origine"], cellule(P["raison"]) or "—",
+                                                  " — **non écrivable** : " + cellule(P["bloque"]) if P["bloque"] else ""))
+        T.append("")
+    groupes = collections.OrderedDict()
+    for L in lignes:
+        if L.get("groupe"):
+            groupes.setdefault(L["groupe"]["id"], []).append(L)
+    if groupes:
+        T += ["## Empilements et ensembles", "",
+              "Kodi réunit seul les fichiers « … CD1 », « … CD2 » (cd, dvd, part, pt, disc, disk + numéro, même début et même fin de nom) : une seule fiche, "
+              "portée par le .nfo de la première partie. « Partie 1 », « 1-6 » ou un mot en plus dans un seul des noms ne sont pas reconnus : "
+              "renommage proposé ci-dessous, **jamais fait par l'outil**.", ""]
+        for gid, ls in groupes.items():
+            ls.sort(key=lambda L: L["groupe"]["rang"])
+            g = ls[0]["groupe"]
+            T.append("### %s (%s, %d fichier(s))" % (cellule(g["titre"]), mode_lisible(g), g["total"]))
+            if g["note"]:
+                T.append(cellule(g["note"]))
+            T.append("")
+            for L in ls:
+                r = L["groupe"]["renommage"]
+                T.append("- %d. `%s`%s" % (L["groupe"]["rang"], cellule(L["fichier"]),
+                                           " → renommage proposé : `%s`" % cellule(r) if r else (" (nom déjà empilable)" if g["empile_tel_quel"] else "")))
+            if g["mode"] == "pile" and not g["empile_tel_quel"]:
+                T.append("- %s" % ("Ces nouveaux noms seraient empilés par Kodi (règle vérifiée)." if g["renommages_empilent"]
+                                   else "Aucun renommage qui s'empile n'est proposé pour cet ensemble."))
+            T.append("")
+    return T
+
+
 def coches(chemin):
-    """-> {clé: (confiance écrite, tmdb écrit)} des lignes cochées du fichier de choix."""
+    """-> {clé: [(confiance écrite, référence écrite)]} des lignes cochées du fichier de choix (référence : « tmdb-N » ou « locale-<empreinte> »)."""
     out = {}
     try:
         with open(chemin, encoding="utf-8") as f:
             for l in f:
                 m = RX_LIGNE.match(l)
                 if m and m.group(1) in "xX":
-                    out[m.group(2)] = (m.group(3).strip(), int(m.group(4)))
+                    out.setdefault(m.group(2), []).append((m.group(3), m.group(4)))
     except OSError:
         pass
     return out
@@ -506,15 +784,34 @@ def coches(chemin):
 
 def choix(lignes, deja):
     T = ["# Choix : fichiers du Trident à faire reconnaître par Kodi", "",
-         "Coche (`[x]`) les lignes dont tu veux le .nfo, puis : `scripts/qualite/trident-identifier.py --appliquer`.",
-         "Seules les propositions « sûr » sont listées ; le détail et les autres lignes sont dans `PROPOSITIONS.md`.",
-         "Ne change que la case : une ligne dont la clé ou le numéro TMDb ne correspond plus au rapport est refusée.", ""]
+         "Coche (`[x]`) AU PLUS UNE proposition par fichier, puis : `scripts/qualite/trident-identifier.py --appliquer`.",
+         "Toutes les propositions sont listées, la meilleure en tête de chaque fichier ; « (rien à cocher) » : conseil de laisser, doublon, fiche",
+         "déjà là ou suite d'une pile. Ne rien cocher pour un fichier = le laisser tel quel. Le détail est dans `PROPOSITIONS.md`.",
+         "`tmdb-N` : le .nfo donne l'adresse de la fiche TMDb, Kodi complète. `locale-…` : fiche complète écrite dans le .nfo, sans TMDb.",
+         "Ne change que la case : une ligne dont la clé, la confiance ou la référence ne correspond plus au rapport est refusée.",
+         "« exclu » : le fichier est sous un dossier de genre que Kodi ne scanne pas ; le .nfo ne sera lu qu'une fois le film rangé dans son dossier.", ""]
+    n = 0
     for L in lignes:
-        if cochable(L):
-            x = "x" if deja.get(L["cle"]) == ("sûr", L["tmdb"]) else " "
-            T.append("- [%s] %s | sûr | tmdb-%d | %s (%s) | %s" % (x, L["cle"], L["tmdb"], cellule(L["titre"]), L["annee"] or "?", cellule(L["fichier"])))
-    if not any(cochable(L) for L in lignes):
-        T.append("(aucune proposition « sûr » à ce passage)")
+        props = L.get("propositions") or []
+        if not props:
+            continue
+        g = L.get("groupe")
+        T.append("### %s%s%s" % (cellule(L["fichier"]), " — %d min" % L["duree_min"] if L["duree_min"] else "", " — exclu" if L.get("exclu_kodi") else ""))
+        if g and g["mode"] == "pile":
+            T.append("ensemble « %s », partie %d/%d : %s" % (cellule(g["titre"]), g["rang"], g["total"],
+                     "Kodi empile ces noms, une seule fiche pour la pile" if g["empile_tel_quel"]
+                     else "une fiche par partie ; pour une seule entrée, renommer d'abord (voir PROPOSITIONS.md)"))
+        for P in props:
+            if ecrivable(P):
+                n += 1
+                x = "x" if (P["confiance"], P["ref"]) in deja.get(L["cle"], ()) else " "
+                T.append("- [%s] %s | %s | %s | %s (%s) | %s" % (x, L["cle"], P["confiance"], P["ref"], cellule(P["titre"]), P["annee"] or "?", cellule(L["fichier"])))
+                T.append("      %s" % cellule(P["raison"]))
+            else:                                   # conseil sans case : rien à écrire (laisser, doublon, .nfo présent, suite de pile, série)
+                T.append("- (rien à cocher) %s | %s : %s%s" % (P["confiance"], libelle_prop(P), cellule(P["raison"]) or "—", " — " + cellule(P["bloque"]) if P["bloque"] else ""))
+        T.append("")
+    if not n:
+        T.append("(aucune proposition écrivable à ce passage)")
     return "\n".join(T) + "\n"
 
 
@@ -578,7 +875,7 @@ def simuler(args):
     chercher = "--chercher-valides" in args
     suivi = {}
     try:
-        lignes = proposer(R["absents_de_kodi"]["fichiers"], releve, kc, perim, fiches, deja_valides if chercher else None, suivi)
+        lignes = proposer(R["absents_de_kodi"]["fichiers"], releve, kc, perim, fiches, deja_valides if chercher else None, suivi, charger_enrichi())
     finally:
         fiches.enregistrer()
     ecrire(SORTIE + "/A-VALIDER.txt", a_valider(suivi["candidats"], deja_valides))
@@ -591,6 +888,11 @@ def simuler(args):
     print("%d fichiers absents de Kodi : %d sûr, %d probable, %d inconnu ; %d nfo proposés dont %d cochables ; %d à laisser hors de Kodi" % (
         len(lignes), c["sûr"], c["probable"], c["inconnu"], sum(L["action"] == "nfo" for L in lignes), sum(cochable(L) for L in lignes),
         sum(L["action"] == "laisser" for L in lignes)))
+    ecr = [L for L in lignes if any(ecrivable(P) for P in L["propositions"])]
+    print("propositions (relecture comprise) : %s ; %d fichier(s) avec au moins une proposition écrivable, dont %d sous un dossier de genre exclu du scan de Kodi" % (
+        ", ".join("%d %s" % (n, k) for k, n in bilan(lignes)) or "aucune", len(ecr), sum(bool(L["exclu_kodi"]) for L in ecr)))
+    for cle, raison in suivi["refus_enrichi"]:
+        print("ignoré  %s : %s" % (cle, raison))
     gardees = sum(deja_valides.get(c[0]) == (c[1], c[2]) for c in suivi["candidats"])
     for cle, raison in suivi["refus"]:
         print("refusé  ligne cochée %s : %s" % (cle, raison))
@@ -634,23 +936,29 @@ def appliquer():
         journal = "%s/applique-%s-%d.json" % (SAUV, time.strftime("%Y%m%d-%H%M%S"), n)
     J = {"chantier": CHANTIER, "date": time.strftime("%F %T"), "films": FILMS, "ecrits": [], "refus": []}
     garder = lambda: ecrire(journal, json.dumps(J, ensure_ascii=False, indent=1) + "\n")
-    for cle, (conf, tmdb) in sorted(voulus.items()):
+    for cle, cochees in sorted(voulus.items()):
         L = lignes.get(cle)
-        refus = None
+        refus = P = None
         if not L:
             refus = "clé inconnue du rapport"
-        elif not cochable(L) or conf != "sûr":
-            refus = "la proposition n'est pas « sûr » + « nfo » (%s, %s)" % (L["confiance"], L["action"])
-        elif tmdb != L["tmdb"]:
-            refus = "le numéro TMDb de la ligne (%d) n'est pas celui du rapport (%d)" % (tmdb, L["tmdb"])
+        elif len(cochees) > 1:
+            refus = "%d propositions cochées pour ce fichier : une seule (rien n'est écrit pour lui)" % len(cochees)
         else:
+            conf, ref = cochees[0]
+            P = next((x for x in L.get("propositions") or [] if x["ref"] == ref), None)
             video = FILMS + "/" + L["fichier"]
             nfo = os.path.splitext(video)[0] + ".nfo"
             try:
                 st = os.lstat(video)
             except OSError:
                 st = None
-            if chemin_prive(L["fichier"]) or ".." in L["fichier"].split("/") or not dans_films(video):
+            if P is None:
+                refus = "la référence de la ligne (%s) n'est pas, ou plus, une proposition du rapport" % ref
+            elif P["confiance"] != conf:
+                refus = "la confiance écrite (%s) n'est pas celle du rapport (%s)" % (conf, P["confiance"])
+            elif L["genre"] != "film" or not ecrivable(P):
+                refus = "proposition non écrivable (%s)" % (P["bloque"] or P["type"])
+            elif chemin_prive(L["fichier"]) or ".." in L["fichier"].split("/") or not dans_films(video):
                 refus = "chemin hors du dossier Films/ public"
             elif st is None or st.st_size != L["taille"]:
                 refus = "le fichier a changé ou disparu depuis le rapport : relance --simuler"
@@ -658,12 +966,19 @@ def appliquer():
                 refus = "un .nfo existe déjà : jamais remplacé"
             elif len(os.path.basename(nfo).encode()) > 250:
                 refus = "nom trop long pour un .nfo"
+            else:
+                try:
+                    texte = texte_nfo(L, P)
+                    if reference(L, P) != ref:
+                        refus = "la fiche du rapport n'est plus celle de la ligne cochée : relance --simuler"
+                except (ValueError, KeyError, TypeError) as ex:
+                    refus = "fiche inutilisable (%s)" % ex
         if refus:
             J["refus"].append({"cle": cle, "fichier": L["fichier"] if L else None, "raison": refus})
             print("refusé  %s : %s" % (L["fichier"] if L else cle, refus))
             continue
-        texte = ENTETE_NFO % L["tmdb"] + ("https://www.imdb.com/title/%s\n" % L["imdb"] if re.fullmatch(r"tt\d+", L.get("imdb") or "") else "")
-        J["ecrits"].append({"cle": cle, "nfo": nfo, "sha256": sha(texte), "tmdb": L["tmdb"], "etat": "prévu"})
+        J["ecrits"].append({"cle": cle, "nfo": nfo, "sha256": sha(texte), "type": P["type"], "ref": P["ref"], "confiance": P["confiance"],
+                            "tmdb": P.get("tmdb"), "etat": "prévu"})
         garder()                                    # l'intention d'abord : un arrêt au milieu reste rattrapable par --retour
         fd = os.open(nfo, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o640)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -674,7 +989,7 @@ def appliquer():
             pass
         J["ecrits"][-1]["etat"] = "écrit"
         garder()
-        print("écrit   %s" % nfo)
+        print("écrit   %s (%s, %s)%s" % (nfo, P["ref"], P["confiance"], " ; dossier de genre exclu du scan de Kodi : à ranger dans son dossier pour être vu" if L.get("exclu_kodi") else ""))
     garder()
     print("%d .nfo écrit(s), %d refus ; journal : %s ; retour : trident-identifier.py --retour" % (len(J["ecrits"]), len(J["refus"]), journal))
     print("Kodi les verra à son prochain scan de la bibliothèque (aucun scan n'est demandé ici).")

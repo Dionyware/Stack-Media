@@ -5,8 +5,8 @@
 # Règles : une étiquette n'est jamais déplacée ni réutilisée (pas de « tag -f », pas de « push --force » sur une étiquette) ;
 # l'identité de l'étiquette est l'adresse « noreply » de GitHub, jamais une adresse réelle. Rien n'est affiché de la clé privée.
 
-EP_NOM=jmorin-info
-EP_ADRESSE=jmorin-info@users.noreply.github.com
+EP_NOM=Dionyware
+EP_ADRESSE=285911276+Dionyware@users.noreply.github.com
 EP_FORME='^kit-v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$'
 
 # ep_noms : sur l'entrée, des lignes « …refs/tags/NOM » ou « NOM » ; en sortie, les noms d'étiquettes kit-v… bien formés, une fois chacun

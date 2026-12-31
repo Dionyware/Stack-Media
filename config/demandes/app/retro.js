@@ -22,6 +22,8 @@
   .wr-aff figcaption{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px}
   .wr-gros{font-size:28px;font-weight:800}
   .wr-hero .m{margin-top:10px;padding-top:10px;border-top:1px solid var(--s3,var(--line));font-size:14px;color:var(--t2,var(--dim))}
+  .wr-suite{margin-top:12px}.wr-cartes[hidden],.wr-reste[hidden]{display:none}   /* 29/12 (session-page) : cartes repliées */
+  .wr-plus{display:inline-flex;align-items:center;min-height:44px;margin:12px 0 0}.wr-reste{font-size:14px;color:var(--t2,var(--dim));margin:6px 0 0}
   .wr-src{font-size:14px;color:var(--dim);margin:10px 0 0}.wr-src b{color:var(--txt)}
   .wr-barre{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0 8px}
   .wr-barre select{font:inherit;min-height:40px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--txt);padding:4px 10px}
@@ -153,6 +155,12 @@
   async function chargerVus(){try{VUS=await j("/w/retro/vus?profil="+profil)}catch(e){VUS=null}rendreVus()}
   document.addEventListener("click",e=>{const b=e.target.closest("[data-wr-p]");if(!b||b.disabled||!s1.contains(b))return;PER=b.dataset.wrP;chargerW()});   /* W2 : un appui sur une barre */
   document.addEventListener("click",e=>{const a=e.target.closest("[data-wr-aide]");if(!a)return;const b=document.getElementById("wr-src-b");if(b){b.hidden=!b.hidden;a.setAttribute("aria-expanded",String(!b.hidden))}});   /* lot 14 : (i) du pied */
+  /* 29/12 (session-page) : cartes de la rétrospective au-delà de la sixième, repliées */
+  const W_VIS=6;let W_TOUT=false;
+  const carteW=([t,h])=>`<div class="wr-c"><h4>${t}</h4>${h}</div>`;
+  const plusW=n=>W_TOUT?"Montrer moins de cartes":`Voir les ${n} autres cartes`;
+  document.addEventListener("click",e=>{const b=e.target.closest("[data-wr-plus]");if(!b||!s1.contains(b))return;W_TOUT=!W_TOUT;const s=document.getElementById("wr-suite"),r=b.nextElementSibling;
+    if(s)s.hidden=!W_TOUT;if(r&&r.classList.contains("wr-reste"))r.hidden=W_TOUT;b.setAttribute("aria-expanded",String(W_TOUT));b.textContent=plusW(s?s.children.length:0);if(!W_TOUT)b.scrollIntoView({block:"nearest"})});
   function hero(){
     const t=compte(vueTele()),m=compte(marques()),mes=+W.heures>0,g=W.genres&&W.genres[0]?" · surtout "+W.genres[0].nom:"",j=t?" · "+pl(+W.jours_actifs||1,"jour"):"";
     const gros=mes?W.duree:t||(m?"Rien à la télé":"Rien pour l'instant"),sous=mes?"devant la télé"+(t?" · "+t:"")+j+g:t?"à la télé"+j+", temps pas mesuré":"";
@@ -184,10 +192,13 @@
       ["Séries terminées",L(W.series_terminees,l=>`<ol>${l.map(s=>`<li>${esc(s.titre)} <small>${s.episodes} ép. · ${esc(s.statut)}</small></li>`).join("")}</ol>`)],
       ["Séries abandonnées",L(W.series_abandonnees,l=>`<ol>${l.map(s=>`<li>${esc(s.titre)} <small>${s.vus}/${s.total} · dernière fois le ${esc(s.der)}</small></li>`).join("")}</ol>`)]
     ].filter(c=>c[1]);
+    /* 29/12 (session-page) : six cartes montrées, les autres derrière « Voir les N autres cartes » (leurs titres restent écrits dessous) ; le Bilan dépassait 4 500 px sur iPhone (4 829 à 5 425 px mesurés).
+       Une seule carte de plus n'est jamais cachée. Le choix tient tant que la page reste ouverte (changement de période ou de « Moi / Foyer » compris). */
+    const nv=cartes.length>W_VIS+1?W_VIS:cartes.length;
     const src=`${rec?`Mesuré : ${String(mes).replace(".",",")} h. D'après la télé : ${String(rec).replace(".",",")} h. `:""}${W.mesure_depuis?"Temps mesuré depuis le "+esc(W.mesure_depuis)+".":"Aucune séance mesurée pour l'instant."} ${esc(W.methode||"")} Une série compte comme abandonnée après 60 jours sans lecture.`;
     C.innerHTML=`<div class="wr-hero"><div class="p">${esc(W.type==="mois"?W.libelle:W.libelle.replace("l'année","Année"))}</div>${hero()}</div>
       ${W.perso?`<p class="wr-perso">${esc(W.vue==="foyer"?"Le foyer":W.qui_nom||"")} : ${W.perso.notes.adore} « J'adore » · ${W.perso.notes.aime} « J'aime » · ${W.perso.notes.naime} « Je n'aime pas » · ${W.perso.demandes} demande${W.perso.demandes>1?"s":""} ${esc(quand()||"sur la période")}</p>`:""}
-      ${cartes.length?`<div class="wr-cartes">${cartes.map(([t,h])=>`<div class="wr-c"><h4>${t}</h4>${h}</div>`).join("")}</div>`:""}
+      ${cartes.length?`<div class="wr-cartes">${cartes.slice(0,nv).map(carteW).join("")}</div>${nv<cartes.length?`<div class="wr-cartes wr-suite" id="wr-suite"${W_TOUT?"":" hidden"}>${cartes.slice(nv).map(carteW).join("")}</div><button type="button" class="puce wr-plus" data-wr-plus aria-expanded="${W_TOUT}" aria-controls="wr-suite">${plusW(cartes.length-nv)}</button><p class="wr-reste"${W_TOUT?" hidden":""}>${cartes.slice(nv).map(c=>esc(c[0])).join(" · ")}</p>`:""}`:""}
       <p class="wr-src">Comment le temps est compté<button type="button" class="d-aide" data-wr-aide aria-expanded="false" aria-controls="wr-src-b" aria-label="Comment le temps est compté">${typeof ic==="function"?ic("info"):""}</button></p><p class="d-bulle" id="wr-src-b" hidden>${src}</p>`;
   }
   /* sante-fichiers-20261226 : « Santé des fichiers » en mots de tous les jours, quel que soit le relevé de la nuit.
@@ -375,7 +386,8 @@
     finally{b.disabled=false}
   });
   $("#wr-part").addEventListener("click",async()=>{
-    if(!W||W.absent)return;
+    if(!W){msg("La rétrospective n'est pas encore chargée : réessaie dans un instant.","err");return}   /* 29/12 : plus d'appui muet */
+    if(W.absent)return;
     const c=document.createElement("canvas");c.width=1080;c.height=1350;const x=c.getContext("2d");
     const g=x.createLinearGradient(0,0,1080,1350);g.addColorStop(0,"#5b2bd1");g.addColorStop(.55,"#c2185b");g.addColorStop(1,"#ff8f00");x.fillStyle=g;x.fillRect(0,0,1080,1350);
     x.fillStyle="#fff";x.font="600 44px system-ui,sans-serif";x.fillText(("Ma rétrospective · "+(W.type==="mois"?W.libelle:W.libelle.replace("l'année","année"))).toUpperCase(),70,120);

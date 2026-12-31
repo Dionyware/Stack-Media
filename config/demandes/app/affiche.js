@@ -195,7 +195,8 @@ document.addEventListener("pointerdown",e=>{
     const d=document.createElement("div");d.id="af-apercu";d.setAttribute("role","dialog");d.setAttribute("aria-label","Aperçu de "+(o.titre||""));
     const img=urlOk(o.fanart)||urlOk(o.poster);
     d.innerHTML=`<div class="af-ap-c">${img?`<img src="${esc(img)}" alt="">`:""}<div class="af-ap-t"><b>${esc(o.titre||"")}</b><span>${o.type==="tv"?"Série":"Film"}${o.annee?" · "+(+o.annee):""}</span>${o.resume||o.overview?`<p>${esc(String(o.resume||o.overview).slice(0,220))}</p>`:""}<button type="button" class="af-ap-bt" data-a="fiche" data-k="${esc(apK)}">Voir la fiche</button>${typeof profil!=="undefined"&&profil==="enfants"||window.sansTmdb&&window.sansTmdb(o)?"":`<button type="button" class="af-ap-non" data-ge-ouvrir="${esc(apK)}">Pas pour moi</button>`}</div></div>`;
-    d.addEventListener("click",ev=>{if(!ev.target.closest(".af-ap-bt"))apFermer();else setTimeout(apFermer,0)});
+    d.addEventListener("click",ev=>{if(ev.target.closest(".af-ap-non")&&(typeof window.goutsOuvrir!=="function"||window.goutsOuvrir._bouchon))msg("« Pas pour moi » se charge encore : touche encore une fois dans un instant.","err");   /* 29/12 : gestes.js (second paquet) pas encore là */
+      if(!ev.target.closest(".af-ap-bt"))apFermer();else setTimeout(apFermer,0)});
     document.body.appendChild(d);if(navigator.vibrate)try{navigator.vibrate(8)}catch(x){}
   },450);
 },{passive:true});
