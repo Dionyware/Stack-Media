@@ -110,8 +110,8 @@ else:
     open(KODI, "w").write("import json\nprint(json.dumps({'id':1,'jsonrpc':'2.0','result':[]}))\n")
     FAUX = T + "/faux-bin"; os.makedirs(FAUX); APPELS = T + "/mkvextract-appels"; PANNE = T + "/panne"
     open(FAUX + "/mkvextract", "w").write(
-        "#!/bin/sh\n# faux mkvextract de l'essai : trace l'appel ; tant que le fichier « panne » existe, l'épisode 1 est illisible\n"
-        "echo \"$1\" >> %s\nif [ -e %s ]; then case \"$1\" in *S01E01*) echo 'Error: lecture impossible' >&2; exit 2;; esac; fi\nexec %s \"$@\"\n"
+        "#!/bin/sh\n# faux mkvextract de l'essai : trace l'appel ; tant que le fichier « panne » existe, l'épisode 1 est illisible\n# (st-ocr-mkv-abime-20270101 : sa copie par mkvmerge aussi)\n"
+        "echo \"$1\" >> %s\nif [ -e %s ]; then case \"$1\" in *S01E01*|*/ep701-*/piste.mks) echo 'Error: lecture impossible' >&2; exit 2;; esac; fi\nexec %s \"$@\"\n"
         % (APPELS, PANNE, VRAI))
     os.chmod(FAUX + "/mkvextract", 0o755); open(PANNE, "w").close()
     DON = T + "/donnees/st-ocr"

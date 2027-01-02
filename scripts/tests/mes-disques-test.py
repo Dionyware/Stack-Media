@@ -36,9 +36,18 @@ MUTATIONS = [
     (CO, "\"enfant\" in nom or \"kids\" in nom or ", ""),
     (CO, " or xbmcgui.Window(10000).getProperty(\"QuiRegarde.Enfant\") == \"1\"", ""),
     (MA, "            if not C.enfant():\n                ejecter", "            if True:\n                ejecter"),
-    (MA, "    if C.enfant():\n        return ligne(\"Non disponible dans ce profil\", \"\", lien(action=\"rien\"))\n", ""),
-    (MA, "    if C.garde() == \"lecture\":\n", "    if False:\n"),
+    (MA, "def liste():\n    if C.enfant():\n        return ligne(\"Non disponible dans ce profil\", \"\", lien(action=\"rien\"))\n", "def liste():\n"),
+    (MA, "    if C.garde() == \"lecture\":\n        return ligne(\"La liste", "    if False:\n        return ligne(\"La liste"),
     (MA, "    if raison:\n        return dlg.ok(TITRE, MESSAGES[raison])\n", ""),
+    (MA, "            if not C.enfant():\n                copies", "            if True:\n                copies"),
+    (MA, "    if not nom or raison:\n", "    if not nom:\n"),
+    (MA, "    raison = C.garde() or (\"profil\" if C.enfant() else \"\")", "    raison = C.garde()"),
+    (MA, "    raison = C.garde() or (\"profil\" if C.enfant() else \"\")", "    raison = \"profil\" if C.enfant() else \"\""),
+    (MA, "yeslabel=\"Autoriser\" if oui else \"Ne plus autoriser\", defaultbutton=xbmcgui.DLG_YESNO_NO_BTN", "yeslabel=\"Autoriser\" if oui else \"Ne plus autoriser\""),
+    (RE, "d[\"fait\"] is True", "d[\"fait\"]"),
+    (RE, " and f.get(\"copies\") is True", ""),
+    (SE, "            if accorder and not C.garde():", "            if accorder:"),
+    (SE, "accorder = not question_effacer.A.accorder()", "accorder = question_effacer.A.accorder() is None"),
     (RE, " and not (u & la)", ""),
     (RE, " and v.get(\"statut\") in (\"connu\", \"choix\")", ""),
     (RE, "\"1\" if len(la) <= PLACES else \"\"", "\"1\""),
@@ -279,8 +288,12 @@ def rpc(s):
     return json.dumps(r)
 
 
+class JoueurKodi:
+    def isPlaying(self): return False
+
+
 mod = lambda nom, **k: sys.modules.__setitem__(nom, types.SimpleNamespace(**k))
-mod("xbmc", LOGINFO=1, LOGWARNING=2, LOGERROR=3, log=lambda *a: None, executeJSONRPC=rpc, Player=lambda: types.SimpleNamespace(isPlaying=lambda: False), getCondVisibility=lambda c: c in K.cond,
+mod("xbmc", LOGINFO=1, LOGWARNING=2, LOGERROR=3, log=lambda *a: None, executeJSONRPC=rpc, Player=JoueurKodi, getCondVisibility=lambda c: c in K.cond,
     getInfoLabel=lambda l: K.profil if l == "System.ProfileName" else "", executebuiltin=lambda b: K.ordres.append(b), Monitor=None)
 mod("xbmcgui", Window=Fenetre, Dialog=Dialogue, DialogProgressBG=lambda: types.SimpleNamespace(create=lambda *a: None, close=lambda: None), ListItem=Element, DLG_YESNO_NO_BTN=10)
 mod("xbmcaddon", Addon=lambda: types.SimpleNamespace(getAddonInfo=lambda i: "icone"))
@@ -331,6 +344,41 @@ Moniteur.pas = [lambda: None, lambda: monde(CLE), lambda: os.remove(S.MOUNTINFO)
 monde(CLE + [A]); K.prop.clear(); service.main()
 ok([v.get("MesDisques.Suivi") for v in vues] == ["1", "1", "1", None, "1"] and vues[0]["MesDisques.Present1"] == A[1] + "/" and vues[2]["MesDisques.Nom1"] == "Nouveau nom", "service : suit les branchements, se tait si l'état est inconnu : %s" % vues)
 ok(len(compte) == 3 and "MesDisques.Suivi" not in K.prop, "service : ne recalcule que sur changement, efface en partant (%d)" % len(compte))
+
+# service : un effacement coupé est repris au démarrage et à chaque branchement, jamais pendant une lecture ni une copie
+import question_effacer
+class Lecteur:
+    def pas(self): pass
+question_effacer.Suivi = Lecteur; reprises, rep = [], [False, False, True, True]; vrai_accord = question_effacer.A.accorder
+question_effacer.A.accorder = lambda: reprises.append(len(K.joueurs)) or rep.pop(0)
+K.joueurs = [1]; Moniteur.pas = [lambda: None, lambda: K.joueurs.clear()] + [lambda: None] * 6; monde(CLE + [A]); service.main(); ok(reprises == [0, 0, 0], "jamais pendant une lecture ; réessayé tant que ce n'est pas fait, puis plus jamais (%d)" % len(reprises))
+reprises.clear(); Moniteur.pas = [lambda: None, lambda: None, lambda: monde(CLE + [A, B]), lambda: None]; rep[:] = [True] * 9; service.main(); ok(len(reprises) == 2, "démarrage, puis branchement (%d)" % len(reprises)); question_effacer.A.accorder = vrai_accord
+
+# recevoir les copies de la station : changer d'avis
+FAUX_PY = FAUX + "/python3"
+def service_copies(sortie): open(FAUX_PY, "w").write("#!/bin/sh\necho \"$@\" >> %s\nprintf '%%s\\n' '2026-01-01 journal' '%s'\n" % (JOURNAL, sortie)); os.chmod(FAUX_PY, 0o755)
+def demandes(): return [x for x in appels() if x.endswith((" oui", " non"))]
+FAIT, CP = '{"fait": true, "raison": ""}', "?action=copies&id=UA"
+def disques_a(**k): registre({"UA": dict({"label": "Nouveau nom", "statut": "connu"}, **k), "UB": {"label": "Été", "statut": "connu"}}); monde(CLE + [A, B]); service_copies(FAIT)
+disques_a(); lancer("", "1"); L = {x[0]: x for x in K.items}; ok(L["Nouveau nom"][3][1] == ("Recevoir les copies de la station", "RunPlugin(plugin://plugin.video.mes.disques/?action=copies&id=UA)") and "copies" not in L["Nouveau nom"][1], L["Nouveau nom"])
+m = lancer(CP); ok("peut recevoir" in m and K.listes == [("Laisser la station copier des films sur « Nouveau nom » ?", 10)] and demandes() == ["-B %s/usb-bibliotheque.py copies UA oui" % RG.DOSSIER], "autoriser : « Annuler » choisi d'avance %s" % demandes())
+disques_a(copies=True); lancer("", "1"); L = {x[0]: x for x in K.items}; ok(L["Nouveau nom"][3][1][0] == "Ne plus recevoir les copies de la station" and "reçoit les copies" in L["Nouveau nom"][1] and "copies" not in L["Été"][1], L["Nouveau nom"])
+m = lancer(CP); ok("ne recevra plus" in m and "déjà copiés restent" in K.listes[0][0] and demandes()[-1].endswith("copies UA non"), "retirer l'autorisation"); av = json.load(open(RG.DOSSIER + "/disques.json")); ok(av["volumes"]["UA"]["copies"] is True, "l'add-on n'écrit jamais disques.json")
+disques_a(); K.oui = False; ok(lancer(CP) is None and demandes() == [], "Annuler : rien"); K.oui = True
+service_copies('{"fait": false, "raison": "il doit d%sabord être rangé"}' % "’"); ok("Rien n'est changé pour « Nouveau nom » : il doit" in lancer(CP), "refus du service : dit tel quel")
+for mauvais in ("", "x", "[]", '{"fait": 1, "raison": "?"}'): service_copies(mauvais); ok("Rien n'est changé" in lancer(CP), "réponse illisible : jamais « fait » (%s)" % mauvais)
+os.remove(FAUX_PY); ok("n'a pas répondu" in lancer(CP), "service absent"); service_copies(FAIT)
+for pose in (dict(joueurs=[1]), dict(cond={"Library.IsScanningVideo"}), dict(muet=True)):
+    disques_a(); av = dict(K.__dict__); K.__dict__.update(pose); m = lancer(CP); K.__dict__.update(av); ok(m and K.listes == [] and demandes() == [], "lecture ou analyse : refus avant la question")
+for pose in (dict(profil="Enfants"), dict(prop={"QuiRegarde.Enfant": "1"})):
+    disques_a(); av = dict(K.__dict__); K.__dict__.update(pose); lancer(CP); K.__dict__.update(av); ok(K.listes == [] and K.ok == [] and demandes() == [], "profil Enfants : rien ne s'ouvre")
+class Lent(Dialogue):
+    def yesno(self, *a, **k): Lent.apres(); return True
+sys.modules["xbmcgui"].Dialog = Lent
+for apres in (lambda: K.joueurs.append(1), lambda: K.prop.__setitem__("QuiRegarde.Enfant", "1")):
+    disques_a(); Lent.apres = staticmethod(apres); m = lancer(CP); K.joueurs = []; K.prop.pop("QuiRegarde.Enfant", None); ok("Rien n'est changé" in m and demandes() == [], "lecture ou profil Enfants pendant la question")
+sys.modules["xbmcgui"].Dialog = Dialogue
+disques_a(); ok("n'est plus branché" in lancer("?action=copies&id=INCONNU") and "n'est plus branché" in lancer("?action=copies") and demandes() == [], "identifiant inconnu ou absent"); os.remove(FAUX_PY)
 
 # ------------------------------------------------------------ 5. condition posée dans le skin
 sp = importlib.util.spec_from_file_location("patch", PATCH); P = importlib.util.module_from_spec(sp); sp.loader.exec_module(P)
@@ -401,6 +449,10 @@ try:
     refus[0] = False; ok(S.ejecter("Nouveau nom", libre) == ("ok", "") and "hdparm" in faites, "service : éjecté"); b.attendre("disque retiré : Nouveau nom (rien n'est supprimé"); b.tourner(60)
     ok(photo() == avant and b.scans() == scans, "éjection : ni fiche, ni « vu », ni source, ni registre changés ; aucune analyse")
     ok(not [m for m, _ in b.kodi.appels if "Clean" in m or "Remove" in m] and RG.debranches() == ["Nouveau nom"], "aucun nettoyage ; « Mes disques » le dit débranché")
+    d = json.load(open(b.cfg + "/disques.json")); d["volumes"]["UUID-A"]["copies"] = True; json.dump(d, open(b.cfg + "/disques.json", "w"))
+    ok(RG.copies("uuid-a") and RG.regler_copies("UUID-A", False) == "" and not RG.copies("UUID-A") and json.load(open(b.cfg + "/disques.json"))["volumes"]["UUID-A"]["copies"] is False, "vrai service : autorisation retirée par la vraie commande")
+    ok("pas branché" in RG.regler_copies("UUID-A", True) and not RG.copies("UUID-A"), "vrai service : jamais autorisé sans le disque")
+    json.dump(json.loads(avant[1][0]), open(b.cfg + "/disques.json", "w"))
     b.disque("Nouveau nom", "UUID-A"); b.attendre("scan terminé", 2); b.tourner(30)
     ap = photo(); ok(ap[0] == avant[0] and ap[2] == avant[2] and not b.fenetres() and RG.debranches() == [], "rebranché : reconnu sans question, mêmes fiches")
 finally:

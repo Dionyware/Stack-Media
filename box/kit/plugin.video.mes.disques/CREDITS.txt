@@ -1,0 +1,9 @@
+plugin.video.mes.disques (Stack-Media). Licence de l'add-on : GPL-3.0-or-later (addon.xml), texte complet dans LICENSE.
+
+Code et idées repris de l'extension Moonlight (plugin.video.moonlight), de Skolven, sous GPL-2.0-or-later, avec son accord
+(relayé le 30/12/2026). « or later » permet de l'intégrer à un ensemble GPL-3.0 ; chaque fichier repris garde son en-tête
+SPDX GPL-2.0-or-later et sa mention d'origine.
+- systeme.py, registre.py : lum/disks.py, version 4.1.1 (principe de source(), parts(), tell()), réécrit ;
+- seul.py : idée de lonely(), lum/health.py, commit d578bd8 (4.3.0), réécrite sur l'inventaire version 1 de la box ;
+- sante.py : judge() et ses seuils (HOT, CABLE, COUNTS), lum/health.py, commit d578bd8 (4.3.0), repris presque tels quels.
+Rien du skin Moonlight n'est repris.

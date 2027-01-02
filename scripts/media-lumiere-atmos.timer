@@ -1,0 +1,13 @@
+# dv-atmos-station-20261231 : PRÉPARÉ, NON INSTALLÉ. Créneau libre de 23:40 à 00:20 (avant media-remplacements-langue 00:20 et media-tests-nuit 00:30).
+# Installation : cp scripts/media-lumiere-atmos.{service,timer} /etc/systemd/system/ && systemctl daemon-reload && systemctl enable --now media-lumiere-atmos.timer
+# Retour : python3 -I scripts/qualite/lumiere-atmos.py --retour --appliquer (minuterie arrêtée et retirée, sorties mises de côté).
+[Unit]
+Description=Lumière du film (Dolby Vision) et sons dans la pièce (Atmos) des films locaux pas encore calculés, chaque soir à 23:40, rien après 00:20 (dv-atmos-station-20261231)
+
+[Timer]
+OnCalendar=*-*-* 23:40:00
+RandomizedDelaySec=2min
+Persistent=false
+
+[Install]
+WantedBy=timers.target

@@ -669,6 +669,19 @@ verif("12 b : conteneurs démarrés avant le retour mais qui lisent le montage a
       posts() == [("radarr", {"name": "RescanMovie", "movieId": 90})], (posts(), M["notifs"]))
 M["racines"] = None
 
+# ================================================================================================ 12 c. liens vers debrid (chemin des conteneurs)
+print("12 c. garde-fou des manquants : un lien présent sur le disque compte, même si sa cible n'existe que dans les conteneurs")
+LC = T + "/liens-essai"
+os.makedirs(LC + "/Film (2031)", exist_ok=True); os.makedirs(LC + "/Serie/Saison 1", exist_ok=True)
+for c in (LC + "/Film (2031)/Film (2031).mkv", LC + "/Serie/Saison 1/S01E01.mkv", LC + "/Serie/Saison 1/S01E02.mkv"):
+    if not os.path.lexists(c):
+        os.symlink("/mnt/debrid-inexistant-essai/" + os.path.basename(c), c)
+tl = [{"genre": "movie", "connus": 1, "fichier": LC + "/Film (2031)/Film (2031).mkv", "hote": LC + "/Film (2031)"},
+      {"genre": "movie", "connus": 1, "fichier": LC + "/Absent (2032)/Absent.mkv", "hote": LC + "/Absent (2032)"},
+      {"genre": "tv", "connus": 3, "fichier": None, "hote": LC + "/Serie"}]
+verif("12 c : liens morts vus de l'hôte comptés présents ; film vraiment absent et épisode manquant comptés (5 connus, 2 absents)",
+      E.manquants(tl) == (5, 2), E.manquants(tl))
+
 # ================================================================================================ 13. biblio-file, réponses de la box, simulation
 print("13. biblio-file.jsonl, réponses de la box, simulation sans écriture")
 open(os.environ["EVT_BIBLIO_FILE"], "w").write(json.dumps({"genre": "movie", "dossier": "/data/disques/films/essai/" + FILMS_ESSAI[0]}) + "\n")

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """reperes-nuit-20261231 : rattrapage de la scène cachée (index Matroska du lot A) dans la passe de nuit de reperes-calcul.py.
 Au premier passage du lot A, tous les films déjà analysés reviennent en file pour leur seul index. Vérifié ici :
-  - au plus REPERES_SCENES_PAR_NUIT (150 par défaut) lectures d'index par nuit, films locaux d'abord, puis AllDebrid ;
+  - reperes-scenes-sans-plafond-20261231 : sans plafond par défaut (REPERES_SCENES_PAR_NUIT = 0) ; avec N > 0 (150 ici), au plus N
+    lectures d'index par nuit ; films locaux d'abord, puis AllDebrid ;
   - arrêt à l'heure de fin de la passe, même au milieu d'un lot de 150, sans arrêter le reste du calcul ;
   - reprise la nuit suivante sans refaire ni sauter un seul film ;
   - un film illisible ne bloque pas la file nuit après nuit : 3 essais (un tous les 3 jours au plus) puis abandon, les autres avancent ;
-  - aucune lecture d'index entre 02:30 (compris) et 04:45 (exclu) ;
+  - aucune lecture d'index entre 02:30 (compris) et 04:45 (exclu) : le rattrapage ATTEND 04:45 et reprend dans la même passe
+    (reperes-scenes-sans-plafond-20261231), sauf si l'heure de fin tombe avant : alors les films restent pour la nuit suivante ;
   - un film neuf analysé pendant la plage 02:30-04:45 : info et images lues, index laissé à la nuit suivante.
 Hors ligne : base en mémoire, lectures (R.info, R.cues, R.generique_image) remplacées par des faux, horloge simulée, titres inventés,
 aucun accès à la box, au réseau ni à la base réelle.
@@ -47,11 +49,40 @@ C.series_regardees = lambda jours=60: {}
 C.lecture_en_cours = lambda: False
 C.urllib.request.urlopen = lambda *a, **k: (_ for _ in ()).throw(OSError("réseau interdit dans l'essai"))
 
-ok(getattr(C, "SCENES_PAR_NUIT", None) == 150, "REPERES_SCENES_PAR_NUIT : 150 par défaut", getattr(C, "SCENES_PAR_NUIT", None))
+ok(getattr(C, "SCENES_PAR_NUIT", None) == 0, "REPERES_SCENES_PAR_NUIT : 0 (sans plafond) par défaut", getattr(C, "SCENES_PAR_NUIT", None))
+PLAFOND = 150          # plafond explicite (REPERES_SCENES_PAR_NUIT=150) pour les nuits 1 à 4
 
 # ------------------------------------------------------------------ horloge simulée et faux lecteurs
 T = [0.0]
 C.horloge = lambda: T[0]
+DODO = []              # attentes demandées (secondes simulées)
+
+
+def faux_dormir(sec):
+    DODO.append(sec)
+    T[0] += sec
+
+
+C.dormir = faux_dormir
+DISPARUS = set()       # reperes-fichier-apres-pause-20261231 : fichiers partis (pendant l'attente de 04:45)
+DISPARAIT_PENDANT_PAUSE = set()
+
+
+def faux_dormir_disparition(sec):
+    faux_dormir(sec)
+    DISPARUS.update(DISPARAIT_PENDANT_PAUSE)
+
+
+C.dormir = faux_dormir_disparition
+
+
+def faux_stat(p):
+    if p in DISPARUS:
+        raise FileNotFoundError(p)
+    return os.stat_result((0o100644, 0, 0, 1, 0, 0, 10, 0, 10, 0))
+
+
+C.stat_fichier = faux_stat
 LECTURES = []          # (chemin, début, fin) de chaque lecture d'index
 AUTRES = []            # (genre de lecture, chemin, heure)
 ILLISIBLE = "/srv/media/library/Films/Aaa Illisible (2001)/Aaa Illisible (2001).mkv"
@@ -99,14 +130,14 @@ def scenes(p):
     return json.loads(r) if r else None
 
 
-def nuit(debut, jusqua):
+def nuit(debut, jusqua, plafond=PLAFOND):
     """Une passe de nuit comme main() la monte : plan, budget (quota, plage), exécution, publication."""
     T[0] = debut
     avant = len(LECTURES)
     C.NUIT["actif"] = True
     try:
         taches = C.plan(c, "nuit")
-        b = C.Budget(c, jusqua, None, attendre=True, scenes_max=C.SCENES_PAR_NUIT, scenes_pause=True)
+        b = C.Budget(c, jusqua, None, attendre=True, scenes_max=plafond, scenes_pause=True)
         b.derniere_verif = 1e18
         C.executer(c, taches, b)
         C.publier(c)
@@ -167,11 +198,18 @@ c.execute("UPDATE analyse SET scenes=NULL WHERE chemin IN (%s)" % ",".join("?" *
 c.commit()
 del LECTURES[:]
 del AUTRES[:]
+del DODO[:]
 lus6, t6 = nuit(heure(21, 2, 20), heure(21, 19, 0))
 debut_plage, fin_plage = heure(21, 2, 30), heure(21, 4, 45)
-ok(0 < len(lus6) < 20, "02:20 : quelques index lus avant la plage (%d)" % len(lus6), len(lus6))
-ok(all(t1 <= debut_plage for _, _, t1 in LECTURES), "aucune lecture d'index dans la plage 02:30-04:45",
-   [time.strftime("%H:%M:%S", time.localtime(t1)) for _, _, t1 in LECTURES][-2:])
+avant_pl = [p for p, t0, t1 in LECTURES if t1 <= debut_plage]
+ok(0 < len(avant_pl) < 20, "02:20 : quelques index lus avant la plage (%d)" % len(avant_pl), len(avant_pl))
+ok(all(t1 <= debut_plage or t0 >= fin_plage for _, t0, t1 in LECTURES), "aucune lecture d'index dans la plage 02:30-04:45",
+   [time.strftime("%H:%M:%S", time.localtime(t0)) for _, t0, _ in LECTURES])
+ok(sorted(lus6) == sorted(LOCAUX)[:20] and len(lus6) == 20, "même passe : attente de 04:45 puis reprise, les 20 films lus cette nuit", len(lus6))
+apres_pl = [t0 for p, t0, t1 in LECTURES if p not in avant_pl]
+ok(sum(DODO) > 0 and apres_pl and min(apres_pl) >= fin_plage and min(apres_pl) < fin_plage + 600,
+   "attente faite (%d s simulées), reprise dès 04:45" % sum(DODO), [time.strftime("%H:%M:%S", time.localtime(x)) for x in apres_pl[:2]])
+ok(any("reprise à 04:45" in t for (t,) in c.execute("SELECT texte FROM journal")), "pause de la plage notée au journal")
 ok(AUTRES == [], "02:20 : rien d'autre à lire", AUTRES)
 NEUF = "/srv/media/library/Films/Film Neuf (2026)/Film Neuf (2026).mkv"
 c.execute("INSERT INTO fichier (chemin, genre, serie, titre, tmdb, radarr, taille, mtime, debrid, prio) VALUES (?,?,?,?,?,?,?,?,?,?)",
@@ -183,7 +221,41 @@ ok(lus7 == [] and [x[0] for x in AUTRES] == ["info", "image"], "02:40 : film neu
 ok(scenes(NEUF) is None and C.a_faire(c, C.fichiers_de(c, "chemin=?", (NEUF,))[0]), "02:40 : index du film neuf laissé à la nuit suivante")
 ok(c.execute("SELECT etat FROM analyse WHERE chemin=?", (NEUF,)).fetchone()[0] == "fait", "02:40 : reste du calcul fait (analyse « fait »)")
 lus8, _ = nuit(heure(23, 4, 45), heure(23, 19, 0))
-ok(len(lus8) == 20 - len(lus6) + 1 and NEUF in lus8, "04:45 : lectures d'index reprises (restants et film neuf)", len(lus8))
+ok(lus8 == [NEUF], "04:45 : index du film neuf lu la nuit suivante", lus8)
+
+# ------------------------------------------------------------------ 5 bis. plage, heure de fin avant 04:45 : pas d'attente, films gardés pour la nuit suivante
+c.execute("UPDATE analyse SET scenes=NULL WHERE chemin IN (%s)" % ",".join("?" * 5), sorted(LOCAUX)[20:25])
+c.commit()
+del LECTURES[:]
+del DODO[:]
+lus9, _ = nuit(heure(24, 2, 40), heure(24, 4, 0))
+ok(lus9 == [] and DODO == [], "02:40, fin de passe à 04:00 : aucune attente, aucun index lu", (lus9, DODO))
+ok(all(scenes(p) is None for p in sorted(LOCAUX)[20:25]), "02:40, fin à 04:00 : les 5 films restent à faire")
+
+# ------------------------------------------------------------------ 5 quater. fichier parti pendant l'attente de 04:45 : ni lu, ni essai compté
+PARTI = sorted(LOCAUX)[30]
+c.execute("UPDATE analyse SET scenes=NULL WHERE chemin IN (?,?)", (PARTI, sorted(LOCAUX)[31]))
+c.commit()
+del LECTURES[:]
+DISPARAIT_PENDANT_PAUSE.add(PARTI)
+lus11, _ = nuit(heure(26, 2, 29), heure(26, 19, 0))
+ok(PARTI not in lus11 and sorted(LOCAUX)[31] in lus11, "fichier parti pendant la pause : index pas lu, le suivant l'est", lus11)
+ok(scenes(PARTI) is None, "fichier parti : aucun essai compté (scenes vide)", scenes(PARTI))
+ok(any("introuvable au moment de lire son index" in t for (t,) in c.execute("SELECT texte FROM journal")), "fichier parti : noté au journal")
+DISPARAIT_PENDANT_PAUSE.clear()
+DISPARUS.clear()
+c.execute("UPDATE analyse SET scenes=NULL WHERE chemin=?", (PARTI,))   # revenu : repris plus tard, avec les autres (5 ter)
+c.commit()
+
+# ------------------------------------------------------------------ 5 ter. défaut sans plafond : toute la file lue en une nuit
+c.execute("UPDATE analyse SET scenes=NULL WHERE chemin IN (%s)" % ",".join("?" * 180), sorted(LISIBLES)[:180])
+c.commit()
+del LECTURES[:]
+lus10, _ = nuit(heure(25, 1, 0), heure(25, 19, 0), plafond=C.SCENES_PAR_NUIT)
+attendus = set(sorted(LISIBLES)[:180]) | set(sorted(LOCAUX)[20:25]) | {PARTI}
+ok(len(lus10) == len(attendus) and set(lus10) == attendus, "défaut (0 = illimité) : les %d films en attente lus en une seule nuit" % len(attendus),
+   (len(lus10), len(attendus)))
+ok(not any("quota de" in t for (t,) in c.execute("SELECT texte FROM journal WHERE texte LIKE '%quota de 0%'")), "défaut : jamais de « quota de 0 »")
 
 # ------------------------------------------------------------------ 6. sans quota ni plage (essais, à la demande) : comportement d'avant
 c.execute("UPDATE analyse SET scenes=NULL WHERE chemin=?", (LOCAUX[0],))

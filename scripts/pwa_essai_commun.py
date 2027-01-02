@@ -308,16 +308,40 @@ def lignes_ajoutees(chemin, depuis):
     return out, inconnues
 
 
+def ticket_station(chemin, depuis):
+    """02/01/2027 : ticket de « Choisir la version » (versions/file/*.json) déposé AVANT l'essai et mis à jour pendant l'essai par la station
+    (media-versions.timer, toutes les 5 min : versions-prendre.py date sa mise à jour dans « maj »). -> le ticket, sinon None (le défaut reste
+    grave) : ticket déposé pendant l'essai, marqué « essai » ou « simulation », illisible, mal daté, ou changé sans nouvelle date."""
+    try:
+        with open(chemin, encoding="utf-8") as f:
+            t = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(t, dict) or t.get("essai") or t.get("simulation"):
+        return None
+    if any(type(t.get(k)) not in (int, float) for k in ("quand", "maj")):
+        return None
+    return t if t["quand"] < int(depuis) <= t["maj"] else None
+
+
 def trier_donnees(out, depuis, data=None):
     """lot A 26/12 : un journal JSONL changé pendant l'essai (versions/journal.jsonl, mobile/lectures.jsonl) dont TOUTES les lignes ajoutées
     viennent d'un vrai client passe de « donnees_modifiees » (défaut grave) à « donnees_vrai_client » (information, lignes listées).
     Une ligne vient de l'essai si elle porte « essai »: true (versions.py la pose quand la requête a l'en-tête X-Essai-Navigateur) ;
-    sans ligne datée de l'essai, ou avec une ligne illisible, ou si le serveur a vu une écriture non expliquée : le défaut reste grave."""
+    sans ligne datée de l'essai, ou avec une ligne illisible, ou si le serveur a vu une écriture non expliquée : le défaut reste grave.
+    02/01/2027 : un ticket déjà là avant l'essai et suivi par la station passe en « donnees_station » (information), voir ticket_station."""
     data = data or DATA
     if out.get("ecritures_non_expliquees"):
         return out
-    garde, vrai = [], []
+    garde, vrai, station = [], [], []
     for rel in out.get("donnees_modifiees") or []:
+        if re.fullmatch(r"versions/file/[^/]+\.json", rel):
+            t = ticket_station(os.path.join(data, rel), depuis)
+            if t:
+                station.append({"fichier": rel, "etat": t.get("etat"), "titre": t.get("titre_court") or t.get("titre"), "maj": t["maj"]})
+            else:
+                garde.append(rel)
+            continue
         if not rel.endswith(".jsonl"):
             garde.append(rel)
             continue
@@ -329,6 +353,9 @@ def trier_donnees(out, depuis, data=None):
             garde.append(rel)
     if vrai:
         out["donnees_vrai_client"] = vrai
+    if station:
+        out["donnees_station"] = station
+    if vrai or station:
         out["donnees_modifiees"] = garde
     return out
 

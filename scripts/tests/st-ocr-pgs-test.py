@@ -509,6 +509,20 @@ else:
     json.dump(ix, open(DON2 + "/index.json", "w", encoding="utf-8"), ensure_ascii=False)
     c, o = lancer("--simuler", "--film", "91", env=ENV2)
     verif("SRT d'avant sans lecture brute : « a-ameliorer », groupe 3", "a-ameliorer 1" in o and "g3" in o, o)
+    # st-ocr-mkv-abime-20270101 : mkvextract refuse la vidéo (MKV abîmé, code 2) -> piste relue par mkvmerge dans le dossier de travail
+    os.makedirs(T + "/mkv-abime", exist_ok=True); VRAI = shutil.which("mkvextract")
+    open(T + "/mkv-abime/mkvextract", "w").write('#!/bin/sh\ncase "$1" in *.mks) exec %s "$@";; esac\necho "données corrompues" >&2\nexit 2\n' % VRAI)
+    os.chmod(T + "/mkv-abime/mkvextract", 0o755)
+    DON3 = T + "/donnees3/st-ocr"
+    c, o = lancer("--appliquer", "--film", "91", env=dict(ENV2, ST_OCR_DONNEES=DON3, PATH=T + "/mkv-abime:" + os.environ.get("PATH", "")))
+    s3 = open(DON3 + "/films/91.fr.srt", encoding="utf-8").read() if os.path.exists(DON3 + "/films/91.fr.srt") else ""
+    verif("MKV abîmé : mkvextract refuse la vidéo, piste relue par mkvmerge, 6 répliques, code 0",
+          c == 0 and "structure abîmée" in o and len([b_ for b_ in s3.strip().split("\n\n") if b_]) == 6, o + s3)
+    verif("MKV abîmé : vidéo intacte, rien dans la bibliothèque", fichiers(T + "/bibf") == bibf_av and hashlib.sha256(open(MKVF, "rb").read()).hexdigest() == hf)
+    open(T + "/mkv-abime/mkvextract", "w").write("#!/bin/sh\nexit 2\n")
+    DON4 = T + "/donnees4/st-ocr"
+    c, o = lancer("--appliquer", "--film", "91", env=dict(ENV2, ST_OCR_DONNEES=DON4, PATH=T + "/mkv-abime:" + os.environ.get("PATH", "")))
+    verif("mkvextract en échec même sur la copie : erreur notée comme avant (code 5, « mkvextract : code 2 »)", c == 5 and "mkvextract : code 2" in o, o)
     srv2.shutdown()
 
 shutil.rmtree(T, ignore_errors=True)

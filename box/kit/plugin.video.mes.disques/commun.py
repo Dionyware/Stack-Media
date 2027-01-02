@@ -5,6 +5,7 @@ import json
 import xbmc
 import xbmcgui
 
+import apres_lecture as A
 import registre as R
 
 PREFIXE = "MesDisques."
@@ -25,7 +26,7 @@ def enfant():
 
 
 def garde():
-    """'' si rien n'empêche une éjection, sinon 'lecture' (pause comprise) ou 'analyse'. Kodi muet = lecture."""
+    """'' si rien n'empêche une éjection, sinon 'lecture' (pause comprise), 'analyse' ou 'copie' (la station écrit sur un disque). Kodi muet = lecture."""
     try:
         if rpc("Player.GetActivePlayers") != [] or xbmc.Player().isPlaying() or xbmc.getCondVisibility("Player.HasMedia"):
             return "lecture"
@@ -34,7 +35,7 @@ def garde():
         return "lecture"
     if any(xbmc.getCondVisibility("Library." + c) for c in ("IsScanning", "IsScanningVideo", "IsScanningMusic")):
         return "analyse"
-    return ""
+    return "copie" if A.copie_en_cours() else ""
 
 
 def effacer():

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.mes.disques" name="Mes disques" version="1.0.0" provider-name="jmorin">
+<addon id="plugin.video.mes.disques" name="Mes disques" version="1.2.0" provider-name="jmorin">
   <requires>
     <import addon="xbmc.python" version="3.0.0"/>
   </requires>
@@ -9,9 +9,9 @@
   <extension point="xbmc.service" library="service.py" start="login"/>
   <extension point="xbmc.addon.metadata">
     <summary lang="fr_FR">Disques USB : place libre, films et épisodes, éjecter sans risque</summary>
-    <description lang="fr_FR">Liste les disques USB connus du service usb-bibliotheque, branchés ou non, et les éjecte proprement : écritures terminées, démontage, mise en veille. Refuse pendant une lecture, une analyse de la bibliothèque, ou si un programme lit encore le disque. Ne force jamais. Signale aussi au skin les titres dont le disque est débranché. Absent du profil Enfants.</description>
+    <description lang="fr_FR">Liste les disques USB connus du service usb-bibliotheque, branchés ou non, et les éjecte proprement : écritures terminées, démontage, mise en veille. Refuse pendant une lecture, une analyse de la bibliothèque, une copie de la station, ou si un programme lit encore le disque. Ne force jamais. Signale aussi au skin les titres dont le disque est débranché. Montre les films présents sur ce seul disque, d'après la réponse de la station (sinon « à vérifier »), et la santé de chaque disque : « inconnue » tant qu'aucune mesure réelle n'existe. Absent du profil Enfants.</description>
     <platform>all</platform>
-    <license>GPL-2.0-or-later</license>
+    <license>GPL-3.0-or-later</license>
     <assets><icon>icon.png</icon></assets>
   </extension>
 </addon>

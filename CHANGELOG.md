@@ -2,6 +2,20 @@
 
 Chaque publication porte une étiquette signée `kit-vAAAA.MM.JJ` : c'est elle que suit `installation/serveur/mettre-a-jour.sh`. Les numéros comme 1.0.0 désignent les étapes du projet : chacun a son étiquette `vX.Y.Z` et sa page dans « Releases », sur le même contenu.
 
+## 1.0.1 (02/01/2027)
+
+Corrections et préparation de la suite.
+
+### Corrigé
+- Un disque qui revient sans avoir été démonté ne demande plus de recréer les conteneurs quand ils lisent toujours le bon montage.
+- Un fichier rangé sous forme de lien n'est plus compté comme manquant quand sa cible n'est visible que dans les conteneurs.
+- Sous-titres en image : un fichier MKV à la structure abîmée est relu par un second outil ; rien n'est lancé quand un disque est absent ou en quarantaine.
+- Recherche des scènes cachées : elle n'est plus coupée par un plafond de durée et reprend correctement après une pause.
+
+### Préparé, pas encore visible dans la page
+- Calcul de nuit de la courbe de lumière Dolby Vision et de la position des sons Atmos, à partir des films déjà sur les disques. Non installé par défaut.
+- Disques USB du lecteur : donner un nom à un disque, recevoir des copies de la station, voir les films présents sur un seul disque et l'état de santé de chaque disque (« inconnu » tant qu'aucune mesure n'existe). Code et essais seulement, rien n'est posé sur le lecteur.
+
 ## 1.0.0 (02/01/2027)
 
 Première version stable. Elle rassemble ce qui a été construit et publié par étapes depuis le 24/12/2026.

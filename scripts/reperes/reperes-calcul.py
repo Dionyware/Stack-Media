@@ -22,8 +22,9 @@ Garde-fous :
     Empreintes gardées en base : un fichier n'est relu que s'il change (taille/mtime).
   - Liens AllDebrid (/srv/media/debrid) : plafond horaire REPERES_DEBRID_GO_H (défaut 3 Go/h) et débit de lecture plafonné
     (8 Mo/s ; disques locaux 40 Mo/s), octets lus mesurés par fichier et par heure (table debit).
-  - Scène cachée (index Matroska, lot A) : rattrapage des films déjà analysés au plus REPERES_SCENES_PAR_NUIT (150) par nuit, locaux
-    d'abord, après le reste du calcul ; aucune lecture d'index dans la plage 02:30-04:45 ni après l'heure de fin (reperes-nuit-20261231).
+  - Scène cachée (index Matroska, lot A) : rattrapage des films déjà analysés, sans plafond par défaut (REPERES_SCENES_PAR_NUIT=N > 0
+    pour en fixer un), locaux d'abord, après le reste du calcul ; aucune lecture d'index dans la plage 02:30-04:45 (la passe attend
+    04:45 puis reprend) ni après l'heure de fin (reperes-nuit-20261231, reperes-scenes-sans-plafond-20261231).
   - Arrêt (pause de 10 min, puis reprise) si une lecture est en cours sur la box (Player.GetActivePlayers, lecture seule).
   - Dossiers privés du Trident jamais lus (seuls Séries et Films sont montés) ; aucune écriture à côté des vidéos (option .edl à part).
   - Un seul calcul à la fois (flock sur /run/lock/media-reperes.lock, rendu par le noyau même en cas d'arrêt brutal) ; SIGTERM -> sortie
@@ -402,11 +403,18 @@ class DebridSaute(Exception):
 
 
 # reperes-nuit-20261231 : rattrapage de la scène cachée (index Matroska, lot A). Au premier passage du lot A, TOUS les films déjà analysés
-# (1 090 le 31/12) reviennent en file pour leur seul index : au plus REPERES_SCENES_PAR_NUIT lectures d'index par passe de nuit (150 par
-# défaut ; variable lue ici, jamais posée dans l'unité), films locaux d'abord, aucune lecture d'index qui finirait après l'heure de fin
-# de la passe ou dans la plage 02:30-04:45 (02:30 compris, 04:45 exclu : tâches lourdes de la station). Un film laissé de côté garde
-# scenes vide : il reste à faire pour la nuit suivante. Le reste du calcul (empreintes, images, publication) n'est jamais arrêté par ces règles.
-SCENES_PAR_NUIT = int(os.environ.get("REPERES_SCENES_PAR_NUIT", "150"))
+# (1 090 le 31/12) reviennent en file pour leur seul index, films locaux d'abord, aucune lecture d'index qui finirait après l'heure de fin
+# de la passe ou dans la plage 02:30-04:45 (02:30 compris, 04:45 exclu). Un film laissé de côté garde scenes vide : il reste à faire pour
+# la nuit suivante. Le reste du calcul (empreintes, images, publication) n'est jamais arrêté par ces règles.
+# reperes-scenes-sans-plafond-20261231 (consigne de jmorin, 31/12 20:51 : « je m'en fiche si ça tourne toute la nuit et que ça déborde ») :
+#   - plus de quota par défaut : REPERES_SCENES_PAR_NUIT vaut 0 = illimité (variable lue ici, jamais posée dans l'unité) ; N > 0 garde
+#     un plafond de N lectures d'index par passe ;
+#   - la plage 02:30-04:45 est GARDÉE, car elle protège des tâches précises qui lisent ou écrivent les mêmes disques : media-remux-file
+#     (03:10), media-bazarr-synchro-lot (03:35), media-sante-animes (03:40), media-anime (03:50), media-qualite-a-choisir et
+#     media-series-montee (04:05), media-sauvegarde (04:30), media-dv-cm (04:35), media-kodi-nettoyage (04:40), et les sauvegardes et
+#     ingestions de la station (si-gitea-sauvegarde, si-rag-*, si-models-sync, 03:20-03:40). Mais la passe n'abandonne plus ses films :
+#     le rattrapage ATTEND 04:45 puis reprend dans la même passe, tant que l'heure de fin (--jusqua) le permet.
+SCENES_PAR_NUIT = int(os.environ.get("REPERES_SCENES_PAR_NUIT", "0"))
 SCENES_PAUSE = ((2, 30), (4, 45))         # plage sans lecture d'index : [02:30, 04:45)
 SCENES_DELAI_S = 120                      # durée maximale d'une lecture d'index (délai de R.cues) : marge avant la plage et l'heure de fin
 
@@ -414,6 +422,17 @@ SCENES_DELAI_S = 120                      # durée maximale d'une lecture d'inde
 def horloge():
     """Heure courante (epoch) ; remplacée par les essais."""
     return time.time()
+
+
+def dormir(s):
+    """Attente (secondes) ; remplacée par les essais."""
+    time.sleep(s)
+
+
+def fin_pause(t):
+    """reperes-scenes-sans-plafond-20261231 : epoch de la fin de la plage 02:30-04:45 qui contient t (ou que touche une lecture commencée à t)."""
+    lt = time.localtime(t + SCENES_DELAI_S)
+    return time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, SCENES_PAUSE[1][0], SCENES_PAUSE[1][1], 0, 0, 0, -1))
 
 
 def scenes_hors_pause(t):
@@ -431,7 +450,7 @@ class Budget:
         self.c, self.jusqua, self.max_fichiers, self.n, self.attendre = c, jusqua, max_fichiers, 0, attendre
         self.derniere_verif = 0
         # reperes-nuit-20261231 : quota de lectures d'index (None = sans quota) et plage 02:30-04:45 (False = ignorée : essais, à la demande)
-        self.scenes_max, self.scenes_pause, self.scenes_lues, self.scenes_refus = scenes_max, scenes_pause, 0, None
+        self.scenes_max, self.scenes_pause, self.scenes_lues, self.scenes_refus = (scenes_max or None), scenes_pause, 0, None   # 0 = sans quota
 
     def scenes_permises(self):
         """reperes-nuit-20261231 : -> None si une lecture d'index peut commencer maintenant, sinon la raison (la passe continue)."""
@@ -444,9 +463,19 @@ class Budget:
             return "plage 02:30-04:45"
         return None
 
-    def refus_scenes(self):
-        """Raison du refus (notée une fois au journal par raison), ou None si la lecture d'index est permise."""
+    def refus_scenes(self, attendre_plage=False):
+        """Raison du refus (notée une fois au journal par raison), ou None si la lecture d'index est permise.
+        reperes-scenes-sans-plafond-20261231 : avec attendre_plage (rattrapage seul), la plage 02:30-04:45 fait ATTENDRE 04:45 au lieu de
+        refuser, si l'heure de fin de la passe le permet ; sinon refus comme avant (le film reste à faire pour la nuit suivante)."""
         r = self.scenes_permises()
+        if r == "plage 02:30-04:45" and attendre_plage and self.attendre:
+            fin = fin_pause(horloge())
+            if not self.jusqua or fin + SCENES_DELAI_S <= self.jusqua:
+                journaliser(self.c, "scène cachée : pause des lectures d'index pendant la plage 02:30-04:45 (tâches lourdes de la station), "
+                            "reprise à 04:45 dans la même passe ; %d lue(s)" % self.scenes_lues)
+                while horloge() < fin:
+                    dormir(min(300, fin - horloge()))
+                r = self.scenes_permises()
         if r and r != self.scenes_refus:
             self.scenes_refus = r
             journaliser(self.c, "scène cachée : lectures d'index arrêtées (%s), %d lue(s) ; les films restants passent à la nuit suivante"
@@ -954,8 +983,15 @@ def seulement_scenes(c, f):
 
 def traiter_film(c, f, budget):
     """-> False si le film est laissé tel quel (rattrapage de l'index refusé : quota, heure de fin, plage 02:30-04:45), True sinon."""
-    if seulement_scenes(c, f) and budget.refus_scenes():
-        return False                                  # reperes-nuit-20261231 : rien lu, rien recalculé ; reste à faire la nuit suivante
+    if seulement_scenes(c, f):
+        if budget.refus_scenes(attendre_plage=True):
+            return False                              # reperes-nuit-20261231 : rien lu, rien recalculé ; reste à faire la nuit suivante
+        try:
+            stat_fichier(f["chemin"])                 # reperes-fichier-apres-pause-20261231 : le fichier a pu partir pendant l'attente de 04:45
+        except OSError:
+            journaliser(c, "scène cachée : %s introuvable au moment de lire son index, laissé tel quel (aucun essai compté)"
+                        % os.path.basename(f["chemin"]))
+            return False
     if a_faire(c, f):
         analyser_fichier(c, f, budget)
     calculer_film(c, f)
@@ -1222,7 +1258,7 @@ def main(a):
     if mode == "nouveaux" and not taches:
         return 0
     budget = Budget(c, jusqua, maxf if maxf is not None else (40 if mode == "nouveaux" else None), attendre=(mode == "nuit" and "--serie" not in a and "--film" not in a),
-                    scenes_max=SCENES_PAR_NUIT if NUIT["actif"] else None, scenes_pause=True)
+                    scenes_max=(SCENES_PAR_NUIT or None) if NUIT["actif"] else None, scenes_pause=True)
     faits = executer(c, taches, budget)
     n, avec = publier(c)
     if mode == "nouveaux":    # reperes-nouveaux-20261231 : complet = toutes les tâches faites (pas d'Arret) et aucun fichier AllDebrid sauté

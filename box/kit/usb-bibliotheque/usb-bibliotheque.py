@@ -21,12 +21,30 @@
 # comme ci-dessus ; type douteux, dossiers personnels ou vidéos hors de Films / Séries -> UNE question à l'écran (question.py, dans Kodi),
 # seulement sur l'accueil du profil home, sans lecture. Sans réponse : rien n'est ajouté, une seule relance au plus (QUESTIONS_MAX).
 #
-# Usage : usb-bibliotheque.py [demon] | simuler | etat | rescan LABEL | oublier LABEL | redemander LABEL
+# NOM du disque (disques-noms-20261230) : les chemins de la bibliothèque portent le nom du disque, il doit donc être stable et unique.
+#   - disque inconnu au nom générique (« Nouveau nom », sans nom…) ou au nom d'un autre disque connu : AVANT toute indexation, une question
+#     propose le prochain BOX-NN (jamais automatique, un numéro donné ne resservira pas). Refus ou sans réponse : étapes ci-dessus, sans renommer,
+#     sauf si le nom est celui d'un autre disque connu : ses chemins seraient ceux de l'autre, rien n'est donc ajouté ;
+#   - disque connu revenu sous un autre nom, ou monté à côté d'un autre du même nom : rien n'est analysé (sinon tout serait en double, sans les
+#     « vu »), une question propose de lui remettre son nom. Le travail est fait par etiquette.py : aucun fichier du disque n'est touché.
+#
+# COPIES de la station (disques-box-ensemble-20261231) : le receveur (disque-box/receveur.py) n'écrit que sur un volume noté « connu » ET `copies: true`.
+#   - question « Recevoir les copies de la station sur ce disque ? », une fois le nom et le contenu réglés ; « Non » est choisi d'avance, sans réponse = non.
+#     Jamais posée si la racine du disque est une source de Kodi (il doit d'abord être rangé : son entrée ne change pas), si un dossier de films porte un
+#     autre nom que « Films », ou s'il n'y a pas la place. Le choix se change dans « Mes disques » (commande `copies`) ;
+#   - un disque autorisé n'est jamais enregistré par sa racine : seulement Films, Séries et les dossiers choisis ;
+#   - pendant une copie sur un disque, son analyse attend, puis reprend.
+#
+# Usage : usb-bibliotheque.py [demon] | simuler | etat | rescan LABEL | oublier LABEL | redemander LABEL | remettre LABEL | copies UUID oui|non
+#   copies : autorise (ou n'autorise plus) les copies de la station sur ce volume ; rien n'est effacé du disque ;
+#   remettre : rend son nom à un disque connu monté sous un autre (LABEL : nom de montage actuel) ;
 #   simuler : montre ce qui serait fait pour chaque disque présent, n'écrit RIEN ;
-#   redemander : efface le choix gardé pour ce disque ; la question reviendra au prochain branchement (la bibliothèque n'est pas touchée) ;
-#   oublier : retire d'un disque ses entrées sources.xml + lignes `path` (NE supprime ni films ni fichiers) ; retour arrière de l'enregistrement.
+#   redemander : efface le choix gardé pour ce disque, AUTORISATION DE COPIE COMPRISE ; les questions reviendront au prochain branchement (la bibliothèque n'est pas touchée) ;
+#   oublier : retire d'un disque ses entrées sources.xml + lignes `path` (NE supprime ni films ni fichiers) ; retour arrière de l'enregistrement. Efface aussi le choix gardé et
+#             l'autorisation de copie.
 # Variables d'environnement (tests sur la station seulement) : USB_MEDIA, USB_PROFILE, USB_ETAT, USB_JOURNAL, USB_SANS_KODI=1.
-import json, os, re, shutil, socket, sqlite3, sys, time, unicodedata, glob
+import contextlib, fcntl, json, os, re, shutil, socket, sqlite3, sys, time, unicodedata, glob
+import xml.etree.ElementTree as ET
 from xml.sax.saxutils import escape
 
 MEDIA = os.environ.get('USB_MEDIA', '/var/media')
@@ -36,10 +54,16 @@ JOURNAL = os.environ.get('USB_JOURNAL', '/storage/.claude-usb-biblio.log')
 SANS_KODI = os.environ.get('USB_SANS_KODI') == '1'
 RPC = ('127.0.0.1', 9090)
 SONDAGE = 5
+NOM_ATTENTE = 1800           # question du nom : au-delà, sans que l'écran s'y soit prêté, le disque est indexé sous son nom actuel (jamais compté pendant un film)
 DISQUES = os.path.join(os.path.dirname(ETAT), 'disques.json')      # choix par volume
 ICI = os.path.dirname(os.path.abspath(__file__))
-MOUNTINFO, PAR_UUID = '/proc/self/mountinfo', '/dev/disk/by-uuid'
+PROTECTION_NOMS = 1          # lu par renommer_box.py : cette version n'analyse jamais un disque connu sous un autre nom, ni un disque au renommage interrompu. À garder tant que c'est vrai
+COPIES_BOX = 1               # lu par receveur.py : cette version n'enregistre jamais la racine d'un disque autorisé et n'analyse pas un disque pendant une copie. À garder tant que c'est vrai
+RENOMMAGE = os.path.join(os.path.dirname(ETAT), 'renommage-en-cours.json')      # posé par renommer_box.py avant l'étiquette, retiré à la fin : présent = coupure au milieu
+MOUNTINFO, PAR_UUID, DEV = '/proc/self/mountinfo', '/dev/disk/by-uuid', '/dev/'
 KODI_SEND = '/usr/bin/kodi-send'
+RUN_COPIES = '/run/disque-box'      # verrou et marqueur du receveur
+COPIES_LIBRE = 25 * 10 ** 9  # moins de place : aucune question (le receveur garde toujours 20 Go libres)
 QUESTIONS_MAX = 2            # la question n'est jamais affichée plus de deux fois pour un même disque…
 RELANCE_S = 86400            # … et la seconde fois au plus tôt un jour après, à un nouveau branchement
 QUESTION_SONDAGE = 10        # question en attente : écran relu toutes les 10 s
@@ -300,15 +324,33 @@ def kodi_pret():
     return r, ''
 
 
-def scanner(r, dossiers):
+def marque(label):
+    """Le montage de ce disque, reconnaissable : change quand il est retiré, même remis aussitôt."""
+    chemin = f'{MEDIA}/{label}'
+    try:
+        s = os.stat(chemin)
+        with open(MOUNTINFO, encoding='utf-8', errors='surrogateescape') as f:
+            m = [l.split()[0] for l in f if re.sub(r'\\([0-7]{3})', lambda m: chr(int(m.group(1), 8)), l.split()[4]) == chemin]
+        return m, s.st_dev, s.st_ino, bool(os.listdir(chemin))
+    except OSError:
+        return None
+
+
+def scanner(r, dossiers, present=lambda: True, copie=lambda: ''):
     for d in dossiers:
+        if not present():
+            raise RuntimeError('disque retiré, analyse à reprendre au rebranchement')
         if r.appel('Player.GetActivePlayers'):     # fiabilite-20261228 : film lancé pendant le dossier d'avant ; finir_scan est relancé après la lecture
             raise RuntimeError('lecture démarrée, dossiers restants après le film')
+        if copie():
+            raise RuntimeError('copie de la station démarrée, dossiers restants après elle')
         log(f'  scan ciblé : {d}')
         r.appel('VideoLibrary.Scan', {'directory': d, 'showdialogs': False})
         time.sleep(3)
         fin = time.time() + 3600
         while time.time() < fin:
+            if not present():
+                raise RuntimeError('disque retiré, analyse à reprendre au rebranchement')
             if not r.appel('XBMC.GetInfoBooleans', {'booleans': ['Library.IsScanningVideo']}).get('Library.IsScanningVideo'):
                 break
             time.sleep(3)
@@ -385,7 +427,7 @@ def id_volume(chemin):
                     dev = c[c.index('-') + 2]          # le dernier montage au même endroit l'emporte
     except (OSError, ValueError, IndexError):
         pass
-    if not dev or not dev.startswith('/dev/'):
+    if not dev or not dev.startswith(DEV):
         return None, None
     try:
         for nom in os.listdir(PAR_UUID):
@@ -427,6 +469,32 @@ def disques_lire(etat, ecrire=True):
     return d
 
 
+_registre = [0, None]
+
+
+@contextlib.contextmanager
+def registre():
+    """Relire puis écrire disques.json sans se croiser avec l'autre programme (service, ou commande lancée par « Mes disques »). Réentrant."""
+    if not _registre[0]:
+        _registre[1] = os.open(os.path.dirname(DISQUES), os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)      # le dossier lui-même : aucun fichier de plus
+        fcntl.flock(_registre[1], fcntl.LOCK_EX)
+    _registre[0] += 1
+    try:
+        yield
+    finally:
+        _registre[0] -= 1
+        if not _registre[0]:
+            os.close(_registre[1])
+
+
+def exclusif(f):
+    """Pour une fonction courte qui relit puis écrit disques.json."""
+    def g(*a, **k):
+        with registre():
+            return f(*a, **k)
+    return g
+
+
 def disques_ecrire(d):
     json_ecrire(DISQUES, d)
     json_ecrire(DISQUES + '.bak', d)           # même contenu : un fichier abîmé ne fait perdre aucun choix
@@ -462,15 +530,16 @@ def orienter(label, chemin, etat, essais=9, ecrire=True):
     vid, dev = id_volume(chemin)
     if dev and not vid and essais < 4:
         raise Attendre
-    d = disques_lire(etat, ecrire)
-    v = d['volumes'].get(vid) if vid else None
-    if v is None and (label in d['a_adopter'] if vid else label in etat):
-        if vid and ecrire:                             # disque enregistré avant cette version : reconnu par son nom, une seule fois
-            d['a_adopter'].remove(label)
-            noter(d, vid, label, statut='connu')
-        return None, None
+    with registre() if ecrire else contextlib.nullcontext():
+        d = disques_lire(etat, ecrire)
+        v = d['volumes'].get(vid) if vid else None
+        if v is None and (label in d['a_adopter'] if vid else label in etat):
+            if vid and ecrire:                         # disque enregistré avant cette version : reconnu par son nom, une seule fois
+                d['a_adopter'].remove(label)
+                noter(d, vid, label, statut='connu')
+            return None, None
     if v and v['statut'] == 'connu':
-        return None, None
+        return (plan_choix(label, chemin, v) if v.get('copies') is True else None), None      # il reçoit des copies : jamais sa racine, même vide
     if v and (v['statut'] in ('choix', 'refus') or v.get('questions', 0) >= QUESTIONS_MAX or abs(time.time() - v.get('demande_le', 0)) < RELANCE_S):
         return plan_choix(label, chemin, v), None
 
@@ -485,20 +554,301 @@ def orienter(label, chemin, etat, essais=9, ecrire=True):
         {'avant': 'contenu évident', 'sources': 'contenu évident, une source par dossier', 'question': 'question', 'rien': 'aucune vidéo, rien à ajouter'}[quoi]) if ecrire else None
     if quoi == 'rien':
         return ([], [], ''), None
-    if quoi == 'avant':
+    def garder(**champs):                              # relu : l'analyse a pu durer, un choix a pu être noté entre-temps
         if vid and ecrire:
-            noter(d, vid, label, statut='connu')
+            with registre():
+                noter(disques_lire(etat), vid, label, **champs)
+    if quoi == 'avant':
+        garder(statut='connu')
         return None, None
     if quoi == 'sources':
         v = {'statut': 'choix', 'sources': liste, 'exclus': []}
-        if vid and ecrire:
-            noter(d, vid, label, **v)
+        garder(**v)
         return plan_choix(label, chemin, v), None
     if not vid:
         log('  volume sans identifiant : pas de question possible (le choix ne pourrait pas être gardé), dossiers douteux non ajoutés') if ecrire else None
         return nommes, None
     liste, lignes = dn.lignes(liste)
     return nommes, {'vid': vid, 'label': label, 'chemin': chemin, 'cands': liste, 'lignes': lignes, 'echecs': 0, 'apres': 0}
+
+
+def etiquettes():
+    sys.path.insert(0, ICI) if ICI not in sys.path else None
+    import etiquette
+    return etiquette
+
+
+def note_nom(d, vid, label, **champs):
+    """Suivi de la question du nom ; ne touche ni au statut ni au nom d'un volume déjà noté."""
+    v = d['volumes'].setdefault(vid, {'label': label, 'statut': 'sans-reponse'})
+    v.update(champs)
+    disques_ecrire(d)
+
+
+def renommage_interrompu(vid, label):
+    """Dossier de l'opération coupée au milieu qui concerne ce volume, sinon ''. Illisible : tous les volumes sont concernés."""
+    try:
+        with open(RENOMMAGE, encoding='utf-8') as f:
+            r = json.load(f)
+        if vid == r['uuid'] or not vid and label in (r['ancien'], r['neuf']):
+            return r['dossier']
+        return ''
+    except FileNotFoundError:
+        return ''
+    except (OSError, ValueError, KeyError, TypeError):
+        return '(dossier illisible)'
+
+
+def nommer(label, chemin, etat, presents=(), essais=9, ecrire=True):
+    """Le nom de ce disque convient-il ? -> (bloqué, question ou None). Bloqué : ne rien analyser ni enregistrer tant qu'il porte ce nom."""
+    vid, dev = id_volume(chemin)
+    if dev and not vid and essais < 4:
+        raise Attendre
+    coupe = renommage_interrompu(vid, label)
+    if coupe:                                          # base et réglages peuvent citer l'un ou l'autre nom : ni analyse, ni question
+        if ecrire:
+            log(f'  renommage interrompu ({coupe}) : rien n\'est analysé ; sur la station : disque-box-renommer.py --retour')
+            notifier(f'Disque « {label} »', 'Son renommage a été interrompu. Rien n\'est ajouté tant qu\'il n\'est pas repris depuis la station.')
+        return True, None
+    if not vid:
+        return False, None
+    d, E = disques_lire(etat, ecrire), etiquettes()
+    v = d['volumes'].get(vid) or {}
+    dire = log if ecrire else (lambda m: None)
+    connu = v.get('statut') in ('connu', 'choix') or bool(v.get('nom'))
+    voulu = v.get('nom') or v.get('label')
+    ecrit = E.etiquette_udev(dev)
+    prise = False
+    if connu:
+        if label == voulu:
+            return False, None
+        dire(f'  disque connu sous le nom « {voulu} », monté sous « {label} » : rien n\'est analysé')
+        if ecrit == voulu:                             # son nom est bon, mais la place est prise par un autre volume du même nom
+            dire(f'  un autre disque occupe « {voulu} » : renommer cet autre disque, puis débrancher et rebrancher celui-ci')
+            notifier(f'Disque « {voulu} »', 'Un autre disque branché porte le même nom. Celui-ci n\'est pas analysé.') if ecrire else None
+            return True, None
+        dire(f'  pour lui remettre son nom : python3 {os.path.abspath(__file__)} remettre "{label}"')
+        neuf, titre, oui, non = voulu, f'Ce disque s\'appelait « {voulu} ». Lui remettre ce nom ?', f'Remettre « {voulu} »', 'Pas maintenant'
+    else:
+        if not v and label in d['a_adopter']:          # enregistré avant le suivi par UUID : il garde son nom
+            return False, None
+        autres = {n for k, w in d['volumes'].items() if k != vid and (w.get('statut') in ('connu', 'choix') or w.get('nom')) for n in (w.get('label'), w.get('nom')) if n}
+        nu = ecrit if ecrit is not None else max((n for n in autres if n in presents and label.startswith(n)), key=len, default=label)      # second volume du même nom : monté avec un suffixe, quel qu'il soit
+        prise = label in autres                        # mêmes chemins que l'autre disque : l'enregistrer mélangerait les deux
+        double = prise or nu in autres
+        if v.get('nom_refus') or not (double or E.generique(label, vid)):
+            if ecrire and E.numero(label) and E.numero(label) not in d.get('numeros', []):       # BOX-NN écrit ailleurs : son numéro est pris
+                with registre():
+                    d = disques_lire(etat)
+                    E.retenir(d, label)
+                    disques_ecrire(d)
+            return False, None
+        neuf = E.prochain(d, etat, presents)
+        titre = (f'Un autre disque s\'appelle déjà « {label if prise else nu} ». Renommer celui-ci ?' if double else f'Disque « {label} » : lui donner un nom ?')
+        oui, non = f'Renommer « {neuf} » (rien d\'autre ne change)', 'Pas maintenant (rien ne sera ajouté)' if prise else f'Garder « {label} »'
+    bloque = connu or prise
+    if not connu:                                      # rien à indexer sur ce disque : son nom ne regarde pas la bibliothèque
+        plan, contenu = orienter(label, chemin, etat, essais, ecrire=False)
+        if plan is not None and not plan[0] and not contenu and not copies_possibles(label, chemin, vid, v, etat):
+            return False, None                         # un disque vide qui pourrait recevoir des copies, lui, est nommé d'abord
+    if prise:
+        dire(f'  « {label} » est le nom d\'un autre disque connu : ce disque est nouveau, rien n\'est ajouté tant qu\'il porte ce nom')
+    def sans_question():
+        if bloque and ecrire:
+            notifier(f'Disque « {label} »', f'Il s\'appelait « {voulu} ». Rien n\'est ajouté ; outil : usb-bibliotheque.py remettre' if connu else 'C\'est le nom d\'un autre disque. Rien n\'est ajouté : donne-lui un autre nom.')
+        return bloque, None
+    if SANS_KODI or v.get('nom_questions', 0) >= QUESTIONS_MAX or abs(time.time() - v.get('nom_demande_le', 0)) < RELANCE_S:
+        return sans_question()
+    try:
+        E.verifier(chemin, vid, neuf)
+    except (E.Refus, OSError, ValueError, IndexError) as e:
+        dire(f'  nom « {neuf} » non proposé : {e}')
+        return sans_question()
+    return bloque, {'genre': 'nom', 'vid': vid, 'label': label, 'chemin': chemin, 'neuf': neuf, 'connu': connu, 'bloque': bloque, 'titre': titre, 'lignes': [oui, non],
+                   'echecs': 0, 'apres': 0, 'limite': time.monotonic() + NOM_ATTENTE}
+
+
+def notifier(titre, texte):
+    if SANS_KODI:
+        return
+    try:
+        r = Rpc()
+        try:
+            r.appel('GUI.ShowNotification', {'title': titre, 'message': texte, 'displaytime': 15000}, delai=5)
+        finally:
+            r.fermer()
+    except Exception:
+        pass
+
+
+def garde_kodi():
+    """'' si Kodi répond, ne lit rien et n'analyse rien."""
+    r, raison = kodi_pret()
+    if r:
+        r.fermer()
+    return raison
+
+
+def renommer_disque(q, etat):
+    """Après un oui à l'écran. -> 'ok' (le disque réapparaît sous son nouveau nom), sinon l'état rendu par etiquette.renommer."""
+    E = etiquettes()
+    res, _, phrase = E.renommer(q['chemin'], q['vid'], q['neuf'], lambda: garde_kodi() or copie_en_cours(q['vid']))
+    log(f'nom de {q["label"]} ({res}) : {phrase}')
+    noter_renommage(q, etat, res, E)
+    notifier('Nom du disque', phrase if res in ('ok', 'a-la-main') else phrase + ' Rebranche-le pour réessayer.')
+    return res
+
+
+@exclusif
+def noter_renommage(q, etat, res, E):
+    d = disques_lire(etat)
+    if res == 'ok':
+        v = d['volumes'].setdefault(q['vid'], {'statut': 'nomme'})
+        if not q['connu']:
+            v.update(label=q['neuf'], nom=q['neuf'], statut='nomme')
+        for k in ('nom_questions', 'nom_demande_le'):
+            v.pop(k, None)
+    elif q['vid'] in d['volumes']:
+        d['volumes'][q['vid']]['nom_demande_le'] = 0   # oui, mais pas fait : la question revient au prochain branchement (dans la même limite)
+    if res != 'refus':
+        E.retenir(d, q['neuf'])                        # écrit, ou peut-être écrit : ce numéro ne resservira pas
+    disques_ecrire(d)
+
+
+# ------------------------------------------------------------------ copies de la station
+def copie_en_cours(vid):
+    """'' si le receveur n'écrit pas sur ce volume. Seul le verrou compte : un marqueur laissé par un arrêt brutal ne retient rien.
+    Marqueur illisible pendant que le verrou est tenu, ou volume non identifié : il est tenu pour occupé."""
+    try:
+        f = os.open(RUN_COPIES + '/verrou', os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return ''
+    except OSError as e:
+        return f'copie de la station : état illisible ({e})'
+    try:
+        fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        return ''
+    except OSError:
+        try:
+            with open(RUN_COPIES + '/en-cours', encoding='utf-8') as h:
+                autre = str(json.load(h)['disque']).partition(':')[2]
+        except (OSError, ValueError, KeyError, TypeError):
+            autre = ''
+        return '' if vid and autre and autre.lower() != vid.lower() else 'copie de la station en cours sur ce disque'
+    finally:
+        os.close(f)
+
+
+def racine_source(label, v, etat):
+    """La racine de ce disque est-elle une source de Kodi ? Mêmes endroits que le receveur, et la base. Illisible : oui, dans le doute."""
+    noms = {n for n in (label, v.get('label'), v.get('nom')) if n}
+    if any(s.get('rel') == '' for s in v.get('sources', [])):
+        return True
+    racines = {f'{MEDIA}/{n}' for n in noms}
+    try:
+        L = [c for n in noms for c in etat.get(n, {}).get('sources', [])]
+        for x in (PROFIL + '/sources.xml', os.path.dirname(os.path.dirname(PROFIL)) + '/sources.xml'):
+            if os.path.exists(x):
+                L += [p.text or '' for p in ET.parse(x).iter('path')]
+        con = connexion()
+        try:
+            L += [p for (p,) in con.execute("select strPath from path where strContent<>''")]
+        finally:
+            con.close()
+    except Exception:
+        return True
+    return any(c.rstrip('/') in racines for c in L)
+
+
+def copies_refusees(label, chemin, v, etat):
+    """'' si ce disque peut être autorisé à recevoir des copies, sinon la raison, affichable."""
+    if racine_source(label, v, etat):
+        return 'il doit d\'abord être rangé (ses vidéos sont lues depuis sa racine)'
+    try:
+        if any(norm(e.name) in NOMS_FILMS and norm(e.name) != 'films' for e in os.scandir(chemin) if e.is_dir()):
+            return 'son dossier de films doit d\'abord s\'appeler « Films »'
+        s = os.statvfs(chemin)
+    except OSError:
+        return 'il ne répond pas'
+    return 'il est en lecture seule' if s.f_flag & os.ST_RDONLY else ''
+
+
+def disque_vide(chemin):
+    """Rien d'autre que des dossiers du système ou cachés : le disque peut être proposé. Une clé de documents, elle, n'est jamais questionnée."""
+    try:
+        return all(n.startswith('.') or DOSSIERS_SYSTEME.match(n) for n in os.listdir(chemin))
+    except OSError:
+        return False
+
+
+def copies_possibles(label, chemin, vid, v, etat):
+    """Faut-il poser la question des copies ? Une réponse, oui ou non, est définitive ; sans réponse, une relance au plus, un jour après."""
+    if SANS_KODI or not vid or type(v.get('copies')) is bool or v.get('copies_questions', 0) >= QUESTIONS_MAX or abs(time.time() - v.get('copies_demande_le', 0)) < RELANCE_S:
+        return False
+    if v.get('statut') not in ('connu', 'choix') and not disque_vide(chemin):
+        return False
+    try:
+        s = os.statvfs(chemin)
+    except OSError:
+        return False
+    return s.f_bavail * s.f_frsize >= COPIES_LIBRE and not copies_refusees(label, chemin, v, etat)
+
+
+def question_copies(label, chemin, etat):
+    vid, _ = id_volume(chemin)
+    if not copies_possibles(label, chemin, vid, disques_lire(etat)['volumes'].get(vid) or {}, etat):
+        return None
+    return {'genre': 'copies', 'vid': vid, 'label': label, 'chemin': chemin, 'titre': f'« {label} » : recevoir les copies de la station sur ce disque ?',
+            'lignes': ['Non', 'Oui, la station pourra y copier des films'], 'echecs': 0, 'apres': 0}
+
+
+@exclusif
+def noter_copies(vid, label, etat, **champs):
+    """Suivi de la question des copies ; ne touche à rien d'autre dans l'entrée."""
+    d = disques_lire(etat)
+    d['volumes'].setdefault(vid, {'label': label, 'statut': 'sans-reponse'}).update(champs)
+    disques_ecrire(d)
+
+
+def regler_copies(vid, oui, etat):
+    """Écrit le choix, par UUID. -> '' si c'est fait, sinon la raison (rien n'est écrit)."""
+    vid = next((n for n in (os.listdir(PAR_UUID) if os.path.isdir(PAR_UUID) else []) if n.lower() == vid.lower()), vid)
+    if not oui:
+        with registre():
+            d = disques_lire(etat)
+            k = next((k for k in d['volumes'] if k.lower() == vid.lower()), None)
+            v = d['volumes'].get(k)
+            if v is None or v.get('copies') is not True:
+                return ''                              # pas autorisé : rien à changer, l'entrée reste telle quelle
+            v['copies'] = False
+            if v['statut'] == 'connu':                 # encore vide, « connu » ferait enregistrer sa racine au prochain branchement ; « choix » garde Films, Séries et les dossiers retenus
+                v['statut'] = 'choix'
+            disques_ecrire(d)
+        return ''
+    ici = [n for n in (os.listdir(MEDIA) if os.path.isdir(MEDIA) else []) if id_volume(f'{MEDIA}/{n}')[0] == vid]
+    if len(ici) != 1:
+        return 'ce disque n\'est pas branché'
+    label, chemin = ici[0], f'{MEDIA}/{ici[0]}'
+    if nommer(label, chemin, etat, disques_presents(), ecrire=False)[0]:
+        return 'il porte le nom d\'un autre disque, ou n\'a plus le sien : le régler d\'abord'
+    with registre():
+        d = disques_lire(etat)
+        v = d['volumes'].get(vid) or {}
+        raison = copies_refusees(label, chemin, v, etat)
+        if raison:
+            return raison
+        regle = {'connu': 'connu', 'choix': 'choix', 'refus': 'choix'}.get(v.get('statut')) or ('choix' if v.get('questions', 0) >= QUESTIONS_MAX else '')      # refus, ou jamais de réponse : « rien à ajouter », écrit comme un choix vide
+        if not regle:
+            if label in d['a_adopter'] and not v:
+                return 'il n\'est pas encore reconnu : le débrancher, puis le rebrancher'
+            plan, question = orienter(label, chemin, etat, ecrire=False) if not disque_vide(chemin) else (([], [], ''), None)
+            if question or plan is None or plan[0]:
+                return 'la question de son contenu attend encore une réponse : le débrancher, puis le rebrancher'
+        v = d['volumes'].setdefault(vid, {})
+        v.update(label=label, statut=regle or 'connu', copies=True)
+        v.setdefault('vu', time.strftime('%Y-%m-%d %H:%M:%S'))
+        disques_ecrire(d)
+    return ''
 
 
 def ecran_pret():
@@ -540,32 +890,50 @@ def poser(q):
         if os.path.exists(os.path.join(dossier, n)):
             os.remove(os.path.join(dossier, n))
     q['jeton'] = os.urandom(8).hex()
-    json_ecrire(os.path.join(dossier, 'demande.json'), {'jeton': q['jeton'], 'label': q['label'], 'chemin': q['chemin'], 'profil': os.path.basename(PROFIL), 'lignes': q['lignes']})
+    json_ecrire(os.path.join(dossier, 'demande.json'), {'genre': q.get('genre', ''), 'titre': q.get('titre', ''), 'jeton': q['jeton'], 'label': q['label'], 'chemin': q['chemin'], 'profil': os.path.basename(PROFIL), 'lignes': q['lignes']})
     q['depuis'], q['vue'] = time.monotonic(), False
     subprocess.run([KODI_SEND, f'--action=RunScript({ICI}/question.py,{q["jeton"]})'], timeout=20, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+@exclusif
 def suivre_question(q, etat, present):
     """Un pas (sans attente) pour une question. -> None : à revoir plus tard ; 'fini' : close ; 'choix' : réponse gardée, disque à enregistrer."""
+    copies = q.get('genre') == 'copies'
     if 'jeton' not in q:
         if time.monotonic() < q['apres'] or not present:
             return None if present else 'fini'
         q['apres'] = time.monotonic() + QUESTION_SONDAGE
+        if q.get('genre') == 'nom' and not q['bloque'] and time.monotonic() > q['limite']:
+            if not garde_kodi():
+                log(f'nom de {q["label"]} : l\'écran ne s\'est pas prêté à la question, le disque garde son nom')
+                return 'fini'
+            q['limite'] = time.monotonic() + NOM_ATTENTE     # film, analyse ou Kodi arrêté : rien ne serait indexé de toute façon
         if ecran_pret():
-            log(f'question posée à l\'écran pour {q["label"]} ({len(q["lignes"])} ligne(s))')
+            log(f'question posée à l\'écran pour {q["label"]} ' + (f'(nom {q["neuf"]})' if q.get('genre') == 'nom' else '(copies de la station)' if copies else f'({len(q["lignes"])} ligne(s))'))
             poser(q)
         return None
     if not q['vue'] and lire_reponse('accuse.json', q['jeton']):
         q['vue'] = True                               # comptée dès l'affichage : une coupure de courant ne la fait pas revenir en boucle
         d = disques_lire(etat)
         v = d['volumes'].get(q['vid'], {})
-        noter(d, q['vid'], q['label'], statut='sans-reponse', questions=v.get('questions', 0) + 1, demande_le=int(time.time()))
+        if copies:
+            noter_copies(q['vid'], q['label'], etat, copies_questions=v.get('copies_questions', 0) + 1, copies_demande_le=int(time.time()))
+        elif q.get('genre') == 'nom':
+            note_nom(d, q['vid'], q['label'], nom_questions=v.get('nom_questions', 0) + 1, nom_demande_le=int(time.time()))
+        else:
+            noter(d, q['vid'], q['label'], statut='sans-reponse', questions=v.get('questions', 0) + 1, demande_le=int(time.time()))
     rep, age = lire_reponse('reponse.json', q['jeton']), time.monotonic() - q['depuis']
     if rep is None and age < (QUESTION_FIN if q['vue'] else QUESTION_ACCUSE):
         return None
     if rep is None and q['vue'] or rep and rep.get('vue') and rep['statut'] not in ('ok', 'refus'):
-        log(f'question pour {q["label"]} sans réponse ({rep["statut"] if rep else "délai dépassé"}) : rien n\'est ajouté')
-        if rep and rep['statut'] != 'sans-reponse':    # fenêtre interrompue (lecture, disque retiré) : revient au prochain branchement, sans attendre un jour
+        log(f'question pour {q["label"]} sans réponse ({rep["statut"] if rep else "délai dépassé"}) : ' + ('le disque garde son nom' if q.get('genre') == 'nom' else 'aucune copie n\'est autorisée' if copies else 'rien n\'est ajouté'))
+        q['muette'] = True
+        if copies:
+            if rep and rep['statut'] != 'sans-reponse':
+                noter_copies(q['vid'], q['label'], etat, copies_demande_le=0)
+        elif rep and rep['statut'] != 'sans-reponse' and q.get('genre') == 'nom':
+            note_nom(disques_lire(etat), q['vid'], q['label'], nom_demande_le=0)
+        elif rep and rep['statut'] != 'sans-reponse':    # fenêtre interrompue (lecture, disque retiré) : revient au prochain branchement, sans attendre un jour
             noter(disques_lire(etat), q['vid'], q['label'], demande_le=0)
         return 'fini'
     if rep is None or not rep.get('vue'):              # jamais affichée : nouvel essai plus tard, trois au plus par branchement
@@ -575,6 +943,22 @@ def suivre_question(q, etat, present):
         pourquoi = rep['statut'] if rep else 'Kodi ne l\'a pas ouverte'
         log(f'fenêtre non affichée pour {q["label"]} ({pourquoi})' + (' : abandon jusqu\'au prochain branchement' if q['echecs'] >= 3 else ''))
         return 'fini' if q['echecs'] >= 3 else None
+    if q.get('genre') == 'nom':
+        if rep['statut'] == 'ok':
+            return 'renommer'
+        log(f'réponse pour {q["label"]} : le disque garde son nom')
+        if not q['bloque']:
+            note_nom(disques_lire(etat), q['vid'], q['label'], nom_refus=True)
+        return 'fini'
+    if copies:
+        if rep['statut'] == 'refus':
+            noter_copies(q['vid'], q['label'], etat, copies=False)
+            log(f'réponse pour {q["label"]} : pas de copies de la station')
+            return 'fini'
+        raison = regler_copies(q['vid'], True, etat)
+        log(f'réponse pour {q["label"]} : copies de la station ' + (f'non autorisées, {raison}' if raison else 'autorisées'))
+        notifier(f'Disque « {q["label"]} »', f'Copies non autorisées : {raison}.' if raison else 'Il peut recevoir les copies de la station. Pour changer d\'avis : Mes disques.')
+        return 'fini'
     import disque_neuf as dn
     choix = {int(i): g for i, g in rep['choix'].items() if 0 <= int(i) < len(q['cands']) and g in ('movies', 'tvshows')}
     sources, exclus = dn.sources_choisies(q['cands'], choix)
@@ -584,6 +968,9 @@ def suivre_question(q, etat, present):
 
 
 def finir_scan(label, sources, etat):
+    vid = id_volume(f'{MEDIA}/{label}')[0]
+    if copie_en_cours(vid):                            # traitée comme une lecture en cours : l'analyse reste à faire, nouvel essai dans 30 s
+        return 'copie de la station en cours sur ce disque'
     r, raison = kodi_pret()
     if not r:
         return raison
@@ -591,7 +978,8 @@ def finir_scan(label, sources, etat):
         con = connexion()
         avant = [compte(con, s['chemin']) for s in sources]
         con.close()
-        scanner(r, [s['chemin'] for s in sources])
+        ici = marque(label)
+        scanner(r, [s['chemin'] for s in sources], lambda: ici is not None and marque(label) == ici, lambda: copie_en_cours(vid))
         con = connexion()
         apres = [compte(con, s['chemin']) for s in sources]
         con.close()
@@ -614,10 +1002,35 @@ def finir_scan(label, sources, etat):
 def demon():
     log('usb-bibliotheque démarré')
     etat = etat_lire()
-    precedent, stable, a_scanner, reessai, questions = set(), {}, {}, {}, {}
+    precedent, stable, a_scanner, reessai, questions, vids = set(), {}, {}, {}, {}, {}
+
+    def indexer(label, chemin, demander=True):
+        plan, question = orienter(label, chemin, etat, stable[label])
+        if plan is None or plan[0]:
+            a_scanner[label] = traiter(label, chemin, etat, plan)
+        if question and demander:                      # personne n'a répondu à la question du nom : pas de seconde fenêtre dans la foulée
+            questions[label] = question
+        elif demander and not question:
+            proposer_copies(label, chemin)
+
+    def proposer_copies(label, chemin):
+        q = question_copies(label, chemin, etat)
+        if q:
+            questions[label] = q
+
+    def echange(label, chemin):
+        """Un autre volume a pris ce nom sans que le retrait ait été vu (longue analyse en cours)."""
+        vid = id_volume(chemin)[0]
+        return bool(vid and vids.get(label) and vid != vids[label])
+
     while True:
         try:
             now = disques_presents()
+            for label in [l for l in precedent if l in now and echange(l, now[l])]:
+                log(f'{label} : un autre disque a pris sa place')
+                for t in (stable, a_scanner, reessai, questions, vids):
+                    t.pop(label, None)
+                precedent.discard(label)
             for label in list(precedent - set(now)):
                 log(f'disque retiré : {label} (rien n\'est supprimé de la bibliothèque)')
             for label, chemin in now.items():
@@ -628,12 +1041,13 @@ def demon():
                     continue
                 log(f'disque branché : {label}')
                 try:
-                    plan, question = orienter(label, chemin, etat, stable[label])
-                    if plan is None or plan[0]:
-                        a_scanner[label] = traiter(label, chemin, etat, plan)
+                    bloque, question = nommer(label, chemin, etat, now, stable[label])
                     if question:
                         questions[label] = question
+                    elif not bloque:
+                        indexer(label, chemin)
                     precedent.add(label)
+                    vids[label] = id_volume(chemin)[0]
                 except Attendre:
                     log('  identifiant du volume pas encore connu')
                 except Exception as e:
@@ -644,19 +1058,35 @@ def demon():
                     stable.pop(label)
                     precedent.discard(label)
                     a_scanner.pop(label, None)
+                    reessai.pop(label, None)           # rebranché : repris aussitôt
+                    vids.pop(label, None)
             for label in list(questions):
                 q = questions[label]
+                if q.get('genre') == 'copies' and 'jeton' not in q and label in a_scanner and label in now:
+                    continue                          # après l'analyse, jamais par-dessus ; les autres questions n'attendent pas
                 suite = suivre_question(q, etat, label in now)
                 if suite:
                     questions.pop(label)
+                if q.get('genre') == 'nom' and suite and label in now and id_volume(now[label])[0] == q['vid']:
+                    if suite == 'renommer':
+                        renommer_disque(q, etat)       # réussi : le disque réapparaît, sous son nom, au sondage suivant ; sinon : rien d'indexé jusqu'au prochain branchement
+                    elif not q['bloque']:
+                        try:
+                            indexer(label, now[label], not q.get('muette'))
+                        except Exception as e:         # disque retiré, base occupée : reprise complète dans 60 s
+                            log(f'  échec enregistrement {label} : {e} (nouvel essai dans 60 s)')
+                            precedent.discard(label)
+                            reessai[label] = time.time() + 60
                 if suite == 'choix' and label in now and id_volume(now[label])[0] == q['vid']:
                     plan = plan_choix(label, now[label], disques_lire(etat)['volumes'][q['vid']])
                     if plan[0]:
                         a_scanner[label] = traiter(label, now[label], etat, plan)
                         reessai.pop(label, None)
+                    if disques_lire(etat)['volumes'][q['vid']]['statut'] == 'choix':
+                        proposer_copies(label, now[label])
                 break                                 # une question à la fois
             for label in list(a_scanner):
-                if time.time() < reessai.get(label, 0):
+                if time.time() < reessai.get(label, 0) or echange(label, f'{MEDIA}/{label}'):
                     continue
                 raison = finir_scan(label, a_scanner[label], etat)
                 if raison:
@@ -670,13 +1100,33 @@ def demon():
         time.sleep(SONDAGE)
 
 
+def commande_remettre(label):
+    """Remet son nom à un disque connu monté sous un autre (même travail que le oui à l'écran). -> message d'erreur, '' si fait."""
+    chemin, etat = f'{MEDIA}/{label}', etat_lire()
+    vid, _ = id_volume(chemin)
+    v = disques_lire(etat)['volumes'].get(vid or '', {})
+    voulu = v.get('nom') or v.get('label')
+    if renommage_interrompu(vid, label):
+        return 'renommage interrompu : le reprendre depuis la station (disque-box-renommer.py --retour)'
+    if v.get('statut') not in ('connu', 'choix', 'nomme') or voulu == label:
+        return 'ce disque n\'est pas connu sous un autre nom'
+    r = renommer_disque({'label': label, 'chemin': chemin, 'vid': vid, 'neuf': voulu, 'connu': True}, etat)
+    return '' if r == 'ok' else f'non fait ({r}), raison ci-dessus'
+
+
+COPIES_EFFACEES = 'L\'autorisation de recevoir les copies de la station est effacée aussi. Les films déjà copiés restent ; la question reviendra au prochain branchement.'
+
+
+@exclusif
 def commande_redemander(label, etat):
     d = disques_lire(etat)
     vids = [k for k, v in d['volumes'].items() if v.get('label') == label]
-    for k in vids:
-        d['volumes'].pop(k)
+    copies = [k for k in vids if d['volumes'].pop(k).get('copies') is True]
     d['a_adopter'] = [l for l in d['a_adopter'] if l != label]
     disques_ecrire(d)
+    if copies:
+        print(COPIES_EFFACEES)
+        notifier(f'Disque « {label} »', COPIES_EFFACEES)
     return len(vids)
 
 
@@ -711,7 +1161,16 @@ if __name__ == '__main__':
             print(f'== {lab} ({ch})')
             plan = None
             try:
+                bloque, question = nommer(lab, ch, etat_lire(), disques_presents(), ecrire=False)
+                if question:
+                    print('   question du nom :', question['titre'], question['lignes'])
+                if bloque:
+                    print('   rien n\'est analysé tant que ce disque connu porte un autre nom')
+                    continue
                 plan, question = orienter(lab, ch, etat_lire(), ecrire=False)
+                if not question:
+                    q = question_copies(lab, ch, etat_lire())
+                    print('   question des copies :', q['titre']) if q else None
                 for l in question['lignes'] if question else []:
                     print('   question :', '[x]' if l['coche'] else '[ ]', l['libelle'])
             except Exception as e:
@@ -726,6 +1185,8 @@ if __name__ == '__main__':
     elif cmd == 'rescan' and len(sys.argv) == 3:
         et = etat_lire()
         ch = f'{MEDIA}/{sys.argv[2]}'
+        if nommer(sys.argv[2], ch, et, ecrire=False)[0]:
+            sys.exit('disque connu sous un autre nom : rien n\'est analysé (le débrancher et le rebrancher pour voir la question à l\'écran)')
         plan, question = orienter(sys.argv[2], ch, et)
         if question:
             print('question en attente : dossiers douteux non ajoutés (débrancher et rebrancher le disque pour la voir à l\'écran)')
@@ -735,7 +1196,14 @@ if __name__ == '__main__':
         print(finir_scan(sys.argv[2], src, et) or 'scan terminé')
     elif cmd == 'redemander' and len(sys.argv) == 3:
         print(f'{commande_redemander(sys.argv[2], etat_lire())} disque(s) à redemander au prochain branchement')
+    elif cmd == 'remettre' and len(sys.argv) == 3:
+        sys.exit(commande_remettre(sys.argv[2]) or 0)
+    elif cmd == 'copies' and len(sys.argv) == 4 and sys.argv[3] in ('oui', 'non'):
+        raison = regler_copies(sys.argv[2], sys.argv[3] == 'oui', etat_lire())
+        if not raison:
+            log(f'copies de la station {"autorisées" if sys.argv[3] == "oui" else "non autorisées"} (volume {sys.argv[2]}, par commande)')
+        print(json.dumps({'fait': not raison, 'raison': raison}))
     elif cmd == 'oublier' and len(sys.argv) == 3:
         commande_oublier(sys.argv[2])
     else:
-        sys.exit('usage : usb-bibliotheque.py [demon|simuler|etat|rescan LABEL|oublier LABEL|redemander LABEL]')
+        sys.exit('usage : usb-bibliotheque.py [demon|simuler|etat|rescan LABEL|oublier LABEL|redemander LABEL|remettre LABEL|copies UUID oui|non]')

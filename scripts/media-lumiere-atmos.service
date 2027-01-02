@@ -1,0 +1,53 @@
+# dv-atmos-station-20261231 : PRÉPARÉ, NON INSTALLÉ (voir media-lumiere-atmos.timer pour l'installation et le retour).
+# Lecture seule de la médiathèque (conteneur de sonde sans réseau, montages :ro, copie sans réencodage). Écrit seulement sous
+# config/demandes/data/qualite/lumiere-atmos (vu par la page). Verrou commun de nuit, comme dv-cm : code 75 = passage sauté.
+[Unit]
+Description=Précalcul Lumière du film et sons dans la pièce, films locaux (dv-atmos-station-20261231)
+After=media-stack.service docker.service srv-media-trident.mount srv-media-library.mount
+ConditionPathIsMountPoint=/srv/media/trident
+ConditionPathIsMountPoint=/srv/media/library
+PartOf=srv-media-trident.mount srv-media-library.mount
+OnFailure=media-notifier-echec@%n.service
+
+[Service]
+Type=oneshot
+ExecCondition=+/usr/bin/python3 -I /srv/media-stack/scripts/disques-veille.py --garde trident
+ExecCondition=+/usr/bin/python3 -I /srv/media-stack/scripts/disques-veille.py --garde pool
+ExecStartPre=+/usr/bin/touch /run/media-nuit-gpu.lock
+ExecStart=/usr/bin/flock -o --verbose -w 600 -E 75 /run/media-nuit-gpu.lock /usr/bin/python3 -I /srv/media-stack/scripts/qualite/lumiere-atmos.py --appliquer --n 6 --jusqua 00:20 --pause 10
+SuccessExitStatus=75 130 143
+# Arrêt de l'unité pendant un film : le script tue SON conteneur (docker kill puis rm -f, nom unique par passe). Secours, si le script n'a
+# pas pu le faire : seulement les conteneurs portant l'étiquette media.lumiere-atmos=1 ET dont le nom commence par lumiere-atmos- (aucun autre).
+ExecStopPost=+/bin/sh -c 'docker ps -aq --filter label=media.lumiere-atmos=1 --filter name=^lumiere-atmos- | xargs -r docker rm -f'
+TimeoutStopSec=90
+Nice=19
+IOSchedulingClass=idle
+CPUWeight=10
+CPUQuota=100%
+MemoryHigh=512M
+TimeoutStartSec=60min
+StandardOutput=null
+StandardError=journal
+SyslogLevel=notice
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/media-stack/config/demandes/data/qualite
+ProtectHome=yes
+# InaccessiblePaths= : dossiers propres à la station d'origine, retirés de la copie publique (à adapter chez soi si besoin)
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressAllow=localhost 10.0.0.10 172.31.90.0/24
+IPAddressDeny=any
+SystemCallFilter=@system-service
+SystemCallArchitectures=native

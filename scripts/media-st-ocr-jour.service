@@ -14,6 +14,13 @@ ConditionPathExists=/srv/media-stack/scripts/st-ocr-pgs.py
 
 [Service]
 Type=oneshot
+# st-ocr-mkv-abime-20270101 : garde des disques (scripts/disques-veille.py, comme media-remux-file et media-anime) : passage SAUTÉ, ni échec
+# ni alerte, si le Trident ou le pool est démonté, illisible, en incident ou en QUARANTAINE (01/01 : film en quarantaine, code 5 à 17:00).
+# « + » : la garde voit le vrai système. Journal : la sortie du script est écrite au niveau « notice », sinon écartée par
+# media-.service.d/10-journal-sobre.conf (LogLevelMax=notice) ; le 01/01 la cause de l'échec n'était pas dans le journal.
+ExecCondition=+/usr/bin/python3 -I /srv/media-stack/scripts/disques-veille.py --garde trident
+ExecCondition=+/usr/bin/python3 -I /srv/media-stack/scripts/disques-veille.py --garde pool
+SyslogLevel=notice
 ExecStartPre=+/usr/bin/touch /run/media-nuit-gpu.lock
 ExecStart=/usr/bin/flock -o --verbose -w 60 -E 75 /run/media-nuit-gpu.lock /usr/bin/python3 -I /srv/media-stack/scripts/st-ocr-pgs.py --appliquer --tout --modes complet,forcee --limite 10 --charge-max 8 --box-muette-ok
 SuccessExitStatus=75

@@ -822,6 +822,10 @@ def main():
         DEFAUTS.append(dict(vue="sécurité", largeur=0, theme="", moteur="", gravite="information", quoi="journal de données changé par un vrai client pendant l'essai (pas par l'essai)",
                             detail=json.dumps(serveur["donnees_vrai_client"][:3], ensure_ascii=False)[:600]))
         print("  INFORMATION journal changé par un vrai client pendant l'essai : %s" % json.dumps(serveur["donnees_vrai_client"][:3], ensure_ascii=False)[:400])
+    if serveur.get("donnees_station"):   # 02/01/2027 : ticket de version déposé avant l'essai, mis à jour par media-versions.timer : information
+        DEFAUTS.append(dict(vue="sécurité", largeur=0, theme="", moteur="", gravite="information", quoi="ticket de version suivi par la station pendant l'essai (pas par l'essai)",
+                            detail=json.dumps(serveur["donnees_station"][:5], ensure_ascii=False)[:600]))
+        print("  INFORMATION ticket de version suivi par la station pendant l'essai : %s" % json.dumps(serveur["donnees_station"][:5], ensure_ascii=False)[:400])
     if serveur.get("porte_fichiers"):
         DEFAUTS.append(dict(vue="sécurité", largeur=0, theme="", moteur="", gravite="grave", quoi="fichier servi par media-porte pendant l'essai", detail=str(serveur["porte_fichiers"][:3])))
     # liens signés (fichier original, version allégée : valables 48 h) masqués : le rapport peut être rangé dans plan/ (pwa-qualite-20261223)

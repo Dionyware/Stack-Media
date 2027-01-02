@@ -131,7 +131,7 @@ dtm = cn.durees()
 VN = tuple(getattr(dtm, "VERROU_NUIT", ()))
 verifier("verrou : durees-taches.py connaît st-suspects et st-ocr-jour (leurs sauts, code 75, sont vus)", "st-suspects" in VN and "st-ocr-jour" in VN, VN)
 verifier("verrou : la liste de secours de chaine-nuit.py est celle de durees-taches.py", set(cn.VERROU_SECOURS) == set(VN), set(cn.VERROU_SECOURS) ^ set(VN))
-MS = dict(MIN, **{"st-suspects": minuterie(T(6, 42)), "st-ocr-jour": minuterie(T(16, 42, -1))})
+MS = dict(MIN, **{"st-suspects": minuterie(T(6, 42)), "st-ocr-jour": minuterie(T(16, 42, -1)), "lumiere-atmos": minuterie(T(23, 42, -1))})
 TS = tuple(VN) + ("sauvegarde", "controle-nuit")
 c = cn.juger_chaine(TS, VN, MS, {}, EX + [execu("st-suspects", T(6, 42), 1800, code=75)], MATIN)
 verifier("chaîne : st-suspects JUGÉE, et sautée quand elle sort en code 75 (verrou pas obtenu)", c.get("st-suspects", {}).get("etat") == "sautee"
@@ -149,6 +149,8 @@ verifier("chaîne : st-ocr-jour (tâche de jour) non jugée le matin, jamais « 
 c = cn.juger_chaine(TS, VN, dict(MS, **{"st-ocr-jour": minuterie(T(16, 42))}), {}, EX + SAUTS_JOUR, T(18, 0))
 verifier("chaîne : st-ocr-jour non jugée le soir non plus", c.get("st-ocr-jour", {}).get("etat") == "non-jugee", c.get("st-ocr-jour"))
 verifier("nuits sautées : les sauts de JOUR de st-ocr-jour ne comptent pas comme des nuits", cn.nuits_sautees("st-ocr-jour", SAUTS_JOUR, MATIN) == 0)
+c = cn.juger_chaine(TS, VN, MS, {}, EX, MATIN)
+verifier("chaîne : lumiere-atmos (23:40, la veille au soir) non jugée le matin, jamais « pas lancée »", "lumiere-atmos" in VN and c.get("lumiere-atmos", {}).get("etat") == "non-jugee", c.get("lumiere-atmos"))
 # minuteries-finitions-20261229 : pistes-defaut-lot (05:25) et st-traduire-jour (de jour), installées le 29/12/2026, sous le même verrou
 verifier("verrou : durees-taches.py connaît pistes-defaut-lot et st-traduire-jour", "pistes-defaut-lot" in VN and "st-traduire-jour" in VN, VN)
 MP = dict(MS, **{"pistes-defaut-lot": minuterie(T(5, 27)), "st-traduire-jour": minuterie(T(14, 6, -1))})
@@ -179,7 +181,7 @@ MS2 = dict(MS, **{"integrite": minuterie(T(1, 15)), "sauvegarde-github": minuter
                   "bazarr-synchro-lot": minuterie(T(3, 5)), "remux-file": minuterie(T(3, 10)), "son-animation": minuterie(T(3, 21)),
                   "tests-nuit": minuterie(T(0, 6)), "skin-suivi": minuterie(T(5, 30)), "st-calage": minuterie(T(6, 20)),
                   # minuteries-finitions-20261229 : lot des pistes (05:25, jugé chaque nuit) et traduction de jour (dernier passage la veille à 14:05)
-                  "pistes-defaut-lot": minuterie(T(5, 27)), "st-traduire-jour": minuterie(T(14, 6, -1))})
+                  "pistes-defaut-lot": minuterie(T(5, 27)), "st-traduire-jour": minuterie(T(14, 6, -1)), "lumiere-atmos": minuterie(T(23, 42, -1))})
 EX2 = EX + [execu(t, T(3, 0), 60) for t in ("integrite", "sauvegarde-github", "config-restauration", "bazarr-synchro-lot", "remux-file", "son-animation",
                                              "tests-nuit", "skin-suivi", "st-calage")] + [execu("pistes-defaut-lot", T(5, 27), 420)]
 e = cn.juger(MS2, {}, {}, EX2 + H2[1:], [], MATIN, VN)
@@ -279,7 +281,7 @@ except ValueError:
     e = {}
 verifier("relevé : --simuler --json lisible, rien d'écrit", r.returncode == 0 and e.get("niveau") and not os.path.exists(DOSSIER), (r.returncode, r.stdout[:300], r.stderr[-300:]))
 verifier("relevé : les %d tâches de la chaîne passées, 2 conteneurs, vert" % len(cn.VERROU_SECOURS + cn.HORS_VERROU),
-         e.get("niveau") == "vert" and all(v["etat"] == "passee" for v in e.get("chaine", {}).values()) and len(e.get("chaine", {})) == len(cn.VERROU_SECOURS + cn.HORS_VERROU) == 19
+         e.get("niveau") == "vert" and all(v["etat"] == "passee" for v in e.get("chaine", {}).values()) and len(e.get("chaine", {})) == len(cn.VERROU_SECOURS + cn.HORS_VERROU) == 20
          and "2 conteneurs sains" in e.get("ligne", ""), e.get("ligne"))
 appels = open(DONNEES + ".appels").read()
 verifier("relevé : lecture seule (list-units, show, ps, inspect ; rien d'autre)",

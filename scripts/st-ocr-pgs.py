@@ -1290,9 +1290,23 @@ def traiter(ent, index, modele_sha, delai=None):
         sup = os.path.join(travail, "piste.sub" if genre == "vobsub" else "piste.sup")      # VobSub : mkvextract écrit piste.idx + piste.sub
         t0 = time.time()
         e_av = empreinte(ent["video"])
-        r = subprocess.run(["nice", "-n", "19", "ionice", "-c3", "mkvextract", ent["video"], "tracks", "%d:%s" % (ent["piste"]["id"], sup)],
-                           capture_output=True, text=True, timeout=delai or 3600)
-        if r.returncode not in (0, 1) or not os.path.exists(sup) or (genre == "vobsub" and not os.path.exists(sup[:-4] + ".idx")):
+        extraire = lambda src, tid: subprocess.run(["nice", "-n", "19", "ionice", "-c3", "mkvextract", src, "tracks", "%d:%s" % (tid, sup)],
+                                                   capture_output=True, text=True, timeout=delai or 3600)
+        extrait = lambda r: r.returncode in (0, 1) and os.path.exists(sup) and (genre != "vobsub" or os.path.exists(sup[:-4] + ".idx"))
+        r = extraire(ent["video"], ent["piste"]["id"])
+        if not extrait(r):
+            # st-ocr-mkv-abime-20270101 : MKV à la structure abîmée (01/01, Kuzco 2 : « données corrompues », code 2) : mkvextract refuse le
+            # fichier, mkvmerge le relit en se resynchronisant. Copie de CETTE piste seulement (ni image ni son, aucun réencodage) dans le dossier
+            # de travail, puis mkvextract sur cette copie. La vidéo n'est jamais écrite.
+            mks = os.path.join(travail, "piste.mks")
+            r0 = subprocess.run(["nice", "-n", "19", "ionice", "-c3", "mkvmerge", "-q", "-o", mks, "--no-video", "--no-audio", "--no-chapters",
+                                 "--no-attachments", "--no-global-tags", "-s", str(ent["piste"]["id"]), ent["video"]],
+                                capture_output=True, text=True, timeout=delai or 3600)
+            if r0.returncode in (0, 1) and os.path.exists(mks):
+                r = extraire(mks, 0)
+                if extrait(r):
+                    journal("  vidéo à la structure abîmée : piste relue par mkvmerge%s" % (" (parties illisibles sautées)" if r0.returncode == 1 else ""))
+        if not extrait(r):
             raise RuntimeError("mkvextract : code %d" % r.returncode)
         t1 = time.time()
         reps, q, brut = ocr_vobsub(sup[:-4] + ".idx", sup, travail) if genre == "vobsub" else ocr_sup(sup, travail)

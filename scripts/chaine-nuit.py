@@ -57,8 +57,9 @@ HORS_VERROU = ("sauvegarde", "sauvegarde-github", "config-restauration", "integr
 # durees-taches.py et ne comptent ni comme nuits sautées ni comme exécutions lentes.
 # minuteries-finitions-20261229 : pistes-defaut-lot (05:25 : jugée chaque nuit) et st-traduire-jour (10:05, 12:05, 14:05 : tâche de
 # JOUR, « non jugée » comme st-ocr-jour), installées le 29/12/2026.
+# lumiere-atmos (23:40, avant la chaîne : « non jugée » le matin elle aussi), installée le 02/01/2027.
 VERROU_SECOURS = ("st-traduire", "st-ocr", "bazarr-synchro-lot", "remux-file", "son-animation", "dv-cm", "tests-nuit", "pwa-garde",
-                  "skin-suivi", "st-calage", "st-suspects", "st-ocr-jour", "pistes-defaut-lot", "st-traduire-jour")
+                  "skin-suivi", "st-calage", "st-suspects", "st-ocr-jour", "pistes-defaut-lot", "st-traduire-jour", "lumiere-atmos")
 NOM_SUR = re.compile(r"^[A-Za-z0-9@_.:-]{1,120}$")
 
 

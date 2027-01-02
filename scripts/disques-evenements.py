@@ -645,17 +645,31 @@ def titres_arr(d, ms):
     return out
 
 
+def _videos_en_place(chemin):
+    """evenements-manquants-liens-20270102 : nombre de vidéos PRÉSENTES dans le dossier d'un titre (trois niveaux, comme l'empreinte),
+    liens compris SANS suivre leur cible : un lien vers le montage debrid vise le chemin des conteneurs (/mnt/debrid), absent de
+    l'hôte ; il est pourtant bien sur ce disque. La question du garde-fou est « est-ce le bon disque ? », pas « la cible répond-elle ? »."""
+    n = 0
+    for base, dirs, fichiers in os.walk(chemin):
+        if base[len(chemin):].count(os.sep) >= 3:
+            dirs[:] = []
+        dirs[:] = [x for x in dirs if not x.startswith(".")]
+        n += sum(1 for f in fichiers if f.lower().endswith(VIDEO) and os.path.lexists(os.path.join(base, f)))
+    return n
+
+
 def manquants(titres):
-    """-> (connus, manquants) : fichiers que Radarr et Sonarr disent avoir sur ce disque et qui n'y sont pas."""
+    """-> (connus, manquants) : fichiers que Radarr et Sonarr disent avoir sur ce disque et qui n'y sont pas. Un lien présent compte comme
+    présent, même si sa cible n'est visible que dans les conteneurs (evenements-manquants-liens-20270102, fausse alerte du 02/01/2027)."""
     connus = absents = 0
     for t in titres:
         if not t["connus"]:
             continue
         connus += t["connus"]
         if t["genre"] == "movie":
-            absents += 0 if os.path.exists(t["fichier"]) else 1
+            absents += 0 if os.path.lexists(t["fichier"]) else 1
         else:
-            vus = _empreinte_dossier(t["hote"])["n"] if os.path.isdir(t["hote"]) else 0
+            vus = _videos_en_place(t["hote"]) if os.path.isdir(t["hote"]) else 0
             absents += max(0, t["connus"] - vus)
     return connus, absents
 

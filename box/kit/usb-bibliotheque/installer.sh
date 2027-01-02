@@ -30,7 +30,7 @@ case $MODE in
   rssh "set -e; mkdir -p $B $D; chmod 700 $B; cp -a $P/sources.xml $B/; sqlite3 $P/Database/MyVideos131.db \".backup $B/MyVideos131.db\"; ls $D > $B/avant-usb.txt; echo sauvegarde $B"
   mkdir -p $PILE/sauvegardes/kodi-$TS-usb; chmod 700 $PILE/sauvegardes/kodi-$TS-usb
   rssh "cd $B && tar -cf - sources.xml MyVideos131.db" | tar -xf - -C $PILE/sauvegardes/kodi-$TS-usb
-  for f in disque_neuf.py question.py; do rssh "cat > $D/$f.new && chmod 755 $D/$f.new && mv -f $D/$f.new $D/$f" < $KIT/$f; done   # lumiere-20261227
+  for f in disque_neuf.py question.py etiquette.py; do rssh "cat > $D/$f.new && chmod 755 $D/$f.new && mv -f $D/$f.new $D/$f" < $KIT/$f; done   # lumiere-20261227
   rssh "cat > $D/usb-bibliotheque.py.new && chmod 755 $D/usb-bibliotheque.py.new && mv -f $D/usb-bibliotheque.py.new $D/usb-bibliotheque.py" < $KIT/usb-bibliotheque.py
   rssh "cat > /storage/.config/system.d/usb-bibliotheque.service" < $KIT/usb-bibliotheque.service
   rssh "python3 -m py_compile $D/usb-bibliotheque.py && rm -rf $D/__pycache__ && systemctl daemon-reload && systemctl enable --now usb-bibliotheque && sleep 2 && systemctl is-active usb-bibliotheque"
@@ -44,6 +44,6 @@ case $MODE in
   echo "appliqué ; retour : $0 --retour (sauvegarde $B)";;
 --retour)
   prendre
-  rssh "systemctl disable --now usb-bibliotheque; rm -f /storage/.config/system.d/usb-bibliotheque.service; systemctl daemon-reload; rm -rf $D/usb-bibliotheque.py $D/disque_neuf.py $D/question.py $D/question $D/__pycache__"
+  rssh "systemctl disable --now usb-bibliotheque; rm -f /storage/.config/system.d/usb-bibliotheque.service; systemctl daemon-reload; rm -rf $D/usb-bibliotheque.py $D/disque_neuf.py $D/question.py $D/etiquette.py $D/question $D/__pycache__"
   echo "service retiré (état et sauvegardes conservés dans $D)";;
 esac

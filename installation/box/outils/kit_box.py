@@ -724,7 +724,7 @@ def cmd_generer(conf_json, sortie):
     with open(os.path.join(CFG, "usb-bibliotheque", "usb-bibliotheque.py"), "w", encoding="utf-8") as f:
         f.write(usb)
     os.chmod(os.path.join(CFG, "usb-bibliotheque", "usb-bibliotheque.py"), 0o755)
-    for f in ("disque_neuf.py", "question.py"):   # lumiere-20261227 : question à l'écran pour un disque inconnu
+    for f in ("disque_neuf.py", "question.py", "etiquette.py"):   # lumiere-20261227 : question à l'écran pour un disque inconnu
         copier_propre(os.path.join(kit, "usb-bibliotheque", f), os.path.join(CFG, "usb-bibliotheque", f))
     copier_propre(os.path.join(kit, "usb-bibliotheque", "usb-bibliotheque.service"), os.path.join(CFG, "system.d", "usb-bibliotheque.service"))
     services = [("usb-bibliotheque.service", "multi-user.target.wants")]

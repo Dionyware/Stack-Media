@@ -2,6 +2,7 @@
 """Disques connus : uniquement ceux du service usb-bibliotheque (disques.json par UUID, etat.json par nom), lus et jamais écrits."""
 import json
 import os
+import subprocess
 
 import systeme as S
 
@@ -30,6 +31,26 @@ def connus():
     for nom in list(d.get("a_adopter") or []) + list(_lire("etat.json")):
         out.setdefault(nom, set())
     return {n: u for n, u in out.items() if not n.startswith(".")}      # dossiers d'essai cachés
+
+
+def copies(uuid):
+    """Ce volume est-il autorisé à recevoir les copies de la station ? Le choix est écrit par usb-bibliotheque.py, jamais ici."""
+    for nom in ("disques.json", "disques.json.bak"):
+        v = _lire(nom).get("volumes")
+        if isinstance(v, dict):
+            f = next((x for k, x in v.items() if uuid and k.casefold() == uuid.casefold()), None)
+            return isinstance(f, dict) and f.get("copies") is True
+    return False
+
+
+def regler_copies(uuid, oui):
+    """Demande au service d'écrire le choix. -> '' si c'est fait, sinon la raison."""
+    try:
+        r = subprocess.run(["python3", "-B", os.path.join(DOSSIER, "usb-bibliotheque.py"), "copies", uuid, "oui" if oui else "non"], capture_output=True, text=True, timeout=90)
+        d = json.loads(r.stdout.splitlines()[-1])
+        return "" if d["fait"] is True else str(d["raison"])
+    except (OSError, ValueError, KeyError, TypeError, IndexError, subprocess.SubprocessError):
+        return "le service des disques de la box n'a pas répondu, ou est trop ancien"
 
 
 def debranches(presents=None):

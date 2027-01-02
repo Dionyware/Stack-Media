@@ -211,7 +211,7 @@ Tableau complet : [docs/automatisations.md](docs/automatisations.md).
 <summary><b>Surveillance, tests et sauvegardes</b></summary>
 
 - Un tableau de bord Homepage et des notifications ntfy.
-- Des tests hors ligne chaque nuit, en bac à sable : 304 séries le 02/01/2027, dont 303 vertes. La dernière, `listes-regles`, compare le classement des versions des films de la maison d'origine à une liste de suivi : 2 films n'y figuraient pas encore.
+- Des tests hors ligne chaque nuit, en bac à sable : 310 séries, toutes vertes pour la 1.0.1 (02/01/2027), dont deux rejouées après correction.
 - Un contrôle de bout en bout chaque matin.
 - Des sauvegardes relues chaque nuit, et la pile entière reconstruite chaque semaine dans un bac isolé.
 - Une partie des unités systemd en bac à sable : l'état exact est dans [« Limites et avertissement »](#limites-et-avertissement).
@@ -374,8 +374,9 @@ Le détail est dans [docs/installation.md](docs/installation.md).
 - [`box/kit/plugin.video.mes.demandes/mes_sagas.py`](box/kit/plugin.video.mes.demandes/mes_sagas.py) : sagas ;
 - [`box/kit/service.reperes.saut/`](box/kit/service.reperes.saut/CREDITS.txt) : question « Ton avis ? » en fin de film ([`note_fin.py`](box/kit/service.reperes.saut/resources/lib/note_fin.py)), fenêtres du bouton « Aller à la scène » ([`saut.py`](box/kit/service.reperes.saut/resources/lib/saut.py)), position rendue après une coupure de courant ([`coupure.py`](box/kit/service.reperes.saut/resources/lib/coupure.py)) ;
 - [`scripts/reperes/mkv_index.py`](scripts/reperes/mkv_index.py) et une partie de [`scripts/reperes/reperes_lib.py`](scripts/reperes/reperes_lib.py) : recherche des scènes cachées ;
-- [`box/kit/plugin.video.mes.disques/systeme.py`](box/kit/plugin.video.mes.disques/systeme.py) : éjection et place des disques ;
-- [`scripts/fonctions/calendrier.py`](scripts/fonctions/calendrier.py) : rappel de la veille et agenda « Mes suivis ».
+- [`box/kit/plugin.video.mes.disques/systeme.py`](box/kit/plugin.video.mes.disques/systeme.py) : éjection et place des disques ; [`seul.py`](box/kit/plugin.video.mes.disques/seul.py) et [`sante.py`](box/kit/plugin.video.mes.disques/sante.py) : films présents sur un seul disque, santé des disques ;
+- [`scripts/fonctions/calendrier.py`](scripts/fonctions/calendrier.py) : rappel de la veille et agenda « Mes suivis » ;
+- [`scripts/qualite/atmos_oamd.py`](scripts/qualite/atmos_oamd.py) : position des sons Atmos (format étudié dans truehdd et oamd, par Rainbaby, licence Apache 2.0).
 
 ## License
 

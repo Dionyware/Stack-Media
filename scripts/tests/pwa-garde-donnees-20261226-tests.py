@@ -5,7 +5,7 @@ Deux cas : un journal changé par un VRAI client seulement (aucune ligne « essa
 une ligne illisible, un fichier non JSONL ou une écriture non expliquée -> le défaut reste grave. Plus : versions.py marque « essai » ses lignes
 écrites pendant une requête d'essai. Hors réseau, dossiers temporaires seulement.
 usage : python3 -I pwa-garde-donnees-20261226-tests.py [dossier scripts] [dossier app]"""
-import ast, json, os, sys, tempfile, threading, time
+import ast, json, os, re, sys, tempfile, threading, time
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 A = [a for a in sys.argv[1:] if not a.startswith("--")]
@@ -74,6 +74,31 @@ o = C.trier_donnees({"donnees_modifiees": ["ma-liste.json", "mobile/lectures.jso
 verifier("ma-liste.json reste grave, lectures.jsonl (date epoch, vrai client) en information",
          o["donnees_modifiees"] == ["ma-liste.json"] and [x["fichier"] for x in o.get("donnees_vrai_client") or []] == ["mobile/lectures.jsonl"], o)
 
+# cas 7 (02/01/2027) : tickets de « Choisir la version ». Déposé avant l'essai et suivi par la station pendant l'essai -> information ; tout autre -> grave
+os.makedirs(T + "/versions/file")
+TK = "versions/file/20270102-040659-acheebb.json"
+suivi = {"id": "20270102-040659-acheebb", "quand": int(debut) - 5000, "maj": int(debut) + 30, "etat": "fini", "titre": "Titre d'essai"}
+
+
+def ticket(t, inexpliquees=0, rel=TK):
+    with open(os.path.join(T, rel), "w", encoding="utf-8") as f:
+        f.write(t if isinstance(t, str) else json.dumps(t))
+    return C.trier_donnees({"donnees_modifiees": [rel], "ecritures_non_expliquees": inexpliquees}, debut, T)
+
+
+o = ticket(suivi)
+verifier("ticket d'avant l'essai, mis à jour par la station : information, plus grave", o["donnees_modifiees"] == []
+         and [x["fichier"] for x in o.get("donnees_station") or []] == [TK] and o["donnees_station"][0]["etat"] == "fini", o)
+for nom, t, n in (("déposé pendant l'essai", dict(suivi, quand=int(debut) + 10), 0), ("marqué « essai »", dict(suivi, essai=True), 0),
+                  ("marqué « simulation »", dict(suivi, simulation=True), 0), ("illisible", "{abîmé", 0), ("qui n'est pas un objet", "[]", 0),
+                  ("sans date de dépôt", {k: v for k, v in suivi.items() if k != "quand"}, 0), ("à date écrite en texte", dict(suivi, quand="hier"), 0),
+                  ("changé sans nouvelle date de la station", dict(suivi, maj=int(debut) - 100), 0), ("avec une écriture non expliquée", suivi, 1)):
+    o = ticket(t, n)
+    verifier("ticket %s : le défaut reste grave" % nom, o["donnees_modifiees"] == [TK] and not o.get("donnees_station"), o)
+ticket(suivi)
+o = C.trier_donnees({"donnees_modifiees": ["ma-liste.json", TK], "ecritures_non_expliquees": 0}, debut, T)
+verifier("ticket suivi par la station et ma-liste.json changés ensemble : ma-liste.json reste grave", o["donnees_modifiees"] == ["ma-liste.json"] and len(o.get("donnees_station") or []) == 1, o)
+
 # versions.py : une ligne écrite pendant une requête d'essai porte « essai »: true, les autres non
 src = open(APP + "/versions.py", encoding="utf-8").read()
 fn = [ast.get_source_segment(src, n) for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == "journaliser"][0]
@@ -90,6 +115,7 @@ verifier("versions.py : ligne d'une requête d'essai marquée essai, ligne d'un 
 
 # pwa-qualite.py : l'information est écrite au rapport sans compter comme grave
 q = open(SCRIPTS + "/pwa-qualite.py", encoding="utf-8").read()
+verifier("pwa-qualite.py : donnees_station -> gravité « information »", re.search(r'serveur\.get\("donnees_station"\)\:.*?gravite="information"', q, re.S))
 verifier("pwa-qualite.py : donnees_vrai_client -> gravité « information »", 'serveur.get("donnees_vrai_client")' in q and 'gravite="information"' in q)
 print("pwa-garde-donnees-20261226 : %d ok, %d échec(s)" % (ok, ko))
 sys.exit(1 if ko else 0)

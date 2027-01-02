@@ -10,6 +10,13 @@ ConditionPathExists=/srv/media-stack/scripts/st-ocr-pgs.py
 
 [Service]
 Type=oneshot
+# st-ocr-mkv-abime-20270101 : garde des disques (scripts/disques-veille.py, comme media-remux-file et media-anime) : passage SAUTÉ, ni échec
+# ni alerte, si le Trident ou le pool est démonté, illisible, en incident ou en QUARANTAINE (01/01 : film en quarantaine, code 5 à 17:00).
+# « + » : la garde voit le vrai système. Journal : la sortie du script est écrite au niveau « notice », sinon écartée par
+# media-.service.d/10-journal-sobre.conf (LogLevelMax=notice) ; le 01/01 la cause de l'échec n'était pas dans le journal.
+ExecCondition=+/usr/bin/python3 -I /srv/media-stack/scripts/disques-veille.py --garde trident
+ExecCondition=+/usr/bin/python3 -I /srv/media-stack/scripts/disques-veille.py --garde pool
+SyslogLevel=notice
 # un fichier à la fois ; s'arrête si la box lit ou répond mal (code 3), si la station est chargée (4), à 07:00 ou au plafond ; ni écriture dans la bibliothèque, ni réseau pour l'OCR
 # planning-nuit-20261228 : verrou commun de nuit /run/media-nuit-gpu.lock (tâches GPU et gros lecteurs, une à la fois).
 # flock attend au plus 2400 s ; s'il n'a pas le verrou : code 75 = passage sauté sans échec (repris la nuit suivante),

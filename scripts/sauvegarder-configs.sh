@@ -49,6 +49,9 @@ EXCL=(
   # socle-20261224 (constat 3) : lien ABSOLU config/samba/library -> /srv-media (déplacement WD) : refusé par l'essai de restauration
   # (« lien hors arbre », contrôle de sûreté gardé) ; il est recréé par /etc/tmpfiles.d/media-liens-compat.conf (archivé) et listé au manifeste
   --exclude='/samba/library'
+  # dv-atmos-station-20261231 : courbes et positions précalculées (≈ 3 Mo par film, refaites par scripts/qualite/lumiere-atmos.py) :
+  # données régénérables de la médiathèque, ni dans l'archive de configuration ni, par elle, dans les Releases GitHub de 04:55
+  --exclude='/demandes/data/qualite/lumiere-atmos/'
 )
 # socle-20261224 (constat 7) : captures d'écran des chantiers (plan/**/captures, 800 Mo, incompressibles, hors git) : sorties de l'archive
 # chiffrée de nuit ; copie MIROIR sur le pool (autre disque que l'original), ajouts seulement, jamais de suppression : $DEST/captures-plan/

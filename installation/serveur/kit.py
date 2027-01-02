@@ -1272,6 +1272,9 @@ PROPRES_STATION = {
     "media-demandes-hote-etat.timer": "budget des indexeurs pour la page : dépend de la file de qualité (scripts/qualite), pas encore essayée ailleurs",
     "media-disques-releve.timer": "espace des disques d'archives (Trident) et du pool de la station d'origine",
     "media-disques-veille.service": "veille des disques d'archives (Trident) et du pool de la station d'origine",
+    # dv-atmos-station-20261231 (31/12/2026) : courbe de lumière Dolby Vision et positions Atmos, lues la nuit sur les films
+    "media-lumiere-atmos.timer": "lumière Dolby Vision et positions Atmos (dv-atmos-station-20261231) : outil dovi_tool x86-64 non publié, pas installée, pas encore essayée hors de la station",
+    "media-lumiere-atmos.service": "lumière Dolby Vision et positions Atmos (dv-atmos-station-20261231) : lancé par sa minuterie, même raison",
     "media-dv-cm.timer": "inventaire Dolby Vision CM 2.9 / 4.0 (chantier du 24/12) : outil dovi_tool x86-64 non publié, pas encore essayé hors de la station",
     "media-ecoute-langues.timer": "langue entendue : service vocal local de la station d'origine",
     "media-ecran-noir.timer": "garde « écran noir » du téléviseur de la maison d'origine",

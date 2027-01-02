@@ -189,7 +189,7 @@ class Generation(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(cfg, "wifi-watch.sh")))   # câble : pas de wifi-watch
         usb = open(os.path.join(cfg, "usb-bibliotheque/usb-bibliotheque.py")).read()
         self.assertIn("smb://192.168.1.20/media/movies/", usb)
-        for f in ("disque_neuf.py", "question.py"):
+        for f in ("disque_neuf.py", "question.py", "etiquette.py"):
             self.assertTrue(os.path.isfile(os.path.join(cfg, "usb-bibliotheque", f)), f)
 
     def test_qui_regarde(self):

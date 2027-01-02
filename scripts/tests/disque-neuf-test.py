@@ -21,7 +21,7 @@ XBMCGUI = '''import json, os, time
 from xbmc import S, sc
 class Window:
     def __init__(self, i): pass
-    def getProperty(self, k): return sc().get("propriete", "")
+    def getProperty(self, k): return sc().get("enfant" if k == "QuiRegarde.Enfant" else "propriete", "")
     def setProperty(self, k, v): pass
     def clearProperty(self, k): pass
 def jouer(genre, titre, options, autoclose, pre):
@@ -29,7 +29,7 @@ def jouer(genre, titre, options, autoclose, pre):
     with open(S + ".vu", "a") as f: f.write(json.dumps([genre, titre, options, pre]) + "\\n")
     rep = s["reponses"].get(genre) if genre == "liste" else s["reponses"].get(titre, s["reponses"].get("type"))
     if rep == "auto":                       # fermeture automatique : Kodi peut rendre la présélection
-        time.sleep(autoclose / 1000); return pre if genre == "liste" else 0
+        time.sleep(autoclose / 1000); return pre if genre == "liste" else max(pre, 0)
     if rep == "attendre":                   # reste ouverte jusqu'à Dialog.Close
         fin = time.time() + 8
         while time.time() < fin and not os.path.exists(S + ".fermer"): time.sleep(.05)
@@ -88,12 +88,14 @@ class Arret(BaseException):
 
 class Banc:
     """Une fausse box : /var/media, profil, base, service. disque(label, uuid, fichiers) monte ; retirer(label) démonte."""
+    noms = False
+    copies_libre = 1 << 62      # question des copies : jamais ici (copies-question-test.py s'en charge)
     def __init__(self, source=None, delai=None):
         self.t = tempfile.mkdtemp(prefix='disque-neuf-'); t = self.t
         self.media, self.cfg, self.profil = t + '/media', t + '/cfg', t + '/profiles/home'
         for d in (self.media, self.cfg, self.profil + '/Database', t + '/uuid', t + '/faux', t + '/hors'):
             os.makedirs(d)
-        for f in ('usb-bibliotheque.py', 'disque_neuf.py', 'question.py'):
+        for f in ('usb-bibliotheque.py', 'disque_neuf.py', 'question.py', 'etiquette.py'):
             shutil.copy(KIT + '/' + f, self.cfg)
         if source:
             open(self.cfg + '/usb-bibliotheque.py', 'w').write(source)
@@ -151,7 +153,8 @@ class Banc:
         os.environ.update(env); sys.modules.pop('disque_neuf', None); sys.path[:] = [p for p in sys.path if 'disque-neuf-' not in p]
         sp = importlib.util.spec_from_file_location('usbb', self.cfg + '/usb-bibliotheque.py'); m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
         m.RPC = ('127.0.0.1', self.kodi.port); m.MOUNTINFO, m.PAR_UUID, m.KODI_SEND = self.t + '/mountinfo', self.t + '/uuid', self.t + '/kodi-send'
-        m.SONDAGE, m.QUESTION_SONDAGE, m.QUESTION_ACCUSE = .03, .05, 3
+        m.SONDAGE, m.QUESTION_SONDAGE, m.QUESTION_ACCUSE = .03, .05, 3; m.RUN_COPIES, m.COPIES_LIBRE = self.t + '/run', self.copies_libre
+        if self.noms: sys.modules.pop('etiquette', None); m.etiquettes().verifier = lambda *a: None      # les questions de nom peuvent se poser ; vrai contrôle et vrai renommage : disques-noms-test.py
         self.stop = False; self.tours = 0
         def dormir(x):
             self.tours += 1
@@ -316,7 +319,7 @@ class Service(unittest.TestCase):
         self.assertEqual((b.chemins(), b.envois()), ({'M/Mes films/': ('movies', 0), 'M/Mes séries/': ('tvshows', 0)}, 0))
 
     def test_question_choix_garde_et_rebranchement(self):
-        b = self.banc(); b.scenario(reponses={'liste': 'defaut', 'type': 1})
+        b = self.banc(); b.noms = True; b.scenario(reponses={'liste': 'defaut', 'type': 1})
         b.disque('Été 1', 'E1', VRAC + ['Archives/vieux.mkv', 'Photos/IMG_1.mov'] + [f'Mes films/{t} (2001).mkv' for t in 'ABCD'])
         avant = sorted((r, tuple(d), tuple(f), os.stat(r).st_mtime_ns) for r, d, f in os.walk(b.media + '/Été 1'))
         b.demarrer(); b.attendre('scan terminé')
@@ -328,14 +331,17 @@ class Service(unittest.TestCase):
         self.assertEqual((b.chemins(), sorted(b.scans())), (att, sorted(att)))
         self.assertEqual(avant, sorted((r, tuple(d), tuple(f), os.stat(r).st_mtime_ns) for r, d, f in os.walk(b.media + '/Été 1')))
         x = open(b.profil + '/sources.xml').read(); self.assertIn('USB Été 1 – Vrac (Séries)', x); self.assertNotIn('Archives', x)
-        # même volume, autre nom de montage : choix retrouvé, sans question
-        b.retirer('Été 1'); b.attendre('disque retiré'); b.disque('Autre', 'E1'); b.attendre('scan terminé', 2)
-        self.assertEqual({k for k in b.chemins() if k.startswith('Autre')}, {'Autre/Mes films/', 'Autre/Vrac/'}); self.assertEqual(b.envois(), 1)
+        # même volume, autre nom de montage : rien n'est indexé en double (disques-noms-20261230 ; avant, ses vidéos revenaient une seconde fois, sans les « vu »)
+        b.retirer('Été 1'); b.attendre('disque retiré'); b.disque('Autre', 'E1'); b.attendre('le disque garde son nom'); b.tourner()
+        self.assertEqual((b.chemins(), b.envois(), len(b.scans())), (att, 2, 2)); self.assertIn('Lui remettre ce nom ?', b.fenetres()[-1][1])
+        # revenu sous son nom : choix retrouvé, sans question
+        b.retirer('Autre'); b.attendre('disque retiré', 2); b.disque('Été 1', 'E1'); b.attendre('scan terminé', 2); self.assertEqual((b.chemins(), b.envois()), (att, 2))
+        b.retirer('Été 1'); b.attendre('disque retiré', 3)
         # autre volume, même nom : question
-        b.disque('Été 1', 'E2', ['Trucs/Heat.mkv'] + ep('Trucs', 'Lost', 1)); b.attendre('question posée', 2)
+        b.disque('Été 1', 'E2', ['Trucs/Heat.mkv'] + ep('Trucs', 'Lost', 1)); b.attendre('question posée', 3)
 
     def test_deja_connu_par_nom_puis_autre_disque_de_meme_nom(self):
-        b = self.banc(); json.dump({'Nouveau nom': {'sources': []}}, open(b.cfg + '/etat.json', 'w')); b.scenario(reponses={'liste': 'retour', 'type': 'retour'})
+        b = self.banc(); b.noms = True; json.dump({'Nouveau nom': {'sources': []}}, open(b.cfg + '/etat.json', 'w')); b.scenario(reponses={'liste': 'retour', 'type': 'retour'})
         b.disque('Nouveau nom', 'N1', VRAC); b.demarrer(); b.attendre('scan terminé'); self.assertEqual(b.envois(), 0)
         b.retirer('Nouveau nom'); b.attendre('disque retiré'); b.disque('Nouveau nom', 'N2', VRAC); b.attendre('sans réponse')
         b.retirer('Nouveau nom'); b.attendre('disque retiré', 2); b.disque('Nouveau nom', 'N1'); b.attendre('scan terminé', 2); self.assertEqual(b.envois(), 1)

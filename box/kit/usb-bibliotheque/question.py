@@ -1,6 +1,8 @@
 # question.py : fenêtre « disque neuf » de usb-bibliotheque, lancée dans Kodi par RunScript(<ce fichier>,<jeton>).
 # Fenêtres standard de Kodi (xbmcgui.Dialog, fenêtre « selectdialog ») : aucun lien avec un habillage. N'écrit que question/accuse.json et
 # question/reponse.json à côté de lui ; ne touche ni au disque, ni à la base, ni aux réglages.
+# Trois questions : que faut-il ajouter (disque neuf) ; le nom du disque (`genre` « nom » : etiquette.py fait le travail, pas ce fichier) ;
+# recevoir ou non les copies de la station (`genre` « copies » : « Non » en premier et choisi d'avance).
 # Se ferme seule : lecture démarrée, profil changé, disque retiré, ou sans réponse après DELAI_S. Dans tous ces cas, rien n'est ajouté.
 import json, os, sys, threading, time
 import xbmc, xbmcgui
@@ -27,6 +29,8 @@ class Garde(threading.Thread):
         if xbmc.Player().isPlaying():
             return 'lecture'
         if xbmc.getInfoLabel('System.ProfileName') != self.dem['profil']:
+            return 'profil'
+        if self.dem.get('genre') == 'copies' and xbmcgui.Window(10000).getProperty('QuiRegarde.Enfant'):
             return 'profil'
         if not os.path.isdir(self.dem['chemin']) or not os.listdir(self.dem['chemin']):
             return 'debranche'
@@ -58,6 +62,12 @@ def demander(dem, garde):
         r = ouvrir(int(delai * 1000))
         return None if garde.raison or time.monotonic() - debut >= delai - 0.5 else r
 
+    if dem.get('genre') == 'nom':     # deux lignes : renommer, ou laisser ; ni présélection, ni réponse par défaut
+        n = montrer(lambda ms: dlg.select(dem['titre'], lignes, autoclose=ms))
+        return (garde.raison or 'sans-reponse' if n is None or n < 0 else 'ok' if n == 0 else 'refus'), {}
+    if dem.get('genre') == 'copies':  # ligne 0 : non ; ligne 1 : oui. Fermée seule, même si Kodi rend la présélection : sans réponse, donc non
+        n = montrer(lambda ms: dlg.select(dem['titre'], lignes, autoclose=ms, preselect=0))
+        return (garde.raison or 'sans-reponse' if n is None or n < 0 else 'ok' if n == 1 else 'refus'), {}
     if len(lignes) == 1 and lignes[0]['coche'] and not lignes[0]['sur']:
         pris = [0]                    # un seul dossier, douteux : la seule question utile est son type
     else:
