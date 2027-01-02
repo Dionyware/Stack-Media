@@ -111,10 +111,14 @@ function rendreTV(d){
     <div class="tv-pistes">${L.audio.length>1?`<label>Langue (piste audio)<select data-tvs="audio">${opt(L.audio,L.audio_actuel)}</select></label>`:""}
       ${L.soustitres.length?`<label>Sous-titres<select data-tvs="soustitres">${opt(L.soustitres,L.st_actuel,true)}</select></label>`:""}</div>`;
 }
+/* rien au repos (29/12) : page masquée, ni lecture ni réarmement ; reprise au retour si le panneau est ouvert */
 async function majTV(){
-  try{rendreTV(await j("/w/tv/etat"))}catch(e){rendreTV({joignable:false,message:"Service injoignable"})}
+  clearTimeout(tvT);if(document.hidden)return;
+  let d;try{d=await j("/w/tv/etat")}catch(e){d={joignable:false,message:"Service injoignable"}}
+  if(document.hidden)return;rendreTV(d);
   clearTimeout(tvT);if(D.open)tvT=setTimeout(majTV,ETAT&&ETAT.lecture?4000:10000);
 }
+document.addEventListener("visibilitychange",()=>{if(document.hidden)clearTimeout(tvT);else if(D.open)majTV()});
 function ouvrirTV(){if(!D.open)D.showModal();majTV()}
 pastille.onclick=()=>(window.ouvrirRC||ouvrirTV)();
 D.addEventListener("close",()=>clearTimeout(tvT));
@@ -181,9 +185,18 @@ document.head.insertAdjacentHTML("beforeend",`<style>body.box-absente .tv-bt,bod
 #box-retour.box-pastille{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:4px 6px 4px 14px;border-radius:999px;background:var(--s1);border:1px solid var(--s3);font-size:14px;color:var(--t2)}
 #box-retour.box-pastille span{display:flex;align-items:center;gap:8px}#box-retour.box-pastille small{padding:0 10px;color:var(--t3)}
 #box-retour.box-pastille button{min-height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--s3);background:var(--s2);color:var(--t1);font:inherit;font-size:14px}</style>`);
-/* état discret de la pastille (box qui lit), toutes les 60 s seulement quand la page est visible */
-async function sonde(){if(document.visibilityState==="visible"&&!D.open){try{const d=await j("/w/tv/etat");pastille.classList.toggle("lit",!!(d&&d.lecture));absence(d)}catch(e){}}setTimeout(sonde,60000)}
+/* état discret de la pastille (box qui lit). Rien au repos (29/12) : plus de minuteur. Lu à l'ouverture, au retour dans l'application, et au
+   premier geste (toucher, touche du clavier) quand la dernière lecture a plus de 60 s : la page ne demande rien tant qu'on ne s'en sert pas. */
+let sondeT=0,sondeOcc=false;
+async function sonde(){
+  if(document.hidden||D.open||sondeOcc)return;sondeOcc=true;sondeT=Date.now();
+  try{const d=await j("/w/tv/etat"),lit=!!(d&&d.lecture);if(pastille.classList.contains("lit")!==lit)pastille.classList.toggle("lit",lit);absence(d)}catch(e){}
+  sondeOcc=false;
+}
+const auGeste=f=>["pointerdown","keydown"].forEach(t=>addEventListener(t,f,{capture:true,passive:true}));
 setTimeout(sonde,1500);
+document.addEventListener("retour-app",sonde);
+auGeste(()=>{if(Date.now()-sondeT>60000)sonde()});
 
 /* ---------- aide : dans tv_aide.js, au second paquet (28/12, premier paquet sous 165 Ko compressés) ; même code. Le bouton d'aide de l'en-tête
    et la ligne qui propose l'aide au premier passage restent ici ; touchés avant l'arrivée du second paquet, l'aide s'ouvre dès qu'il est là (bouchons.js). */
@@ -191,14 +204,20 @@ const ouvrirAide=o=>window.ouvrirAide(o);
 window.tvInterne={stock};
 const haut=document.querySelector("header .haut");
 if(haut){const a=document.createElement("button");a.type="button";a.className="lien";a.id="b-aide";a.innerHTML=ic("circle-help");a.title="Aide et nouveautés";a.setAttribute("aria-label","Aide : premiers pas et quoi de neuf");a.onclick=()=>window.ouvrirAide("pas");haut.appendChild(a)}
-/* V1-06 : bandeau discret quand le quota horaire d'un indexeur est atteint (vérifié au chargement puis toutes les 5 min, page visible) */
+/* V1-06 : bandeau discret quand le quota horaire d'un indexeur est atteint. Rien au repos (29/12) : vérifié au chargement, au retour dans
+   l'application et au premier geste quand la dernière vérification a plus de 5 min ; le bandeau n'est réécrit que si son texte change. */
+let quotaT=0,quotaOcc=false;
 async function quota(){
-  if(document.visibilityState==="visible"){try{const d=await j("/w/quota");let b=document.getElementById("quota-bandeau");
-    if(d&&d.message){if(!b){const m=document.querySelector("main");if(m){m.insertAdjacentHTML("afterbegin",'<div id="quota-bandeau" role="status" style="background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin:10px 0 0;font-size:14px;color:var(--dim)"></div>');b=document.getElementById("quota-bandeau")}}if(b)b.innerHTML=ic("hourglass","l")+" "+esc(d.message)}
-    else if(b)b.remove()}catch(e){}}
-  setTimeout(quota,300000);
+  if(document.hidden||quotaOcc)return;quotaOcc=true;quotaT=Date.now();
+  try{const d=await j("/w/quota");let b=document.getElementById("quota-bandeau");
+    if(d&&d.message){if(!b){const m=document.querySelector("main");if(m){m.insertAdjacentHTML("afterbegin",'<div id="quota-bandeau" role="status" style="background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin:10px 0 0;font-size:14px;color:var(--dim)"></div>');b=document.getElementById("quota-bandeau")}}
+      const h=ic("hourglass","l")+" "+esc(d.message);if(b&&b.dataset.h!==h){b.dataset.h=h;b.innerHTML=h}}
+    else if(b)b.remove()}catch(e){}
+  quotaOcc=false;
 }
 setTimeout(quota,1500);
+document.addEventListener("retour-app",quota);
+auGeste(()=>{if(Date.now()-quotaT>300000)quota()});
 /* bandeau « Nouveautés » une seule fois par nouvelle entrée ; « Premiers pas » ouvert d'office à la toute première visite */
 (async()=>{
   /* lot « erreurs et mots » (V1) : rien ne s'ouvre sans geste. Au premier passage, l'aide est PROPOSÉE par une ligne, et seulement

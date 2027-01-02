@@ -289,7 +289,7 @@ neuf(); N.garder({"profil": "adulte2", "tmdb": 438631, "etoiles": 5, "titre": "D
 class Boucle(V.Moniteur):
     def abortRequested(self): tours.append(1); E.avance += 100; return len(tours) > 3
 V.Moniteur, vrai = Boucle, V.Moniteur; V.main(); V.Moniteur = vrai
-ok(note("adulte2") == 5 and any("service démarré (1.4.0)" in j for j in E.journal), "la boucle du service renvoie les notes gardées")
+ok(note("adulte2") == 5 and any("service démarré (%s)" % ET.parse(AD + "/addon.xml").getroot().get("version") in j for j in E.journal), "la boucle du service renvoie les notes gardées")
 
 # ------------------------------------------------------------------ station : route /api/noter
 neuf(); c = {"type": "movie", "tmdb": 1, "etoiles": 4, "source": "Kodi", "kodi": True}

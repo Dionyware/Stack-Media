@@ -1,0 +1,52 @@
+[Unit]
+Description=Demandes de scan Kodi ciblé (disque branché ou revenu, épisodes réimportés) : un dossier à la fois, box au repos (kodi-scans-demandes-20261230)
+Documentation=file:///srv/media-stack/plan/kodi-scans-demandes-20261230/FONCTIONNEMENT.md
+After=media-stack.service docker.service
+OnFailure=media-notifier-echec@%n.service
+# Lancé par media-kodi-scans.path (demande déposée) et media-kodi-scans.timer (repli) ; Type=oneshot : un seul passage à la fois.
+# Plusieurs demandes déposées d'affilée ne doivent pas mettre l'unité en « start-limit-hit ».
+StartLimitIntervalSec=0
+# Pas de garde « disques présents » (ExecCondition de disques-veille) : le script la fait lui-même, disque par disque ; un disque absent ne
+# doit pas retenir les demandes des autres.
+# Retour : scripts/kodi-scans-demandes-installer.sh --retour
+
+[Service]
+Type=oneshot
+ExecCondition=/srv/media-stack/scripts/box-absence-condition.sh %N
+ExecStart=/usr/bin/python3 -I /srv/media-stack/scripts/kodi-scans-demandes.py --appliquer
+# SIGTERM -> sortie 143, KODI-VERROU rendu : un arrêt voulu n'est pas un échec (30-echecs-20261222).
+SuccessExitStatus=143
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=300M
+# 15 min de budget, plus la fin du dossier en cours (appels bornés).
+TimeoutStartSec=30min
+StandardOutput=null
+StandardError=journal
+SyslogLevel=notice
+# Bac à sable : celui de media-kodi-biblio (50-durcissement-20261224). Écrit seulement KODI-VERROU (racine de la pile), les réponses, /run.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/media-stack /var/lib/media-disques/scans-kodi
+ProtectHome=yes
+# InaccessiblePaths= : dossiers propres à la station d'origine, retirés de la copie publique (à adapter chez soi si besoin)
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressAllow=localhost 10.0.0.0/24 172.31.90.0/24
+IPAddressDeny=any
+CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER CAP_FSETID CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH
+RuntimeDirectory=media-kodi-scans media-verrous
+RuntimeDirectoryPreserve=yes

@@ -1,0 +1,10 @@
+[Unit]
+Description=Repli de media-kodi-scans.path : demandes reportées (lecture, box occupée, disque absent) reprises toutes les 5 min (kodi-scans-demandes-20261230)
+
+[Timer]
+OnBootSec=6min
+OnUnitInactiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

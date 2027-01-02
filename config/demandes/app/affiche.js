@@ -152,17 +152,24 @@ async function une(){
     joue.add(cle);
     const v=document.createElement("video");v.className="af-video";v.muted=true;v.defaultMuted=true;v.playsInline=true;v.setAttribute("playsinline","");v.loop=false;v.preload="none";
     v.setAttribute("aria-hidden","true");v.src=`/w/recap/ba/${+t}.mp4`;
-    v.addEventListener("playing",()=>v.classList.add("af-on"),{once:true});v.addEventListener("error",()=>liberer(),{once:true});v.addEventListener("ended",()=>fin(),{once:true});
-    box.appendChild(v);v.play().catch(()=>liberer());
-    stop=setTimeout(fin,30000);
+    v.addEventListener("playing",()=>v.classList.add("af-on"),{once:true});v.addEventListener("error",()=>visible(liberer),{once:true});v.addEventListener("ended",()=>visible(fin),{once:true});
+    box.appendChild(v);v.play().catch(()=>visible(liberer));
+    reste=30000;armerStop();
     if(vu)vu.disconnect();vu=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting&&!document.hidden&&!couvert())v.play().catch(()=>{});else v.pause()}),{threshold:.25});vu.observe(v);
   },2000);
 }
-let stop=null;const joue=new Set();
+/* rien au repos (29/12) : page masquée, la lecture est déjà en pause (surveiller) ; les 30 s ne s'écoulent plus et rien n'est retiré de la page
+   avant le retour : le compte reprend où il en était, et ce qui devait être fait (fondu, retrait) l'est à ce moment-là. */
+let stop=null,reste=0,stopA=0,du=null;const joue=new Set();
+const visible=f=>{if(document.hidden)du=f;else f()};
+function armerStop(){clearTimeout(stop);stopA=Date.now();stop=setTimeout(()=>{reste=0;visible(fin)},reste)}
 const couvert=()=>!!document.querySelector("dialog[open], #recap:not([hidden])");
-function liberer(){clearTimeout(stop);if(vu){vu.disconnect();vu=null}document.querySelectorAll("#d-une .af-video").forEach(v=>{try{v.pause();v.removeAttribute("src");v.load()}catch(e){}v.remove()})}
-function fin(){const v=$("#d-une .af-video");if(!v)return liberer();v.classList.remove("af-on");setTimeout(liberer,1300)}   /* fondu vers l'image */
-function surveiller(){const v=$("#d-une .af-video");if(!v)return;if(document.hidden||couvert())v.pause();else v.play().catch(()=>{})}
+function liberer(){clearTimeout(stop);stop=null;reste=0;du=null;if(vu){vu.disconnect();vu=null}document.querySelectorAll("#d-une .af-video").forEach(v=>{try{v.pause();v.removeAttribute("src");v.load()}catch(e){}v.remove()})}
+function fin(){const v=$("#d-une .af-video");if(!v)return liberer();v.classList.remove("af-on");setTimeout(()=>visible(liberer),1300)}   /* fondu vers l'image */
+function surveiller(){
+  if(document.hidden){if(stop&&reste>0){clearTimeout(stop);stop=null;reste=Math.max(0,reste-(Date.now()-stopA))}}
+  else{const f=du;du=null;if(f)return f();if(reste>0&&!stop&&$("#d-une .af-video"))armerStop()}
+  const v=$("#d-une .af-video");if(!v)return;if(document.hidden||couvert())v.pause();else v.play().catch(()=>{})}
 document.addEventListener("visibilitychange",surveiller);
 DOUX.addEventListener("change",()=>{if(DOUX.matches)liberer()});
 

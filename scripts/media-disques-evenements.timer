@@ -1,0 +1,10 @@
+[Unit]
+Description=Repli de disques-evenements : un passage toutes les 5 min, si un événement udev a été manqué
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

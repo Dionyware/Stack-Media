@@ -42,7 +42,7 @@ heure() { date '+%Y-%m-%d %H:%M:%S'; }
 
 echo "== Contrôles"
 [[ $(rs hostname) == CoreELEC ]] || die "hostname inattendu : ce n'est pas la box CoreELEC"
-rs 'grep -q "^NAME=\"CoreELEC\"" /etc/os-release' || die "os-release : pas CoreELEC"
+rs 'grep -q "^ID=\"coreelec\"" /etc/os-release' || die "os-release : pas CoreELEC"
 info "identité CoreELEC confirmée"
 info "TMDb Helper : $(version plugin.video.themoviedb.helper)"
 info "$ID : $(version $ID) (dépôt : $(grep -o 'version="[0-9.]*"' "$KIT/addon.xml" | sed -n 2p))"

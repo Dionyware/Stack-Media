@@ -60,3 +60,7 @@ msgstr "Demander mon avis à la fin d'un film"
 msgctxt "#32016"
 msgid "Je n'aime pas, J'aime ou J'adore, après un film regardé jusqu'à la fin. La fenêtre se ferme seule. Jamais pour un enfant."
 msgstr "Je n'aime pas, J'aime ou J'adore, après un film regardé jusqu'à la fin. La fenêtre se ferme seule. Jamais pour un enfant."
+
+msgctxt "#32017"
+msgid "What did you think?"
+msgstr "Ton avis ?"

@@ -15,6 +15,8 @@ aucun vrai service joint (faux cgroups, faux journaux, faux Radarr/Sonarr, faux 
   8. (chaine-nuit-perf-20261228) fournisseurs Bazarr en pause (faux Bazarr) : « à voir », nom et statut seulement, jamais d'identifiant ;
  11. (audit-arr-20261229) avertissements utiles de la santé Radarr/Sonarr (indexeur en pause, client, dossier racine) en « à voir »,
      UpdateCheck ignoré ; définitions Prowlarr au même id dans deux fichiers (cas réel torrentleech.avant-agent-20261226.yml) en « à voir » ;
+ 12. (controles-episodes-profils-20261229) épisodes rattachés à un autre épisode que celui de leur nom et profils Bazarr contraires à la
+     langue des épisodes : deux lignes « à voir », jamais une anomalie ; rapport demandé seulement avec --appliquer ;
  10. (fiabilite-suite-20261228) sonde restée bloquée après le rapport : l'unité a KillMode=process et l'enveloppe fait « exec » (le
      programme principal vu par systemd est python3) ; avec --systemd (root, à la main) : preuve par exécution dans deux unités
      transitoires (systemd-run, rien d'installé) d'une copie de l'enveloppe et d'un faux contrôle qui laisse un sous-processus sourd à
@@ -47,6 +49,7 @@ cn = charger("controle_nuit_audits", os.path.join(SCRIPTS, "controle-nuit.py"))
 cn.ETAT = TMP + "/etat"
 VRAI_FOURNISSEURS = cn.fournisseurs_bazarr   # la partie 4 remplace les contrôles de main() par des faux
 VRAI_DEFINITIONS = cn.definitions_prowlarr   # idem (audit-arr-20261229)
+VRAI_EPISODES_PROFILS = cn.episodes_et_profils   # idem (controles-episodes-profils-20261229)
 MAINTENANT = time.time()
 
 
@@ -174,7 +177,8 @@ vrai_ntfy = lc.ntfy
 def lancer(anomalie, envoi):
     cn.R.clear()
     for f in ("pages", "chaine", "environnement", "adresses_tailscale", "coherence", "lecture_telephone", "calendrier",
-              "automatismes_sautes", "essais_muets", "secrets_journaux", "corbeille_arr", "fournisseurs_bazarr", "definitions_prowlarr"):
+              "automatismes_sautes", "essais_muets", "secrets_journaux", "corbeille_arr", "fournisseurs_bazarr", "definitions_prowlarr",
+              "episodes_et_profils"):
         setattr(cn, f, (lambda: cn.note("Pages", "Ombi 3579", False, "HTTP injoignable")) if anomalie and f == "pages" else (lambda: None))
     cn.sh = lambda *a, **k: appels.__setitem__("homepage", appels["homepage"] + ("homepage-etat" in " ".join(a))) or ""
 
@@ -445,6 +449,63 @@ if "--systemd" in sys.argv[1:]:
         verifier("systemd, KillMode=process (après) : l'unité finit tout de suite, en succès, sans attendre la sonde (laissée en vie)",
                  pr[0] == 0 and pr[1] < 4 and pr[2], pr)
         shutil.rmtree(D, ignore_errors=True)
+
+# ---------------------------------------------------------------- 12. épisodes mal rattachés et profils Bazarr (controles-episodes-profils-20261229)
+cn.episodes_et_profils = VRAI_EPISODES_PROFILS
+NOM_E, NOM_P = "Épisodes rattachés au bon fichier (Sonarr)", "Profils Bazarr et langue des épisodes"
+lances = []
+
+
+def faux_lancer(reponses):
+    def f(args):
+        lances.append(args)
+        r = reponses["episodes" if "episodes-rattachement.py" in args[0] else "profils"]
+        if isinstance(r, Exception):
+            raise r
+        return r
+    return f
+
+
+def par_nom(nom):
+    return [r for r in cn.R if r["nom"] == nom][-1]
+
+
+cn.R.clear()
+cn.episodes_et_profils(appliquer=False, lancer=faux_lancer({"episodes": {"ecarts": 0, "phrase": "40 fichiers de 3 séries, aucun écart"},
+                                                             "profils": {"signales": 0, "phrase": "3 séries, profils d'accord"}}))
+verifier("épisodes et profils : rien à signaler -> deux lignes « tout va bien »", par_nom(NOM_E)["ok"] and par_nom(NOM_P)["ok"] and len(cn.R) == 2, cn.R)
+verifier("épisodes et profils : en simulation, aucune option d'écriture passée aux contrôles voisins",
+         lances[0][1:] == ["--simuler", "--json"] and lances[1][1:] == ["--controler", "--json"], lances)
+cn.R.clear()
+del lances[:]
+cn.episodes_et_profils(appliquer=True, lancer=faux_lancer({
+    "episodes": {"ecarts": 2, "phrase": "2 fichier(s) rattaché(s) à un autre épisode que celui de leur nom (Série Fictive 2)"},
+    "profils": {"signales": 1, "phrase": "1 série(s) en VF dont le profil cherche des sous-titres : Animé Fictif (40/40 épisodes en VF)"}}))
+verifier("épisodes : écarts -> « à voir », jamais une anomalie", not par_nom(NOM_E)["ok"] and not par_nom(NOM_E)["grave"] and "Série Fictive" in par_nom(NOM_E)["detail"], par_nom(NOM_E))
+verifier("profils : série signalée -> « à voir », jamais une anomalie", not par_nom(NOM_P)["ok"] and not par_nom(NOM_P)["grave"] and "Animé Fictif" in par_nom(NOM_P)["detail"], par_nom(NOM_P))
+verifier("épisodes et profils : avec --appliquer, le rapport est demandé (--appliquer, --ecrire)",
+         lances[0][1:] == ["--appliquer", "--json"] and lances[1][1:] == ["--controler", "--ecrire", "--json"], lances)
+verifier("épisodes et profils : aucune option d'écriture dans Sonarr ou Bazarr n'existe dans les commandes",
+         all(not (set(l) & {"--retour", "--inclure-sans-profil"}) and l.count("--appliquer") == ("episodes-rattachement.py" in l[0]) for l in lances), lances)
+cn.R.clear()
+cn.episodes_et_profils(appliquer=False, lancer=faux_lancer({"episodes": {"erreur": "URLError"}, "profils": subprocess.TimeoutExpired("x", 1)}))
+verifier("épisodes et profils : Sonarr injoignable ou délai dépassé -> « à voir », jamais une anomalie, jamais d'exception",
+         all(not r["ok"] and not r["grave"] and "vérification impossible" in r["detail"] for r in cn.R) and len(cn.R) == 2, cn.R)
+cn.R.clear()
+cn.episodes_et_profils(appliquer=False, lancer=faux_lancer({"episodes": {"ecarts": 0, "phrase": "aucun écart"},
+    "profils": {"signales": 0, "decisions": 0, "alerte": "exceptions illisibles", "phrase": "fichier d'exceptions illisible (JSON invalide) : le passage de 30 min ne change plus aucun profil ; 3 séries, profils d'accord"}}))
+verifier("profils : fichier d'exceptions illisible -> « à voir » même sans série signalée, jamais une anomalie",
+         not par_nom(NOM_P)["ok"] and not par_nom(NOM_P)["grave"] and "illisible" in par_nom(NOM_P)["detail"] and par_nom(NOM_E)["ok"], par_nom(NOM_P))
+cn.R.clear()
+cn.episodes_et_profils(appliquer=False, lancer=faux_lancer({"episodes": {"ecarts": 0, "phrase": "aucun écart"},
+    "profils": {"signales": 0, "decisions": 2, "phrase": "3 séries, profils d'accord avec la langue des épisodes ; 2 décision(s) du propriétaire hors compte"}}))
+verifier("profils : des décisions du propriétaire (exceptions) seules -> « tout va bien », dites dans le détail",
+         par_nom(NOM_P)["ok"] and "décision(s) du propriétaire" in par_nom(NOM_P)["detail"], par_nom(NOM_P))
+del lances[:]
+cn.episodes_et_profils(appliquer=True, lancer=faux_lancer({"episodes": {"ecarts": 0, "phrase": "x"}, "profils": {"signales": 0, "phrase": "x"}}))
+verifier("épisodes et profils : seuls ces deux contrôles sont lancés (Sonarr et séries Bazarr ; aucun ne lit les films ni leurs .srt)",
+         [os.path.basename(a[0]) for a in lances] == ["episodes-rattachement.py", "bazarr-profil-audio.py"] and lances[1][1] == "--controler", lances)
+verifier("épisodes et profils : appelé par main()", "episodes_et_profils" in open(os.path.join(SCRIPTS, "controle-nuit.py"), encoding="utf-8").read().split("def main()")[1])
 
 shutil.rmtree(TMP, ignore_errors=True)
 print("%d vérifications, %d échec(s)" % (OK + KO, KO))

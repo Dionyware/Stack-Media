@@ -33,7 +33,7 @@ PY
 }
 echo "== Contrôles (box $H)"
 [[ $(rs hostname) == CoreELEC ]] || die "hostname inattendu : ce n'est pas la box CoreELEC"
-rs 'grep -q "^NAME=\"CoreELEC\"" /etc/os-release' || die "os-release : pas CoreELEC"
+rs 'grep -q "^ID=\"coreelec\"" /etc/os-release' || die "os-release : pas CoreELEC"
 info "identité : CoreELEC confirmée ($(rs 'grep ^VERSION= /etc/os-release'))"
 [[ $(rpc "$H" Player.GetActivePlayers) == "[]" ]] || die "lecture en cours : report (aucune écriture pendant une lecture)"
 info "aucune lecture en cours"

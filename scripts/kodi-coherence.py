@@ -27,10 +27,24 @@ contre-lecture-20261229 (M2) : la plupart des fichiers de la bibliothèque sont 
 Decypharr). Montage tombé ou figé, chaque lien paraissait mort : le rapport annonçait des milliers de fiches périmées qui ne l'étaient
 pas. Avant de juger une fiche liée au débrideur, le point de montage réel est contrôlé (montage_debrid : /proc/self/mountinfo, puis un
 « ls » de sa racine dans un sous-processus borné, comme controle-nuit.py : un montage figé ne fige pas le rapport). S'il ne répond pas,
-aucune cible n'est lue sur lui et le rapport dit « montage AllDebrid indisponible, fiches débrideur non jugées », avec leur nombre."""
+aucune cible n'est lue sur lui et le rapport dit « montage AllDebrid indisponible, fiches débrideur non jugées », avec leur nombre.
+
+kodi-coherence-series-20261229 : « trident-series : 3853 fichiers sur la station, 4180 fiches Kodi » laissait croire à 327 fiches en trop.
+Deux défauts de comptage, aucune fiche fautive : (1) six séries du Trident sont des LIENS DE DOSSIER vers le pool
+(Séries/<Série> -> /data/library/trident-series/<Série>), que os.walk ne parcourt pas : 322 fichiers jamais comptés, et jamais cherchés
+dans Kodi non plus ; (2) un fichier de deux épisodes (S01E01-E02) porte deux fiches : 12 fiches de plus que de fichiers. Les liens de
+dossier sont maintenant suivis (jamais deux fois le même dossier réel, jamais vers le débrideur quand son montage ne répond pas ; un lien
+de dossier mort est signalé), et chaque périmètre dit sur combien de FICHIERS portent ses fiches : c'est ce nombre qui se compare à
+celui de la station.
+
+chemins-conteneur-hote-20261229 : ces six liens sont écrits avec le chemin des conteneurs (/data/library/…), qui ne se lit sur la station
+que par un lien de compatibilité posé à la main (/data/library -> /srv/media/library). Sans lui, les 322 fiches de ces séries auraient
+été dites périmées et leurs dossiers « liens sans cible ». Les liens sont maintenant suivis par lib_commun.chemin_reel, qui traduit les
+cibles d'après les montages de compose.yaml : le rapport ne dépend plus de ce lien, et la racine du débrideur vient de la même table."""
 import collections, json, os, re, subprocess, sys, time, urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lib_commun as lc
 
 PILE = "/srv/media-stack"
 SORTIE = PILE + "/sauvegardes/kodi-coherence"
@@ -42,7 +56,8 @@ PERIMETRES = [
     (f"smb://{STATION}/trident/films/", "/srv/media/trident/Films/", "trident-films", "film", ["/srv/media/trident/Films"], "/srv/media/trident"),
     (f"smb://{STATION}/trident/series/", "/srv/media/trident/Séries/", "trident-series", "serie", ["/srv/media/trident/Séries"], "/srv/media/trident"),
 ]
-DEBRID = ("/mnt/debrid/", "/srv/media/debrid/")          # cible d'un lien vue du conteneur -> vue de l'hôte
+# cible d'un lien vue du conteneur -> vue de l'hôte : lue dans compose.yaml ; /srv/media/debrid seulement si compose.yaml ne se lit pas
+DEBRID = ("/mnt/debrid/", (lc.chemin_hote("/mnt/debrid") if lc.chemin_hote("/mnt/debrid") != "/mnt/debrid" else "/srv/media/debrid") + "/")
 MONTAGE_DEBRID = "alldebrid"                             # point de montage réel du lecteur FUSE, sous DEBRID[1] (comme controle-nuit.py)
 SONDE_DELAI_S = 15
 VIDEOS = (".mkv", ".mp4", ".avi", ".m2ts", ".ts", ".iso", ".m4v", ".wmv", ".mov", ".mpg", ".divx", ".webm")
@@ -72,9 +87,21 @@ def local_de(chemin, perimetres):
     return None, None
 
 
+def reel(p, dernier=True, lire_debrid=True):
+    """Chemin de la station réellement atteint par p, liens suivis comme media-samba les sert : une cible écrite avec le chemin d'un
+    conteneur (/data/library/…, /mnt/debrid/…) est traduite d'après compose.yaml, sans passer par le lien /data/library de la station.
+    dernier=False : le dernier élément n'est pas suivi. lire_debrid=False : rien n'est lu sous la racine du débrideur."""
+    return lc.chemin_reel(p, dernier=dernier, table=[(DEBRID[0].rstrip("/"), DEBRID[1].rstrip("/"))] + lc.montages_compose(),
+                          arret=() if lire_debrid else (DEBRID[1],))
+
+
 def cible_debrid(p):
-    """Lien vers le débrideur -> chemin de sa cible sur l'hôte ; None pour tout autre fichier. Rien n'est lu sur le montage."""
+    """Lien vers le débrideur (ou fichier d'un dossier lié au débrideur) -> chemin de sa cible sur l'hôte ; None pour tout autre
+    fichier. Rien n'est lu sur le montage."""
     try:
+        p = reel(p, dernier=False, lire_debrid=False)
+        if p.startswith(DEBRID[1]):
+            return p
         if os.path.islink(p):
             c = os.readlink(p)
             for racine in DEBRID:
@@ -127,16 +154,10 @@ def montage_debrid(racine=None, delai=None, mountinfo="/proc/self/mountinfo", co
 
 
 def existe(p):
-    """Fichier présent sur la station ; un lien est suivi comme media-samba le voit (/mnt/debrid = /srv/media/debrid). Doute = présent."""
+    """Fichier présent sur la station ; les liens (du fichier comme de ses dossiers) sont suivis comme media-samba les voit
+    (/mnt/debrid = /srv/media/debrid, /data/library = le pool : table de compose.yaml). Doute = présent."""
     try:
-        if os.path.islink(p):
-            c = os.readlink(p)
-            if c.startswith(DEBRID[0]):
-                c = DEBRID[1] + c[len(DEBRID[0]):]
-            elif not os.path.isabs(c):
-                c = os.path.join(os.path.dirname(p), c)
-            return os.path.exists(c)
-        return os.path.exists(p)
+        return os.path.exists(reel(p))
     except OSError:
         return True
 
@@ -151,28 +172,71 @@ def racine_saine(p):
     return p[5] is None or os.path.ismount(p[5])
 
 
-def fichiers_station(p):
-    """-> [(chemin Kodi, chemin local)] des vidéos d'un périmètre, hors bonus et dossiers cachés."""
+def fichiers_station(p, debrid="", liens=None):
+    """-> [(chemin Kodi, chemin local)] des vidéos d'un périmètre, hors bonus et dossiers cachés.
+    Un dossier qui est un LIEN est parcouru comme media-samba le sert (follow symlinks) : le chemin rendu reste celui du lien, celui que
+    Kodi connaît. Un même dossier réel n'est parcouru qu'une fois (boucle de liens, deux liens vers le même dossier) ; un lien de dossier
+    vers le débrideur n'est pas suivi si son montage ne répond pas (`debrid` = raison).
+    liens : dict facultatif rempli ici : "suivis" (liens de dossier parcourus), "morts" (liens sans cible hors fichiers vidéo, chemins relatifs),
+    "non_suivis" (débrideur indisponible ou dossier déjà parcouru)."""
     out = []
-    for r, ds, fs in os.walk(p[1]):
-        ds[:] = sorted(d for d in ds if d.lower() not in DOSSIERS_BONUS and not d.startswith("."))
-        for f in sorted(fs):
-            if f.lower().endswith(VIDEOS) and not f.startswith(".") and not BONUS.search(os.path.splitext(f)[0]):
-                loc = os.path.join(r, f)
-                out.append((p[0] + loc[len(p[1]):], loc))
+    liens = {} if liens is None else liens
+    liens.update(suivis=0, morts=[], non_suivis=0)
+    base = p[1].rstrip("/")
+    racine_debrid = DEBRID[1].rstrip("/") + "/"
+    vus = {reel(base)}
+    pile = [(base, reel(base))]                      # (chemin que Kodi connaît, dossier réellement lu)
+    while pile:
+        logique, vrai = pile.pop()
+        try:
+            noms = sorted(os.listdir(vrai))
+        except OSError:
+            continue
+        dossiers = []
+        for n in noms:
+            if n.startswith("."):
+                continue
+            ch, cible = logique + "/" + n, vrai + "/" + n
+            video = n.lower().endswith(VIDEOS)
+            lien = os.path.islink(cible)
+            if lien:
+                cible = reel(cible, lire_debrid=False)
+                if debrid and (cible + "/").startswith(racine_debrid):      # montage indisponible : la cible n'est pas lue
+                    if video:
+                        if not BONUS.search(os.path.splitext(n)[0]):
+                            out.append((p[0] + ch[len(base) + 1:], ch))
+                    elif n.lower() not in DOSSIERS_BONUS:
+                        liens["non_suivis"] += 1
+                    continue
+            if os.path.isdir(cible):
+                if n.lower() in DOSSIERS_BONUS:
+                    continue
+                if cible in vus:
+                    liens["non_suivis"] += 1
+                    continue
+                vus.add(cible)
+                liens["suivis"] += lien
+                dossiers.append((ch, cible))
+                continue
+            if lien and not video and not os.path.exists(cible):
+                liens["morts"].append(ch[len(base) + 1:])       # lien sans cible et sans extension vidéo : un dossier lié disparu
+            if video and not BONUS.search(os.path.splitext(n)[0]):
+                out.append((p[0] + ch[len(base) + 1:], ch))
+        pile.extend(reversed(dossiers))                    # même ordre qu'os.walk : les sous-dossiers dans l'ordre des noms
     return out
 
 
 def cause_absence(genre, rel, loc, debrid=""):
     if debrid and cible_debrid(loc):
         return "lien AllDebrid non jugé (montage indisponible)"
-    if os.path.islink(loc) and not existe(loc):
+    vrai = reel(loc, dernier=False, lire_debrid=not debrid)        # le dossier peut être un lien écrit avec un chemin de conteneur
+    if os.path.islink(vrai) and not existe(loc):
         return "lien mort (cible introuvable)"
     if genre == "film":
         return "à analyser (dossier rangé)" if "{tmdb-" in rel else "jamais identifié (nom d'origine, hors Radarr)"
     if not SXXEYY.search(os.path.basename(rel)):
         return "jamais identifié (pas de SxxEyy dans le nom)"
-    return "à analyser (fiche .nfo présente)" if os.path.lexists(os.path.splitext(loc)[0] + ".nfo") else "à analyser (sans fiche .nfo)"
+    return "à analyser (fiche .nfo présente)" if os.path.lexists(os.path.splitext(vrai)[0] + ".nfo") else "à analyser (sans fiche .nfo)"
 
 
 def analyser(releve, perimetres=None, maintenant=None, debrid=None):
@@ -197,6 +261,7 @@ def analyser(releve, perimetres=None, maintenant=None, debrid=None):
     hors = 0
     perimees = []
     par_perimetre = collections.Counter()
+    fichiers_kodi = collections.defaultdict(set)      # un fichier de deux épisodes porte deux fiches : les fichiers se comptent à part
     for typ, liste in (("film", films), ("épisode", episodes)):
         for x in liste:
             nom, loc = local_de(x.get("file") or "", perimetres)
@@ -204,6 +269,7 @@ def analyser(releve, perimetres=None, maintenant=None, debrid=None):
                 hors += 1
                 continue
             par_perimetre[nom] += 1
+            fichiers_kodi[nom].add(x.get("file"))
             if sain[nom] and debrid and cible_debrid(loc):
                 non_jugees += 1                     # montage indisponible : la cible n'est pas lue, la fiche n'est pas dite périmée
                 continue
@@ -214,15 +280,18 @@ def analyser(releve, perimetres=None, maintenant=None, debrid=None):
     absents = []
     for p in perimetres:
         n_station = None
+        liens = {}
         if sain[p[2]]:
-            fichiers = fichiers_station(p)
+            fichiers = fichiers_station(p, debrid, liens)
             n_station = len(fichiers)
             for k, loc in fichiers:
                 if k not in connus:
                     rel = loc[len(p[1]):]
                     absents.append({"perimetre": p[2], "dossier": rel.split("/")[0] if "/" in rel else "(racine)", "fichier": rel,
                                     "cause": cause_absence(p[3], rel, loc, debrid)})
-        R["perimetres"][p[2]] = {"fiches_kodi": par_perimetre.get(p[2], 0), "fichiers_station": n_station, "sain": sain[p[2]]}
+        R["perimetres"][p[2]] = {"fiches_kodi": par_perimetre.get(p[2], 0), "fichiers_kodi": len(fichiers_kodi[p[2]]),
+                                 "fichiers_station": n_station, "sain": sain[p[2]], "dossiers_lies": liens.get("suivis", 0),
+                                 "dossiers_lies_non_suivis": liens.get("non_suivis", 0), "liens_de_dossier_morts": liens.get("morts", [])}
     groupes = collections.OrderedDict()
     for a in absents:
         g = groupes.setdefault((a["perimetre"], a["dossier"]), {"perimetre": a["perimetre"], "dossier": a["dossier"], "nombre": 0,
@@ -260,7 +329,7 @@ def analyser(releve, perimetres=None, maintenant=None, debrid=None):
                 if u.startswith(("http://", "https://")) and " " in u:
                     fautives.append({"type": typ, "titre": nomme(x), "art": k, "adresse": u})
                 nom, loc = local_de(u, perimetres)
-                if nom and sain[nom] and not os.path.lexists(loc):
+                if nom and sain[nom] and not os.path.lexists(reel(loc, dernier=False, lire_debrid=not debrid)):
                     disparues.append({"type": typ, "titre": nomme(x), "art": k, "fichier": u})
     R["illustrations"] = {"manquantes": manque, "adresses_fautives": fautives, "images_locales_disparues": disparues}
 
@@ -328,8 +397,19 @@ def texte(R, detail=False):
          "Kodi : %s, %s, %s." % (pl(k["films"], "film"), pl(k["series"], "série"), pl(k["episodes"], "épisode"))
          + (" %s sur un disque de la box ou ailleurs (hors de ce rapport)." % pl(R["hors_perimetre"], "fiche") if R["hors_perimetre"] else "")]
     for nom, p in R["perimetres"].items():
-        L.append("  %-15s %s" % (nom, ("%d fichiers sur la station, %d fiches Kodi" % (p["fichiers_station"], p["fiches_kodi"])) if p["sain"]
-                                 else "RACINE INDISPONIBLE : périmètre non comparé (%d fiches Kodi gardées telles quelles)" % p["fiches_kodi"]))
+        if not p["sain"]:
+            L.append("  %-15s RACINE INDISPONIBLE : périmètre non comparé (%d fiches Kodi gardées telles quelles)" % (nom, p["fiches_kodi"]))
+            continue
+        nk = p.get("fichiers_kodi", p["fiches_kodi"])
+        plusieurs = p["fiches_kodi"] - nk               # fiches en plus des fichiers : fichiers de plusieurs épisodes (S01E01-E02)
+        L.append("  %-15s %d fichiers sur la station, %d fiches Kodi" % (nom, p["fichiers_station"], p["fiches_kodi"])
+                 + (" sur %d fichiers (%s de plus pour les fichiers de plusieurs épisodes)" % (nk, pl(plusieurs, "fiche")) if plusieurs else "")
+                 + (" ; %s" % pl(p["dossiers_lies"], "dossier lié suivi", "dossiers liés suivis") if p.get("dossiers_lies") else ""))
+        if p.get("dossiers_lies_non_suivis"):
+            L.append("  %-15s   %s (débrideur indisponible ou dossier déjà parcouru)"
+                     % ("", pl(p["dossiers_lies_non_suivis"], "dossier lié non suivi", "dossiers liés non suivis")))
+        for m in p.get("liens_de_dossier_morts") or []:
+            L.append("  %-15s   lien sans cible (dossier lié disparu ? son contenu n'est pas compté) : %s" % ("", m))
     L.append("")
     a = R["absents_de_kodi"]
     L.append("1. Fichiers de la station absents de Kodi : %d" % a["nombre"] + ("" if a["nombre"] else " (rien ne manque)"))

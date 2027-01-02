@@ -87,7 +87,7 @@ def dmesg_n(): return int((ssh('dmesg | grep -ciE "soft lockup|vfree\\(\\)|Inter
 
 
 def libre(idle=120):
-    assert b'CoreELEC' in ssh('grep -i coreelec /etc/os-release').stdout, 'pas CoreELEC'
+    assert b'ID="coreelec"' in ssh('grep ^ID= /etc/os-release').stdout, 'pas CoreELEC'
     assert rpc('Player.GetActivePlayers').get('result') == [], 'lecture en cours (pause comprise)'
     if idle:
         r = rpc('XBMC.GetInfoBooleans', {'booleans': ['System.IdleTime(%d)' % idle]}).get('result') or {}

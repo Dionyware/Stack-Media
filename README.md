@@ -2,7 +2,7 @@
 
 # Stack-Media
 
-**Une médiathèque personnelle, hébergée à la maison, qui se comporte comme un service de streaming.** On demande un film ou une série depuis le téléphone ou la télé, et il arrive dans Kodi, le lecteur de la télé, dans la meilleure qualité disponible, avec les bonnes langues et les bons sous-titres. C'est la copie publique et nettoyée d'une installation réelle : un projet personnel publié tel quel, pas un produit fini. Un [kit d'installation](#installer-chez-soi) l'accompagne ; il n'a encore été essayé que sur des machines virtuelles et contre une fausse box.
+**Une médiathèque personnelle, hébergée à la maison, qui se comporte comme un service de streaming.** On demande un film ou une série depuis le téléphone ou la télé, et il arrive dans Kodi, le lecteur de la télé, dans la meilleure qualité disponible, avec les bonnes langues et les bons sous-titres. C'est la copie publique et nettoyée d'une installation réelle : un projet personnel publié tel quel, pas un produit fini. Première version stable : **1.0.0** ([journal des versions](CHANGELOG.md)). Un [kit d'installation](#installer-chez-soi) l'accompagne ; il n'a encore été essayé que sur des machines virtuelles et contre une fausse box.
 
 <p align="center">
 <a href="#demander-un-film-ou-une-série">Demander</a> ·
@@ -12,7 +12,8 @@
 <a href="#installer-chez-soi">Installer</a> ·
 <a href="#limites-et-avertissement">Limites</a> ·
 <a href="#crédits-et-licences">Crédits</a> ·
-<a href="docs/">Documentation</a>
+<a href="docs/">Documentation</a> ·
+<a href="CHANGELOG.md">Versions</a>
 </p>
 
 <p align="center"><img src="docs/visuels/ecrans.webp" alt="Un téléviseur affiche une liste de films libres, Sintel sélectionné ; à ses côtés, deux téléphones montrent l'accueil de la page, avec Big Buck Bunny à la une, et la fiche de Tears of Steel avec le bouton « Lire sur la TV »." width="100%"></p>
@@ -123,7 +124,7 @@ Le titre est prêt, il ne reste qu'à s'installer. Sur la télé, Kodi tourne su
 
 <p align="center"><img src="docs/visuels/scene-salon.webp" alt="Un salon dans la pénombre : le téléviseur affiche la fiche de Tears of Steel ; au premier plan, un téléphone montre la télécommande de la page." width="100%"></p>
 
-- **Sur la télé** : un accueil réduit à 8 rangées, « Passer l'intro », l'enchaînement des épisodes, un profil Enfants, et une séance hebdomadaire de bandes-annonces.
+- **Sur la télé** : un accueil réduit à 8 rangées, « Passer l'intro », « Aller à la scène » quand un film cache une scène dans son générique, l'enchaînement des épisodes, un profil Enfants, et une séance hebdomadaire de bandes-annonces.
 - **Avec le téléphone en main** : une télécommande complète, « Lire sur la TV », et des phrases libres comme « lance tel film en VO ».
 - **Pour l'image et le son** : un [guide home cinéma](installation/GUIDE-HOME-CINEMA.md) simple, pour vérifier qu'ils arrivent intacts jusqu'au téléviseur et à la barre de son.
 
@@ -136,6 +137,7 @@ Une partie de ces fonctions n'a pas encore été vérifiée en conditions réell
 - L'enchaînement des épisodes est calculé sur la médiathèque.
 - Un panneau affiche les infos techniques de ce qu'on regarde.
 - Un mode secours prend le relais quand le serveur est éteint.
+- Pendant un film ou un épisode, la position est notée chaque minute : une coupure de courant ne la fait plus perdre.
 - Le téléviseur s'allume (Wake-on-LAN, un réveil par le réseau) et s'éteint par le réseau, avec une extinction automatique quand rien n'est regardé. La télécommande du téléphone a son bouton Allumer / Éteindre.
 - Les phrases libres sont traduites en actions prises dans une liste fermée.
 - Une fiche de la chaîne home cinéma de la maison sert à l'affichage.
@@ -209,7 +211,7 @@ Tableau complet : [docs/automatisations.md](docs/automatisations.md).
 <summary><b>Surveillance, tests et sauvegardes</b></summary>
 
 - Un tableau de bord Homepage et des notifications ntfy.
-- Des tests hors ligne chaque nuit, en bac à sable : 33 séries, toutes vertes la nuit du 24/12/2026.
+- Des tests hors ligne chaque nuit, en bac à sable : 304 séries le 02/01/2027, dont 303 vertes. La dernière, `listes-regles`, compare le classement des versions des films de la maison d'origine à une liste de suivi : 2 films n'y figuraient pas encore.
 - Un contrôle de bout en bout chaque matin.
 - Des sauvegardes relues chaque nuit, et la pile entière reconstruite chaque semaine dans un bac isolé.
 - Une partie des unités systemd en bac à sable : l'état exact est dans [« Limites et avertissement »](#limites-et-avertissement).
@@ -343,12 +345,13 @@ Le détail est dans [docs/installation.md](docs/installation.md).
 **Pas encore vérifié en conditions réelles** (le détail est dans chaque page de documentation) :
 
 - l'allumage et l'extinction du téléviseur par le réseau ;
+- « Aller à la scène » (scène cachée du générique), la reprise après une coupure de courant et la fenêtre « Ton avis ? » de la box, essayées hors box seulement ;
 - l'interface épurée de la box, « Choisir la version » sur la box et l'enchaînement des épisodes, posés téléviseur éteint, sans contrôle à l'écran ;
 - la lecture dans VLC et Infuse sur un vrai iPhone : seul le moteur de Safari a été essayé, sous Linux.
 
 **Sécurité** :
 
-- **Droits des unités** : sur la machine d'origine (24/12/2026), presque toutes les unités tournent en root. 55 services sur 82 ont un système de fichiers en lecture seule et des droits réduits, les autres pas encore.
+- **Droits des unités** : presque toutes les unités tournent en root. Dans le dépôt (31/12/2026), 110 services sur 129 ont un système de fichiers protégé en écriture par systemd, les autres pas encore.
 - **Portée des tests** : ceux de la nuit parlent à de faux serveurs. Ils ne prouvent rien sur la vraie box, le vrai débrideur ni les vrais indexeurs.
 - **Accès à distance** : la page n'est joignable hors de la maison que par un réseau privé virtuel (Tailscale). Par défaut, un appareil qui arrive par ce chemin doit donner les identifiants de la page ; la variable `PORTE_TAILNET_CONFIANCE` de la porte, vide par défaut, dispense un par un les appareils de confiance.
 
@@ -369,7 +372,8 @@ Le détail est dans [docs/installation.md](docs/installation.md).
 **Code repris de Moonlight** (auteur : Skolven), sous licence GPL-2.0-or-later ([texte de la licence](docs/licences/GPL-2.0.txt)), adapté ; l'origine est notée en tête ou à côté de chaque passage :
 
 - [`box/kit/plugin.video.mes.demandes/mes_sagas.py`](box/kit/plugin.video.mes.demandes/mes_sagas.py) : sagas ;
-- [`box/kit/service.reperes.saut/resources/lib/note_fin.py`](box/kit/service.reperes.saut/resources/lib/note_fin.py) et [`note-fin.xml`](box/kit/service.reperes.saut/resources/skins/default/1080i/note-fin.xml) : note de fin de film. L'écran vient du skin de Moonlight, dérivé de p3i.Estuary (pannal, v-lix et contributeurs), lui-même dérivé d'Estuary (phil65, Ichabod Fletchman et l'équipe Kodi), sous licences CC BY-SA 4.0 et GPL 2.0 ;
+- [`box/kit/service.reperes.saut/`](box/kit/service.reperes.saut/CREDITS.txt) : question « Ton avis ? » en fin de film ([`note_fin.py`](box/kit/service.reperes.saut/resources/lib/note_fin.py)), fenêtres du bouton « Aller à la scène » ([`saut.py`](box/kit/service.reperes.saut/resources/lib/saut.py)), position rendue après une coupure de courant ([`coupure.py`](box/kit/service.reperes.saut/resources/lib/coupure.py)) ;
+- [`scripts/reperes/mkv_index.py`](scripts/reperes/mkv_index.py) et une partie de [`scripts/reperes/reperes_lib.py`](scripts/reperes/reperes_lib.py) : recherche des scènes cachées ;
 - [`box/kit/plugin.video.mes.disques/systeme.py`](box/kit/plugin.video.mes.disques/systeme.py) : éjection et place des disques ;
 - [`scripts/fonctions/calendrier.py`](scripts/fonctions/calendrier.py) : rappel de la veille et agenda « Mes suivis ».
 

@@ -26,7 +26,7 @@ Toutes les empreintes épinglées dans `compose.yaml` désignent un **index mult
 | lscr.io/linuxserver/radarr 7.0.3 | oui | 348 Mo | radarr | gardé |
 | lscr.io/linuxserver/sonarr 4.0.20 | oui | 319 Mo | sonarr | gardé |
 | lscr.io/linuxserver/prowlarr 3.1.0 | oui | 311 Mo | prowlarr | gardé |
-| lscr.io/linuxserver/bazarr 1.6.2 | oui | 622 Mo | bazarr | gardé |
+| lscr.io/linuxserver/bazarr 1.6.3 | oui | 622 Mo | bazarr | gardé |
 | lscr.io/linuxserver/ombi 4.53.10 | oui | – | ombi | **retiré** |
 | cy01/blackhole v2.7.2 (Decypharr) | oui | 200 Mo | decypharr | gardé |
 | ghcr.io/gethomepage/homepage v2.10.0 | oui | 402 Mo | homepage | gardé |

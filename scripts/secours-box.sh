@@ -38,7 +38,7 @@ libre() { [[ $(rpc "$H" Player.GetActivePlayers) == "[]" ]] && [[ $(rpc "$H" XBM
 
 echo "== Contrôles (box $H)"
 [[ $(rs hostname) == CoreELEC ]] || die "hostname inattendu : ce n'est pas la box CoreELEC"
-rs 'grep -q "^NAME=\"CoreELEC\"" /etc/os-release' || die "os-release : pas CoreELEC"
+rs 'grep -q "^ID=\"coreelec\"" /etc/os-release' || die "os-release : pas CoreELEC"
 info "identité : CoreELEC confirmée"
 info "add-on : $(rs "grep -o 'version=\"[0-9.]*\"' $ADDONS/$ID/addon.xml | sed -n 2p") ; clé : $(rs "[ -f $DATA/secours.cle ] && stat -c '%a' $DATA/secours.cle || echo absente") ; liste : $(rs "[ -f $DATA/secours-index.json ] && stat -c '%s octets' $DATA/secours-index.json || echo absente")"
 info "patch skin : $(rs "cat $SKIN" | python3 -I $KIT/secours/patch-secours.py verifier /dev/stdin 2>/dev/null || true)"

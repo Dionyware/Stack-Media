@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="sombre" data-style="verre">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#000000" id="c-theme-color">
+<title>Calibrer la barre de son</title>
+<!-- calibration-son-20261231 : écran autonome (ouvert plus tard par un lien de la page). Couleurs reprises de page.html (thème laiton, style Verre),
+     sans rien y changer. Thème et style lus dans les MÊMES clés de l'appareil que la page (« theme », « style-ui »). Profil Enfants : jamais. -->
+<script>(function(){try{var v=localStorage.getItem("theme")||"sombre",t=v==="auto"?(matchMedia("(prefers-color-scheme: light)").matches?"clair":"sombre"):v,d=document.documentElement;
+d.setAttribute("data-theme",t==="clair"?"clair":"sombre");if(t==="clair"){document.getElementById("c-theme-color").content="#F4F1EA"}
+if(localStorage.getItem("style-ui")==="classique")d.setAttribute("data-style","classique")}catch(e){}})();</script>
+<style>
+:root{--bg:#000;--card:#0d0d0f;--card2:#161618;--txt:#f1ede4;--dim:#aaa598;--line:#26262a;--accent:#D4A54A;--accent-txt:#15100a;--ok:#6fcf97;--bad:#ff8a80;--warn:#e8c06a;
+  --v-fond:rgba(255,255,255,.06);--v-fond2:rgba(255,255,255,.10);--v-trait:rgba(255,255,255,.12);--v-haut:rgba(255,255,255,.08);--v-ombre:0 14px 40px rgba(0,0,0,.6);
+  --v-flou:blur(24px) saturate(1.6);--v-ease:cubic-bezier(.2,.8,.2,1);--v-gros:linear-gradient(180deg,#F2EEE6 30%,#D4A54A);--r:14px;color-scheme:dark}
+html[data-theme="clair"]{--bg:#F4F1EA;--card:#FFFDF8;--card2:#EDE8DD;--txt:#1B1915;--dim:#5f5a4f;--line:#d8d1c2;--accent:#7A5710;--accent-txt:#fff;--ok:#137a4b;--bad:#b3261e;--warn:#8a6500;
+  --v-fond:rgba(255,253,248,.66);--v-fond2:rgba(27,25,21,.06);--v-trait:rgba(60,45,20,.14);--v-haut:rgba(255,255,255,.8);--v-ombre:0 12px 32px rgba(60,45,20,.18);
+  --v-gros:linear-gradient(180deg,#1B1915 30%,#7A5710);color-scheme:light}
+@media (prefers-reduced-transparency:reduce){:root,html[data-theme="clair"]{--v-fond:var(--card);--v-fond2:var(--card2);--v-trait:var(--line);--v-haut:transparent;--v-flou:none}}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){:root,html[data-theme="clair"]{--v-fond:var(--card);--v-fond2:var(--card2);--v-trait:var(--line);--v-flou:none}}
+*{box-sizing:border-box}
+html{background:var(--bg)}
+body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Inter,Roboto,sans-serif;letter-spacing:.005em;-webkit-text-size-adjust:100%}
+main{max-width:430px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 32px)}
+h1{font-weight:300;font-size:24px;letter-spacing:.02em;margin:6px 0 2px;background:var(--v-gros);-webkit-background-clip:text;background-clip:text;color:transparent}
+html[data-style="classique"] h1{background:none;color:var(--txt)}
+h2{font-weight:500;font-size:17px;margin:0 0 8px;color:var(--accent)}
+p,li{color:var(--txt)}small,.dim{color:var(--dim)}
+a{color:var(--accent)}
+ol,ul{padding-left:20px;margin:6px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin:12px 0}
+html[data-style="verre"] .card{background:var(--v-fond);border-color:var(--v-trait);box-shadow:inset 0 1px 0 var(--v-haut),var(--v-ombre);-webkit-backdrop-filter:var(--v-flou);backdrop-filter:var(--v-flou)}
+button{font:inherit;min-height:44px;border-radius:999px;padding:0 16px;border:1px solid var(--v-trait);cursor:pointer}
+button.prim{background:var(--accent);color:var(--accent-txt);border-color:var(--accent);font-weight:600}
+button.glass{background:var(--v-fond2);color:var(--txt)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:no-preference){button{transition:background-color .24s var(--v-ease),transform .2s var(--v-ease)}button:active:not(:disabled){transform:scale(.97)}}
+.voie .v-tete{display:flex;justify-content:space-between;align-items:baseline}
+.v-bt{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}.v-bt button{flex:1 1 150px}
+.v-res{margin-top:8px;font-variant-numeric:tabular-nums;color:var(--dim)}
+#c-actuels{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+label{display:flex;justify-content:space-between;align-items:center;gap:6px}
+input[type=number]{font:inherit;min-height:44px;width:6.5em;border-radius:10px;background:var(--card2);color:var(--txt);border:1px solid var(--line);padding:0 8px}
+select{font:inherit;min-height:44px;border-radius:10px;background:var(--card2);color:var(--txt);border:1px solid var(--line);padding:0 8px}
+#c-consignes li{margin:6px 0}#c-consignes li.agir{font-weight:600}#c-consignes li.indicatif{color:var(--dim);font-weight:400}
+#c-avis li{color:var(--warn)}
+.msg{position:sticky;bottom:calc(env(safe-area-inset-bottom) + 8px);min-height:1.4em;margin:12px 0 0;padding:8px 12px;border-radius:12px;background:var(--card2);color:var(--dim)}
+.msg:empty{visibility:hidden}.msg.ok{color:var(--ok)}.msg.mal{color:var(--bad)}
+body.mesure button:not(:disabled){pointer-events:none}
+</style>
+</head>
+<body>
+<main>
+<a href="./">‹ Retour</a>
+<h1>Calibrer la barre de son</h1>
+<p class="dim">Samsung HW-Q930B · niveaux des voies au cran près · micro du téléphone</p>
+
+<section class="card">
+<h2>1. Avant de commencer</h2>
+<ol>
+<li>Coupe SpaceFit Sound (voir plus bas), mode son <b>Standard</b>, aucun mode nuit ni amélioration des voix.</li>
+<li>Note ton volume habituel ci-dessous : l'écran te fera baisser la barre avant la première voie, et te rappellera de le remonter à la fin.</li>
+<li>Remets à 0 les niveaux de voie (Centre, Côtés, Haut avant, Arrière, Haut arrière, Caisson), ou note-les ci-dessous.</li>
+<li>Silence dans la pièce : pas de ventilation bruyante, pas de conversation.</li>
+</ol>
+</section>
+
+<section class="card">
+<h2>2. Place-toi</h2>
+<ol>
+<li>Assieds-toi à ta place habituelle, au milieu du canapé.</li>
+<li>Tiens le téléphone à <b>hauteur d'oreille</b>, bras tendu, <b>micro vers le haut</b> (le bas du téléphone tourné vers le plafond), sans le couvrir.</li>
+<li>Ne bouge plus entre deux mesures : 3 s d'écoute chacune.</li>
+</ol>
+<p class="dim">Le micro ne s'ouvre que lorsque tu touches « Mesurer », et se ferme tout de suite après.</p>
+</section>
+
+<section class="card">
+<h2>3. Bruit de fond</h2>
+<button class="prim" id="c-bt-bruit">Mesurer le silence 3 s</button>
+<p id="c-bruit" class="dim" aria-live="polite">Pas encore mesuré.</p>
+</section>
+
+<section class="card">
+<h2>4. Réglages actuels de la barre</h2>
+<div id="c-actuels"></div>
+<label style="margin-top:8px">Un cran vaut <select id="c-pas"><option value="0.5">0,5 dB</option><option value="1" selected>1 dB</option><option value="1.5">1,5 dB</option><option value="2">2 dB</option></select></label>
+<p class="dim">Valeur d'un cran pas confirmée : pour la vérifier, mesure le centre, monte le Centre de 3 crans, remesure, et divise l'écart par 3.</p>
+</section>
+
+<section class="card" id="c-volume">
+<h2>4 bis. Baisse le volume</h2>
+<label>Volume actuel de la barre <input id="c-vol-avant" type="number" inputmode="numeric" min="0" max="100" step="1" placeholder="ex. 25"></label>
+<p id="c-vol-consigne" aria-live="polite">Indique le volume affiché par la barre (0 à 100) : il sera noté pour le remettre à la fin.</p>
+<button class="prim" id="c-bt-vol-ok" disabled>J'ai baissé, Continuer</button>
+<p class="dim">Les voies ne se lancent ni ne se mesurent tant que ce n'est pas confirmé. Ensuite, ne touche plus au volume jusqu'à la fin.</p>
+</section>
+
+<section>
+<h2 style="margin:16px 0 0">5. Voies, une à une</h2>
+<p class="dim">Lance la voie sur la box, attends 2 s, puis touche « Mesurer 3 s ». Commence par le centre : c'est la référence.</p>
+<div id="c-voies"></div>
+<button class="glass" id="c-bt-effacer">Effacer les mesures</button>
+</section>
+
+<section class="card">
+<h2>6. Consignes pour la télécommande</h2>
+<ul id="c-consignes"></ul>
+<ul id="c-avis"></ul>
+<p class="dim">Si le Centre bouge, remesure le centre : il redevient la référence des autres voies. Refais un tour complet à la fin.</p>
+</section>
+
+<section class="card" id="c-fin">
+<h2>7. Fin de séance : remonte le volume</h2>
+<p id="c-vol-fin" aria-live="polite">Volume d'avant pas encore noté.</p>
+<button class="glass" id="c-bt-vol-fin" disabled>C'est remonté</button>
+</section>
+
+<section class="card">
+<h2>SpaceFit Sound</h2>
+<p>SpaceFit mesure la pièce avec le micro de la barre et corrige surtout le grave ; il n'affiche aucune valeur. Pour une mesure propre : <b>coupe-le</b>, règle les niveaux ici, puis essaie-le à nouveau à l'écoute et garde ce que tu préfères.</p>
+<p class="dim">Sur les barres Q de Samsung, SpaceFit se coupe depuis la télécommande de la barre ou l'appli SmartThings ; la touche exacte de la HW-Q930B reste à confirmer le jour de la séance.</p>
+</section>
+
+<section class="card">
+<h2>Synchro image et son (pour info)</h2>
+<p>Lance « synchro » (un flash et un bip par seconde), vise l'écran avec le téléphone, puis :</p>
+<button class="glass" id="c-bt-synchro">Mesurer la synchro 12 s</button>
+<p id="c-synchro" class="dim" aria-live="polite">Résultat seulement indicatif : rien n'est réglé.</p>
+</section>
+
+<p id="c-msg" class="msg" role="status" aria-live="polite"></p>
+</main>
+<script src="calibration.js"></script>
+</body>
+</html>

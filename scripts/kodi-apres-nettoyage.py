@@ -55,13 +55,13 @@ def coreelec():
     try:
         out = subprocess.run(['ssh', '-o', 'ConnectTimeout=8', '-o', f'UserKnownHostsFile={PILE}/config/kodi-ssh/known_hosts',
                               '-o', 'PubkeyAuthentication=no', '-o', 'NumberOfPasswordPrompts=1', '-o', 'LogLevel=ERROR', f'root@{HOTE}',
-                              'hostname; grep "^NAME=" /etc/os-release'], env=dict(os.environ, SSH_ASKPASS=d + '/ap', SSH_ASKPASS_REQUIRE='force'),
+                              'hostname; grep "^ID=" /etc/os-release'], env=dict(os.environ, SSH_ASKPASS=d + '/ap', SSH_ASKPASS_REQUIRE='force'),
                              capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL).stdout
     finally:
         for f in ('pw', 'ap'):
             try: os.remove(f'{d}/{f}')
             except OSError: pass
-    if not (out.startswith('CoreELEC') and 'CoreELEC' in out.splitlines()[-1]):
+    if not (out.startswith('CoreELEC') and 'coreelec' in out.splitlines()[-1]):
         sys.exit('cible non CoreELEC : arrêt')
 
 

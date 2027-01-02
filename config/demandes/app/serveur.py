@@ -1744,6 +1744,26 @@ def paquet_suite():
     return _versions().get("suite") or b""
 
 
+# revue client 29/12 (n° 4) : /paquet.js?v=X et /paquet_suite.js?v=X rendent le paquet d'empreinte X : celui du moment, ou l'un des derniers servis
+# depuis le lancement (une page ouverte avant une mise en service charge encore son second paquet) ; X inconnu : None, et la route répond 404
+# plutôt que de mêler deux versions (le service worker rangeait le paquet neuf sous l'ancienne adresse). Sans ?v= : le paquet du moment.
+_PAQ_ANC, _PAQ_ANC_L = {}, threading.Lock()
+
+
+def paquet_selon(chemin, v):
+    b = paquet_scripts() if chemin == "/paquet.js" else paquet_suite()
+    if not v:
+        return b
+    with _PAQ_ANC_L:
+        e = next((k for k, x in _PAQ_ANC.items() if x is b), None)
+        if e is None and b:
+            e = empreinte(b)
+            _PAQ_ANC[e] = b
+            while len(_PAQ_ANC) > 6:
+                del _PAQ_ANC[next(iter(_PAQ_ANC))]
+        return b if v == e else _PAQ_ANC.get(v)
+
+
 _STAT = {}
 
 
@@ -1761,6 +1781,42 @@ def lire_statique(f):
 
 _ZIP = {}
 
+# revue de code (13) : Content-Security-Policy. Sources relevées dans le code de la page (page.html, *.js, sw.js, seance.py, gouts.py) :
+# - script-src : 'self' (scripts, paquets, sw.js : worker-src retombe sur script-src) + l'empreinte sha256 de CHAQUE script en ligne de la page
+#   HTML servie, calculée ici sur le contenu réellement envoyé (page versionnée, chargeur du second paquet, page Séance) : aucun 'unsafe-inline',
+#   aucun gestionnaire on*= (ceux d'arte.js sont devenus des écouteurs), aucun eval ni new Function ;
+# - img-src : 'self' (images locales, logos, ARTE), data: (icônes SVG en ligne des feuilles de style), https: (affiches et fonds venus des
+#   services : TMDb, TheTVDB, fanart… adresses données par Sonarr, Radarr, Ombi : liste ouverte, gardée large) ;
+# - connect-src : 'self' (tous les fetch de la page sont relatifs) + TMDb et TheTVDB : le service worker relit ces affiches par fetch() (sw.js),
+#   et sa politique est celle de la réponse /sw.js ;
+# - non restreints (aucun default-src) : style-src (styles en ligne), media-src (bandes-annonces locales), frame-src (YouTube sans cookie),
+#   manifest-src, font-src.
+CSP_BASE = "frame-ancestors 'self'; base-uri 'self'; object-src 'none'; form-action 'self'"
+CSP_SOURCES = "img-src 'self' data: https:; connect-src 'self' https://image.tmdb.org https://artworks.thetvdb.com"
+_CSP_MEMO = {}
+
+
+def empreintes_scripts(b):
+    """Sources « 'sha256-…' » des scripts en ligne d'une page HTML (octets UTF-8). Mémorisé pour le même objet (page versionnée)."""
+    m = _CSP_MEMO.get(id(b))
+    if m and m[0] is b:
+        return m[1]
+    vus_ = []
+    for x in re.findall(rb"<script(?![^>]*\bsrc\s*=)[^>]*>(.*?)</script\s*>", b, re.S | re.I):
+        x = x.replace(b"\r\n", b"\n").replace(b"\r", b"\n")   # le parseur HTML ramène les fins de ligne à LF avant l'empreinte
+        e = "'sha256-%s'" % base64.b64encode(hashlib.sha256(x).digest()).decode()
+        if e not in vus_:
+            vus_.append(e)
+    r = " ".join(vus_)
+    if len(_CSP_MEMO) >= 64:
+        _CSP_MEMO.clear()
+    _CSP_MEMO[id(b)] = (b, r)
+    return r
+
+
+def csp(empreintes=""):
+    return "%s; script-src 'self'%s; %s" % (CSP_BASE, (" " + empreintes) if empreintes else "", CSP_SOURCES)
+
 
 def page_versionnee():
     return _versions()["page"]
@@ -1776,12 +1832,12 @@ class H(BaseHTTPRequestHandler):
     timeout = 30      # revue-pm M-4 : une connexion muette ne garde plus un fil indéfiniment
 
     def send_response(self, code, message=None):
-        """audit-securite 22/12/2026 : en-têtes de sécurité sur TOUTE réponse (aucune route n'a à les poser) ; pas de Content-Security-Policy
-        script/style (la page a des scripts et styles en ligne) : seulement ce qui n'en dépend pas."""
+        """audit-securite 22/12/2026 : en-têtes de sécurité sur TOUTE réponse (aucune route n'a à les poser). revue de code (13) : script-src,
+        img-src et connect-src (voir CSP_SOURCES) ; les scripts en ligne d'une page HTML sont autorisés par leur empreinte (posée par envoyer)."""
         super().send_response(code, message)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "SAMEORIGIN")
-        self.send_header("Content-Security-Policy", "frame-ancestors 'self'; base-uri 'self'; object-src 'none'; form-action 'self'")   # moonlight-suivis-20261228 : form-action et Referrer-Policy : repris de Moonlight 4.0.0 (Skolven), plugin.video.moonlight/resources/lib/lum/web.py, l. 155-219 ; 'self' ici, 'none' chez eux
+        self.send_header("Content-Security-Policy", csp(self.__dict__.pop("_csp_empreintes", "")))   # moonlight-suivis-20261228 : form-action et Referrer-Policy : repris de Moonlight 4.0.0 (Skolven), plugin.video.moonlight/resources/lib/lum/web.py, l. 155-219 ; 'self' ici, 'none' chez eux
         self.send_header("Referrer-Policy", "same-origin")   # moonlight-suivis-20261228 (same-origin, contre-examen session-page) : aucune adresse de la page n'est transmise aux sites tiers (liens TMDb, YouTube « voir sur… »)
         self.send_header("Permissions-Policy", "geolocation=(), camera=(), payment=()")
 
@@ -1821,6 +1877,8 @@ class H(BaseHTTPRequestHandler):
             corps = propre_sortie(masque.masquer(corps))   # pwa-suite-20261224 (lot D) : aucune valeur de clé dans une réponse ; lot « erreurs et mots » : aucun texte technique
         b = corps if isinstance(corps, bytes) else (json.dumps(corps, ensure_ascii=False).encode() if type_ == "application/json" else corps.encode())
         statique = code == 200 and self.command == "GET" and type_ in ("text/html", "text/javascript", "application/manifest+json", "image/png")
+        if type_ == "text/html":   # revue de code (13) : empreintes posées AVANT le 304 aussi (un 304 met à jour les en-têtes gardés, dont la CSP)
+            self._csp_empreintes = empreintes_scripts(b)
         if cache is None:
             cache = ("public, max-age=604800" if type_ == "image/png" else "no-cache") if statique else "no-store"
         mz = _ZIP.get(id(b)) if statique else None
@@ -2126,10 +2184,9 @@ class H(BaseHTTPRequestHandler):
                 return
             if chemin in STATIQUES:     # manifeste, service worker, icônes : publics (rien de sensible)
                 f, ct = STATIQUES[chemin]
-                if chemin == "/paquet.js":
-                    return self.envoyer(200, paquet_scripts(), ct)
-                if chemin == "/paquet_suite.js":
-                    return self.envoyer(200, paquet_suite(), ct)
+                if chemin == "/paquet.js" or chemin == "/paquet_suite.js":   # revue client 29/12 (n° 4) : le paquet de l'empreinte demandée, sinon 404
+                    pq = paquet_selon(chemin, urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("v", [""])[0])
+                    return self.envoyer(200, pq, ct) if pq is not None else self.envoyer(404, {"erreur": "inconnu"})
                 if chemin == "/sw.js":   # pwa-suite-20261224 : nom du cache dérivé de l'empreinte de la page et de ses scripts
                     return self.envoyer(200, sw_versionne(), ct)
                 return self.envoyer(200, lire_statique(f), ct)

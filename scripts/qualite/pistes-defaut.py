@@ -47,6 +47,7 @@ import datetime, fcntl, json, os, re, shutil, subprocess, sys, time, urllib.requ
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import langues_entendues as LE   # noqa: E402
+import lib_commun as lc          # noqa: E402
 
 PILE = "/srv/media-stack"
 DONNEES = os.environ.get("PISTES_DEFAUT_DONNEES", "/var/lib/media-pistes-defaut")
@@ -224,7 +225,7 @@ def sur_debrid(chemin):
     for c, h in RACINES.items():
         if chemin.startswith(c):
             try:
-                hote = h + chemin[len(c):]
+                hote = lc.chemin_lisible(h + chemin[len(c):])      # chemins-conteneur-hote-20261229 : série du Trident déplacée, sans le lien /data/library
                 return os.path.islink(hote) and os.readlink(hote).startswith(DEBRID)
             except OSError:
                 return False

@@ -20,7 +20,15 @@ pas des pistes réelles. Les pistes réelles sont lues dans Radarr (movieFile.me
 français (eng, jpn...) impose le profil 2. Une piste « und » (non étiquetée, cas des .avi) ne prouve rien : elle est
 ignorée et la règle retombe sur audio_language de Bazarr. Les pistes réelles ne font donc jamais passer un titre en
 profil 3 à elles seules. Radarr ou Sonarr injoignable : le type concerné est sauté (aucun changement), sans échec.
-Seuls les titres en profil 2 ou 3 sont gérés : un profil posé à la main (1, aucun, autre) n'est jamais modifié.
+PROFILS GÉRÉS (relu sur le code le 29/12/2026, controles-episodes-profils-20261229) : GERES = {2, 3, 4, 5, 6, 7}. Un titre dont le profil
+actuel est l'un de ces six est recalculé par cible() à CHAQUE passage --appliquer, c'est-à-dire par la minuterie media-bazarr-profils
+(10 min après le démarrage, puis toutes les 30 min) : si le profil posé n'est pas celui de la règle, il est remis (au plus MAX_CHANGEMENTS
+= 500 changements par passage, chacun noté au journal). Un profil 2 à 7 choisi à la main contre la règle est donc défait au passage suivant.
+Ne sont jamais modifiés par les règles : le profil 1, tout autre numéro hors de GERES, et « aucun profil » (sauf --inclure-sans-profil).
+SEULE façon de garder un profil contre la règle : une entrée dans config/bazarr-profils-exceptions.json (bloc « EXCEPTIONS » plus bas) ;
+un titre en exception n'est jamais recalculé, quel que soit son profil actuel, et seul le profil écrit dans son entrée peut lui être posé
+(« profil » : null = ne jamais toucher). Fichier d'exceptions mal formé : le passage ne lit ni n'écrit rien dans Bazarr.
+--controler (bloc plus bas) ne fait que lire et signaler : il ne pose, ne remet et ne corrige aucun profil.
 Changer de profil ne lance AUCUNE recherche : Bazarr recalcule seulement la liste des manquants ;
 la recherche suit son planning normal (toutes les 6 h).
 
@@ -31,7 +39,7 @@ séries Sonarr comme films Radarr) : le « FR forcé » n'existe pas pour un ani
     langue audio de Bazarr, ou écoute de l'audit du 22/12 : liste ANIMES_VF, tant qu'aucune piste japonaise n'apparaît) et, sans
     condition, pour les séries à sous-titres FR incrustés dans l'image vues par l'audit (liste ST_INCRUSTES : Bazarr ne peut pas les voir).
 Le profil 2 garde le FR forcé, mais seulement quand l'audio connu de Bazarr contient du français (MULTi : passages étrangers d'une VF) ;
-ce réglage est dans le profil (Bazarr), pas dans ce script. Les profils 2, 3, 4 et 5 sont gérés ; 1 et « aucun » jamais.
+ce réglage est dans le profil (Bazarr), pas dans ce script. Profils gérés : voir « PROFILS GÉRÉS » plus haut (2 à 7 ; 1 et « aucun » jamais).
 
 Langue ENTENDUE (chantier bazarr-etiquettes-20261223, 23/12/2026) : beaucoup de pistes sont sans étiquette (.avi) ou mal étiquetées
 (VF marquée « eng ») ; l'étape d'écoute (scripts/ecoute-langues.py, minuterie media-ecoute-langues) range la langue réellement
@@ -55,15 +63,51 @@ Retour : remettre P_SERIE_* par P_VF / P_VO dans cible() (lignes « serie »), o
 (scripts/qualite/bazarr-force-series-20261223/retour.sh).
 
 Option --inclure-sans-profil (réparation ponctuelle du 13/12/2026) : traite aussi les titres SANS profil.
-Modes : --simuler (défaut sûr, n'écrit rien) | --appliquer | --retour (remet en profil 2 tout ce que ce
-script a passé en profil 3, d'après son journal). Clé API lue dans secrets/apps.env, jamais affichée.
+Modes (un seul, obligatoire : sans argument, le script s'arrête sur son usage) : --simuler (n'écrit rien) | --appliquer |
+--retour (d'après le journal, dernière ligne de chaque titre hors lignes « exception » : un titre passé en profil 3 est remis en profil 2,
+les autres dans leur profil d'avant ; les titres en exception sont laissés). Clé API lue dans secrets/apps.env, jamais affichée.
 Journal : /srv/media-stack/sauvegardes/bazarr-profil-audio/journal.tsv
 Bazarr injoignable à la lecture des listes (redémarrage ou recréation du conteneur, 19/12 11:52 et 22/12 10:28 ; echecs-unites-20261222) :
 un nouvel essai 30 s plus tard, puis passage reporté SANS échec (code 0) ; l'échec (code 1, alerte OnFailure) n'est rendu qu'au
 3e passage consécutif sans Bazarr (≈ 1 h avec la minuterie de 30 min). Compteur : sauvegardes/bazarr-profil-audio/injoignable.compte
+
+Mode --controler (controles-episodes-profils-20261229, trou n° 6 de l'audit du 29/12) : LECTURE SEULE, ne change AUCUN profil. Les règles
+ci-dessus raisonnent sur la série entière : une seule piste étrangère (ou une écoute douteuse) sur des centaines d'épisodes en VF la laisse
+en profil « VO », et tous ses épisodes cherchent alors des sous-titres pour rien ; rien ne le disait. Le contrôle compte, fichier par
+fichier (mediaInfo de Sonarr, langue entendue quand elle est sûre), les épisodes en français seul, sans français, et les deux, puis signale :
+  - une série dont le profil réclame des sous-titres français complets alors que ses épisodes sont en français seul (« vf-en-profil-vo » :
+    tous, à CONTROLE_EXCEPTIONS près ; « surtout-vf » : plus de la moitié ; une série VF + VO en profil 6, choisi exprès pour ce mélange
+    le 23/12, n'est pas signalée : elle est seulement listée « mélange voulu » dans le rapport) ;
+  - l'inverse : une série dont le profil ne réclame aucun sous-titre complet alors que des épisodes n'ont pas de piste française
+    (« vo-en-profil-vf » ; les séries à sous-titres incrustés de ST_INCRUSTES sont hors contrôle : c'est voulu).
+Ce que réclame un profil est lu dans Bazarr (GET /api/system/languages/profiles), pas dans les numéros ci-dessus. Pour chaque série signalée,
+un échantillon de fichiers (CONTROLE_ECHANTILLON, jamais un lien du débrideur) est relu par `docker exec -i media-bazarr ffprobe` :
+étiquettes d'accord (« confirmé »), contraires (« contredit » : la série sort du compte et passe en « douteux »), ou absentes.
+Options : --json (dernière ligne = résumé JSON, lu par controle-nuit.py), --ecrire (rapport /var/lib/media-controle/profils-audio.json et
+.md ; sans elle rien n'est écrit), --sans-ffprobe. Code de retour : 0 contrôle fait ; 1 Bazarr ou Sonarr injoignable.
+Essais : scripts/tests/bazarr-profil-controle-test.py (faux Bazarr, faux Sonarr, faux ffprobe).
+
+EXCEPTIONS décidées par le propriétaire (controles-episodes-profils-20261229) : config/bazarr-profils-exceptions.json (variable
+BAZARR_PROFILS_EXCEPTIONS pour un autre chemin), écrit à la main, suivi par git mais HORS de la copie publique (titres réels : retiré de
+liste_blanche() dans scripts/publier-github.sh). Forme : {"_lisezmoi": "...", "exceptions": [ ... ]} (une liste nue est aussi lue), une entrée
+par titre : {"type": "film" | "serie", "id": radarrId | sonarrSeriesId, "titre": "...", "profil": numéro voulu ou null (= ne jamais
+toucher), "raison": "...", "decide_le": "AAAA-MM-JJ", "par": "le propriétaire"}. « type », « id », « profil » et « raison » sont obligatoires.
+  - --appliquer / --simuler : un titre en exception n'est JAMAIS changé par les règles ci-dessus, quel que soit son profil actuel (même 1 ou
+    « aucun ») ; seule écriture possible : vers le profil de l'exception s'il en a un, qu'il n'est pas déjà posé et qu'il existe dans Bazarr.
+    Journal : motif « exception (raison) » (changement fait), ou « exception (raison) : laissé » une fois par état (titre gardé tel quel).
+  - --retour : un titre en exception n'est pas remis ; les lignes « exception » du journal ne sont jamais rejouées.
+  - --controler : les titres en exception sont listés « décision du propriétaire », hors du compte et jamais relus par ffprobe.
+  - fichier absent ou vide : rien ne change par rapport à avant. Fichier MAL FORMÉ (JSON invalide, entrée incomplète, doublon) : le passage
+    s'arrête SANS AUCUN changement, message sur la sortie d'erreur (journal de l'unité), code 0 (pas d'alerte toutes les 30 min) ; le contrôle
+    de la nuit le dit « à voir » (--controler --json : champ « alerte »). Jamais de passage « sans exceptions » sur un fichier illisible.
+Les sous-titres déjà présents ne comptent nulle part : le profil voulu ne dépend que de la langue AUDIO (un film en profil 3 qui a aussi
+un .fr.srt complet reste en profil 3 et n'est signalé par aucun mode).
+Essais : scripts/tests/bazarr-profil-vf-test.py (partie 2, faux Bazarr) et bazarr-profil-controle-test.py (partie 4).
 """
 import json
 import os
+import re
+import subprocess
 import sys
 import time
 import urllib.error
@@ -92,6 +136,75 @@ ANIMES_VF = {96: "Naruto", 75: "Dragon Ball Z", 32: "Pokémon", 30: "Captain Tsu
 JOURNAL_DIR = f"{PILE}/sauvegardes/bazarr-profil-audio"
 JOURNAL = f"{JOURNAL_DIR}/journal.tsv"
 MAX_CHANGEMENTS = 500  # garde-fou par passage
+
+
+EXCEPTIONS = os.environ.get("BAZARR_PROFILS_EXCEPTIONS", f"{PILE}/config/bazarr-profils-exceptions.json")
+
+
+class ExceptionsIllisibles(Exception):
+    """Fichier d'exceptions présent mais mal formé : le message ne reprend jamais le contenu du fichier."""
+
+
+def charger_exceptions(chemin=None):
+    """-> {(type, id): entrée} des décisions du propriétaire ; {} si le fichier est absent ou vide. Lève ExceptionsIllisibles s'il est mal formé
+    (tout ou rien : une seule entrée douteuse rend le fichier illisible, pour ne jamais « oublier » une exception en silence)."""
+    try:
+        with open(chemin or EXCEPTIONS, encoding="utf-8") as f:
+            texte = f.read()
+    except FileNotFoundError:
+        return {}
+    except (OSError, UnicodeDecodeError) as e:
+        raise ExceptionsIllisibles(f"lecture impossible ({type(e).__name__})")
+    if not texte.strip():
+        return {}
+    try:
+        d = json.loads(texte)
+    except ValueError:
+        raise ExceptionsIllisibles("JSON invalide")
+    if isinstance(d, dict):
+        if [c for c in d if c != "exceptions" and not str(c).startswith("_")]:
+            raise ExceptionsIllisibles("clé inconnue à la racine (attendu : « exceptions », clés « _… » libres)")
+        d = d.get("exceptions", [])
+    if not isinstance(d, list):
+        raise ExceptionsIllisibles("une liste d'exceptions est attendue")
+    out = {}
+    for n, e in enumerate(d, 1):
+        if not isinstance(e, dict):
+            raise ExceptionsIllisibles(f"entrée n° {n} : objet attendu")
+        t, i = e.get("type"), e.get("id")
+        if t not in ("film", "serie"):
+            raise ExceptionsIllisibles(f"entrée n° {n} : « type » doit être « film » ou « serie »")
+        if type(i) is not int or i <= 0:
+            raise ExceptionsIllisibles(f"entrée n° {n} : « id » doit être un entier positif")
+        if "profil" not in e or not (e["profil"] is None or (type(e["profil"]) is int and e["profil"] > 0)):
+            raise ExceptionsIllisibles(f"entrée n° {n} : « profil » doit être un numéro de profil ou null")
+        if not isinstance(e.get("raison"), str) or not e["raison"].strip():
+            raise ExceptionsIllisibles(f"entrée n° {n} : « raison » manquante")
+        if any(not isinstance(e.get(c, ""), str) for c in ("titre", "decide_le", "par")):
+            raise ExceptionsIllisibles(f"entrée n° {n} : « titre », « decide_le » et « par » sont des textes")
+        if (t, i) in out:
+            raise ExceptionsIllisibles(f"entrée n° {n} : doublon ({t} {i})")
+        out[(t, i)] = e
+    return out
+
+
+def motif_exception(e):
+    """« exception (raison) » sur une ligne, sans tabulation (journal .tsv)."""
+    return "exception (%s)" % re.sub(r"\s+", " ", e["raison"]).strip()[:160]
+
+
+def dernieres_lignes_journal():
+    """(type, id) -> colonnes de sa dernière ligne du journal ; {} si le journal manque."""
+    out = {}
+    try:
+        with open(JOURNAL, encoding="utf-8") as f:
+            for l in f:
+                c = l.rstrip("\n").split("\t")
+                if len(c) >= 6:
+                    out[(c[1], c[2])] = c
+    except OSError:
+        pass
+    return out
 
 
 def cle(nom="BAZARR_API_KEY"):
@@ -290,14 +403,301 @@ def journaliser(lignes):
     os.chmod(JOURNAL, 0o600)
 
 
+# ---------------------------------------------------------------- --controler : lecture seule (controles-episodes-profils-20261229)
+RAPPORT_DIR = os.environ.get("PROFILS_SORTIE", "/var/lib/media-controle")
+CONTROLE_EXCEPTIONS = (3, 0.03)   # « tous les épisodes » : au plus 3 fichiers contraires ET au plus 3 % (une écoute peut se tromper)
+CONTROLE_ECHANTILLON = 3          # fichiers relus par ffprobe pour une série signalée
+CONTROLE_SERIES_SONDEES = 12      # au plus tant de séries relues par ffprobe à chaque passage
+# chemins vus des conteneurs -> hôte : sert seulement à écarter les liens du débrideur (jamais lus : pas de requête au débrideur)
+CHEMINS_HOTE = (("/data/trident/series/", "/srv/media/trident/Séries/"), ("/data/library/", "/srv/media/library/"))
+DEBRID_HOTE, DEBRID_CONTENEUR = "/srv/media/debrid/", "/mnt/debrid/"
+GENRES = {"vf-en-profil-vo": "en français seul, profil qui cherche des sous-titres",
+          "surtout-vf": "surtout en français seul, profil qui cherche des sous-titres",
+          "vo-en-profil-vf": "épisodes sans piste française, profil qui ne cherche rien"}
+
+
+def classe_fichier(langues, entendues):
+    """« fr » (français seul), « vo » (aucun français), « multi » (français et autre) ou « inconnu » (piste sans étiquette non écoutée)."""
+    if entendues is None and inconnu(langues):
+        return "inconnu"
+    l = effectives(langues, entendues)
+    if not l:
+        return "inconnu"
+    return "fr" if l == {"fr"} else ("multi" if "fr" in l else "vo")
+
+
+def veut_complet(profil):
+    """Vrai si le profil Bazarr réclame au moins un sous-titre complet (une langue non « forcée »)."""
+    return any(str(i.get("forced")).lower() != "true" for i in (profil or {}).get("items") or [] if isinstance(i, dict))
+
+
+def peu(n, total):
+    """n fichiers contraires sur total : dans la tolérance CONTROLE_EXCEPTIONS."""
+    return n <= CONTROLE_EXCEPTIONS[0] and n <= CONTROLE_EXCEPTIONS[1] * total
+
+
+def juger_serie(veut, c):
+    """veut : le profil réclame des ST complets ; c : comptes {"fr", "vo", "multi", "inconnu"}. -> genre signalé ou None."""
+    connus = c["fr"] + c["vo"] + c["multi"]
+    if not connus:
+        return None
+    if veut:
+        autres = c["vo"] + c["multi"]
+        if c["fr"] and (autres == 0 or peu(autres, connus)):
+            return "vf-en-profil-vo"
+        if c["fr"] * 2 > connus:
+            return "surtout-vf"
+        return None
+    if c["vo"] and not peu(c["vo"], connus):
+        return "vo-en-profil-vf"
+    return None
+
+
+def sondable(chemin):
+    """Vrai si le fichier (chemin vu des conteneurs) est local : jamais un lien vers le montage du débrideur."""
+    if not chemin or chemin.startswith(DEBRID_CONTENEUR):
+        return False
+    for cont, hote in CHEMINS_HOTE:
+        if chemin.startswith(cont):
+            reel = os.path.realpath(hote + chemin[len(cont):])
+            return os.path.isfile(reel) and not (reel + "/").startswith(DEBRID_HOTE)
+    return False
+
+
+def ffprobe_bazarr(chemin):
+    """Étiquettes de langue des pistes audio, lues par ffprobe DANS le conteneur Bazarr (lecture seule) ; None si la sonde échoue."""
+    try:
+        o = subprocess.run(["docker", "exec", "-i", "media-bazarr", "ffprobe", "-v", "error", "-select_streams", "a", "-show_entries",
+                            "stream=index:stream_tags=language", "-of", "json", chemin],
+                           capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+        if o.returncode != 0:
+            return None
+        return [str((s.get("tags") or {}).get("language") or "und") for s in json.loads(o.stdout).get("streams") or []]
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def echantillon(fichiers, classe):
+    """Fichiers à relire : un dont Sonarr connaît les étiquettes, puis le premier et le dernier sans étiquette (ordre des chemins)."""
+    lot = sorted((f for f in fichiers if f["classe"] == classe and f["chemin"]), key=lambda f: f["chemin"])
+    sans = [f for f in lot if inconnu(f["langues"])]
+    choix = [f for f in lot if not inconnu(f["langues"])][:1] + sans[:1] + sans[-1:] + lot
+    vus, out = set(), []
+    for f in choix:
+        if f["chemin"] not in vus:
+            vus.add(f["chemin"])
+            out.append(f)
+    return out
+
+
+def sonder_serie(fichiers, genre, sonder, local=None):
+    """-> (verdict, [(fichier, étiquettes)]) ; verdict : confirmé | contredit | sans étiquette | non relu."""
+    classe = "vo" if genre == "vo-en-profil-vf" else "fr"
+    lus = []
+    for f in echantillon(fichiers, classe):
+        if len(lus) >= CONTROLE_ECHANTILLON:
+            break
+        if not (local or sondable)(f["chemin"]):
+            continue
+        tags = sonder(f["chemin"])
+        if tags is not None:
+            lus.append((os.path.basename(f["chemin"]), tags))
+    if not lus:
+        return "non relu", lus
+    etiquetees = [pistes("/".join(t)) for _, t in lus]
+    if classe == "fr":
+        contredit = any(l - {"fr"} for l in etiquetees)
+    else:
+        contredit = any("fr" in l for l in etiquetees)
+    if contredit:
+        return "contredit", lus
+    return ("confirmé" if any(etiquetees) else "sans étiquette"), lus
+
+
+def controler_profils(k, sk, etat, sonder=None, local=None, exceptions=None):
+    """Contrôle en lecture seule (GET). sonder : fonction chemin -> étiquettes (ffprobe_bazarr), None = aucune relecture.
+    exceptions : charger_exceptions() ; ces titres vont dans « decisions » (décision du propriétaire), hors compte, jamais relus par ffprobe.
+    -> résumé (dict). Lève OSError / ValueError si Bazarr ou Sonarr ne répond pas."""
+    profils = {p.get("profileId"): p for p in api(k, "/api/system/languages/profiles") or [] if isinstance(p, dict)}
+    series = (api(k, "/api/series") or {}).get("data") or []
+    signales, douteux, voulues, vues, sondees = [], [], [], 0, 0
+    exceptions = exceptions or {}
+    decisions, series_vues = [], set()
+
+    def decision(t, i, e, titre=None, pid=None, genre=None, comptes=None, absent=False):
+        decisions.append({"type": t, "id": i, "titre": titre or e.get("titre") or "?", "profil": pid,
+                          "profil_nom": (profils.get(pid) or {}).get("name") or "", "profil_decide": e["profil"], "raison": e["raison"],
+                          "decide_le": e.get("decide_le") or "", "par": e.get("par") or "", "genre": genre, "comptes": comptes,
+                          "absent": absent, "a_poser": bool(t == "serie" and not absent and e["profil"] is not None and e["profil"] != pid)})
+
+    for it in sorted(series, key=lambda x: x.get("sonarrSeriesId") or 0):
+        sid, pid = it.get("sonarrSeriesId"), it.get("profileId")
+        ex = exceptions.get(("serie", sid))
+        if ex is not None:
+            series_vues.add(sid)
+        if sid is None or pid not in profils or sid in ST_INCRUSTES:
+            if ex is not None:
+                decision("serie", sid, ex, it.get("title"), pid)
+            continue
+        fichiers = [{"chemin": e.get("path"), "langues": (e.get("mediaInfo") or {}).get("audioLanguages"),
+                     "classe": classe_fichier((e.get("mediaInfo") or {}).get("audioLanguages"),
+                                              LE.langues_fichier(etat, e.get("path"), e.get("size")) if etat else None)}
+                    for e in arr(SONARR, sk, f"/episodefile?seriesId={int(sid)}")]
+        if not fichiers:
+            if ex is not None:
+                decision("serie", sid, ex, it.get("title"), pid)
+            continue
+        vues += 1
+        c = {x: sum(1 for f in fichiers if f["classe"] == x) for x in ("fr", "vo", "multi", "inconnu")}
+        genre = juger_serie(veut_complet(profils[pid]), c)
+        if ex is not None:
+            decision("serie", sid, ex, it.get("title"), pid, genre, c)   # décision du propriétaire : hors compte, même si le constat existe
+            continue
+        if not genre:
+            continue
+        ligne = {"genre": genre, "serie": it.get("title") or "?", "serie_id": sid, "profil": pid, "profil_nom": profils[pid].get("name") or "",
+                 "fichiers": len(fichiers), "comptes": c, "ffprobe": "non relu", "echantillon": []}
+        if genre == "surtout-vf" and pid == P_SERIE_MULTI:
+            voulues.append(ligne)   # série VF + VO dans le profil fait pour elle (décision du 23/12) : information seulement
+            continue
+        if sonder and sondees < CONTROLE_SERIES_SONDEES:
+            sondees += 1
+            verdict, lus = sonder_serie(fichiers, genre, sonder, local)
+            ligne["ffprobe"], ligne["echantillon"] = verdict, [{"fichier": n, "pistes": t} for n, t in lus]
+        (douteux if ligne["ffprobe"] == "contredit" else signales).append(ligne)
+    for (t, i), e in sorted(exceptions.items()):
+        if t == "film":
+            decision("film", i, e)   # le contrôle ne lit que les séries : les films en exception sont listés d'après le fichier
+        elif i not in series_vues:
+            decision("serie", i, e, absent=True)
+    return {"quand": int(time.time()), "quand_fr": time.strftime("%d/%m/%Y %H:%M"), "series": vues, "signales": signales, "douteux": douteux,
+            "voulues": voulues, "decisions": decisions}
+
+
+def _part(l):
+    c = l["comptes"]
+    return "%d/%d" % (c["vo"] if l["genre"] == "vo-en-profil-vf" else c["fr"], l["fichiers"])
+
+
+def phrase_profils(res):
+    """Une ligne pour le contrôle de la nuit."""
+    return (("fichier d'exceptions illisible (%s) : le passage de 30 min ne change plus aucun profil ; " % res["alerte"]) if res.get("alerte") else "") \
+        + _phrase_profils(res) + ((" ; %d décision(s) du propriétaire hors compte" % len(res["decisions"])) if res.get("decisions") else "")
+
+
+def _phrase_profils(res):
+    s = res["signales"]
+    if not s:
+        return "%d séries, profils d'accord avec la langue des épisodes%s" % (
+            res["series"], " (%d douteuse(s), voir le rapport)" % len(res["douteux"]) if res["douteux"] else "")
+    vf = [l for l in s if l["genre"] != "vo-en-profil-vf"]
+    vo = [l for l in s if l["genre"] == "vo-en-profil-vf"]
+    bouts = (["%d série(s) en VF dont le profil cherche des sous-titres" % len(vf)] if vf else []) + \
+            (["%d série(s) en VO dont le profil ne cherche rien" % len(vo)] if vo else [])
+    noms = ["%s (%s en VF)" % (l["serie"][:24], _part(l)) for l in vf[:2]] + ["%s (%s sans français)" % (l["serie"][:24], _part(l)) for l in vo[:1]]
+    return "%s ; rapport : %s/profils-audio.md ; séries : %s%s" % (" et ".join(bouts), RAPPORT_DIR, ", ".join(noms), " …" if len(s) > len(noms) else "")
+
+
+def markdown_profils(res):
+    l = ["# Profils de sous-titres Bazarr contre la langue réelle des épisodes", "",
+         "Relevé du %s, %d séries. Lecture seule : aucun profil n'est changé ici (Bazarr, Séries, modifier le profil de la série)." % (
+             res["quand_fr"], res["series"]), ""]
+    if not res["signales"] and not res["douteux"]:
+        l += ["Rien à signaler.", ""]
+    for titre, lot in (("Signalées", res["signales"]), ("Douteuses (ffprobe contredit Sonarr ou l'écoute : hors compte)", res["douteux"]),
+                       ("Mélange voulu : séries VF + VO en profil « VF + VO » (information, hors compte)", res.get("voulues") or [])):
+        if not lot:
+            continue
+        l += ["## %s (%d)" % (titre, len(lot)), "",
+              "| Série | Profil | Constat | Français seul | Sans français | Les deux | Inconnu | ffprobe (échantillon) |", "|---|---|---|---|---|---|---|---|"]
+        for x in lot:
+            c = x["comptes"]
+            ech = " ; ".join("%s" % "/".join(e["pistes"]) for e in x["echantillon"]) or "—"
+            l.append("| %s | %s « %s » | %s | %d | %d | %d | %d | %s : %s |" % (
+                x["serie"].replace("|", "/"), x["profil"], x["profil_nom"].replace("|", "/"), GENRES[x["genre"]], c["fr"], c["vo"], c["multi"],
+                c["inconnu"], x["ffprobe"], ech))
+        l.append("")
+    dec = res.get("decisions") or []
+    if res.get("alerte"):
+        l += ["**Fichier d'exceptions illisible (%s)** : aucune exception n'est connue de ce relevé, et le passage de 30 min ne change plus aucun"
+              % res["alerte"], "profil tant que config/bazarr-profils-exceptions.json n'est pas corrigé.", ""]
+    if dec:
+        l += ["## Décision du propriétaire : exceptions (%d, hors compte)" % len(dec), "",
+              "| Type | Titre | Profil actuel | Profil décidé | Raison | Décidé le | Constat |", "|---|---|---|---|---|---|---|"]
+        for x in dec:
+            actuel = "absent de Bazarr" if x["absent"] else ("—" if x["type"] == "film" else "%s « %s »" % (x["profil"], x["profil_nom"].replace("|", "/")))
+            voulu = "ne jamais toucher" if x["profil_decide"] is None else "%s%s" % (x["profil_decide"], " (à poser au prochain passage)" if x["a_poser"] else "")
+            l.append("| %s | %s (%s) | %s | %s | %s | %s | %s |" % (
+                "film" if x["type"] == "film" else "série", x["titre"].replace("|", "/"), x["id"], actuel, voulu, x["raison"].replace("|", "/"),
+                x["decide_le"] or "—", GENRES.get(x["genre"], "—")))
+        l.append("")
+    l += ["« Surtout en français seul » : la série mêle des épisodes en VF et en VO ; le profil vaut pour toute la série, à choisir en",
+          "connaissance de cause (les épisodes en VO perdraient leur recherche de sous-titres avec un profil « rien à chercher »).", ""]
+    return "\n".join(l) + "\n"
+
+
+def mode_controler(options):
+    en_json = "--json" in options
+    alerte = None
+    try:
+        exceptions = charger_exceptions()
+    except ExceptionsIllisibles as e:
+        exceptions, alerte = {}, str(e)
+        print(f"fichier d'exceptions illisible ({alerte}) : {EXCEPTIONS}", file=sys.stderr)
+    try:
+        res = controler_profils(cle(), cle("SONARR_API_KEY"), LE.charger(), None if "--sans-ffprobe" in options else ffprobe_bazarr,
+                                exceptions=exceptions)
+        if alerte:
+            res["alerte"] = alerte
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
+        print(f"Bazarr ou Sonarr injoignable ({type(e).__name__}) : contrôle non fait")
+        if en_json:
+            print(json.dumps({"erreur": type(e).__name__}))
+        return 1
+    for x in res["signales"] + res["douteux"]:
+        c = x["comptes"]
+        print(f"  {x['genre']:<16} série {x['serie_id']} « {x['serie']} » profil {x['profil']} : fr seul {c['fr']}, sans fr {c['vo']}, "
+              f"les deux {c['multi']}, inconnu {c['inconnu']} ; ffprobe : {x['ffprobe']}")
+    for x in res["decisions"]:
+        print(f"  décision du propriétaire    {x['type']} {x['id']} « {x['titre']} » : "
+              + ("ne jamais toucher" if x["profil_decide"] is None else f"profil {x['profil_decide']}") + f" ; {motif_exception(x)}"
+              + (" ; absent de Bazarr" if x["absent"] else ""))
+    print(phrase_profils(res))
+    if "--ecrire" in options:
+        os.makedirs(RAPPORT_DIR, exist_ok=True)
+        for nom, texte in (("profils-audio.json", json.dumps(res, ensure_ascii=False, indent=1)), ("profils-audio.md", markdown_profils(res))):
+            with open(os.path.join(RAPPORT_DIR, nom + ".tmp"), "w", encoding="utf-8") as f:
+                f.write(texte)
+            os.replace(os.path.join(RAPPORT_DIR, nom + ".tmp"), os.path.join(RAPPORT_DIR, nom))
+        print(f"rapport : {RAPPORT_DIR}/profils-audio.md")
+    else:
+        print("(rien écrit, aucun profil changé)")
+    if en_json:
+        print(json.dumps(dict({"signales": len(res["signales"]), "douteux": len(res["douteux"]), "voulues": len(res["voulues"]),
+                               "decisions": len(res["decisions"]), "phrase": phrase_profils(res)},
+                              **({"alerte": "exceptions illisibles"} if alerte else {})), ensure_ascii=False))
+    return 0
+
+
 def main():
     modes = {"--simuler", "--appliquer", "--retour"}
     args = sys.argv[1:]
+    if args[:1] == ["--controler"]:
+        if set(args[1:]) - {"--json", "--ecrire", "--sans-ffprobe"}:
+            sys.exit("usage : bazarr-profil-audio.py --controler [--json] [--ecrire] [--sans-ffprobe]")
+        sys.exit(mode_controler(args[1:]))
     sans_profil = "--inclure-sans-profil" in args
     args = [a for a in args if a != "--inclure-sans-profil"]
     if len(args) != 1 or args[0] not in modes:
         sys.exit("usage : bazarr-profil-audio.py --simuler | --appliquer | --retour [--inclure-sans-profil]")
     mode = args[0]
+    try:
+        exceptions = charger_exceptions()
+    except ExceptionsIllisibles as e:
+        # jamais de passage « sans exceptions » sur un fichier illisible : rien n'est lu ni écrit dans Bazarr
+        print(f"fichier d'exceptions illisible ({e}) : {EXCEPTIONS} ; passage SANS AUCUN changement, à corriger", file=sys.stderr)
+        print("passage sans changement (fichier d'exceptions illisible)")
+        return
     k = cle()
     types = (("film", "/api/movies", "radarrId", "radarrid"),
              ("serie", "/api/series", "sonarrSeriesId", "seriesid"))
@@ -311,9 +711,13 @@ def main():
         with open(JOURNAL, encoding="utf-8") as f:
             for l in f:
                 c = l.rstrip("\n").split("\t")
-                if len(c) >= 5:
+                if len(c) >= 5 and not (len(c) >= 6 and c[5].startswith("exception")):   # une décision du propriétaire ne se rejoue pas
                     vus[(c[1], c[2])] = (c[3], c[4])  # (avant, posé) : dernier changement fait par ce script
         for (t, i), (avant, pose) in vus.items():
+            ex = exceptions.get((t, int(i))) if i.isdigit() else None
+            if ex is not None:
+                print(f"{motif_exception(ex)} : {t} {i} laissé tel quel")
+                continue
             if pose == str(P_VO) and avant in ("None", str(P_VO)):
                 continue  # rien à défaire de significatif
             remettre = str(P_VO) if pose == str(P_VF) else avant
@@ -324,6 +728,7 @@ def main():
         return
 
     total, changes = 0, []
+    laisses, ex_vues, types_lus, profils_bazarr = [], set(), set(), None
     etat = LE.charger()
     r = pistes_films(etat)
     films_pistes, films_fr, films_anime = r if r else (None, set(), set())
@@ -342,12 +747,31 @@ def main():
                 sys.exit(f"ERREUR : Bazarr injoignable depuis {n} passages consécutifs (conteneur media-bazarr à vérifier)")
             print(f"passage reporté sans changement ({n}/{SEUIL_INJOIGNABLE - 1} toléré(s) ; alerte au {SEUIL_INJOIGNABLE}e)")
             return
+        types_lus.add(t)
         for it in (liste or {}).get("data", []):
             total += 1
             actuel = it.get("profileId")
+            i = it.get(idc)
+            ex = exceptions.get((t, i))
+            if ex is not None:
+                # décision du propriétaire : les règles ne s'appliquent pas à ce titre, quel que soit son profil actuel
+                ex_vues.add((t, i))
+                voulu = ex["profil"]
+                if voulu is not None and voulu != actuel:
+                    if profils_bazarr is None:
+                        try:
+                            profils_bazarr = {p.get("profileId") for p in api(k, "/api/system/languages/profiles") or [] if isinstance(p, dict)}
+                        except (OSError, ValueError, TypeError, AttributeError):
+                            profils_bazarr = set()
+                    if voulu in profils_bazarr:
+                        changes.append((t, i, it.get("title", "?"), actuel, voulu, motif_exception(ex), chemin, champ, motif_exception(ex)))
+                        continue
+                    print(f"{motif_exception(ex)} : {t} {i} : profil {voulu} introuvable dans Bazarr (ou liste des profils illisible), "
+                          "titre laissé tel quel", file=sys.stderr)
+                laisses.append((t, i, it.get("title", "?"), actuel, motif_exception(ex), voulu != actuel))   # dernier champ : à noter au journal
+                continue
             if actuel not in GERES and not (sans_profil and actuel is None):
                 continue
-            i = it.get(idc)
             if t == "film":
                 reelles, vf_ent = films_pistes.get(i, (set(), False))
                 anime, incruste, anime_vf = i in films_anime, False, False
@@ -370,11 +794,16 @@ def main():
             if voulu != actuel:
                 langs = ",".join(a.get("code2") or "?" for a in it.get("audio_language") or []) or "inconnue"
                 langs += " pistes=" + (",".join(sorted(reelles)) or "?") + (" (VF entendue)" if vf_ent else "")
-                changes.append((t, it[idc], it.get("title", "?"), actuel, voulu, langs, chemin, champ))
+                changes.append((t, it[idc], it.get("title", "?"), actuel, voulu, langs, chemin, champ, "appliquer"))
 
     if mode != "--simuler":
         compte_injoignable(remettre=True)
     print(f"{total} titres lus ; {len(changes)} changement(s) de profil à faire")
+    for t, i, titre, a, motif, _ in laisses:
+        print(f"  {motif} : {t} {i} « {titre} » laissé en profil {a}")
+    for t, i in sorted(set(exceptions) - ex_vues):
+        if t in types_lus:
+            print(f"  {motif_exception(exceptions[(t, i)])} : {t} {i} absent de Bazarr (identifiant à vérifier)")
     for t, i, titre, a, v, langs, *_ in changes[:50]:
         print(f"  {t} {i} « {titre} » audio={langs} : profil {a} -> {v}")
     if len(changes) > 50:
@@ -382,9 +811,15 @@ def main():
     if mode == "--simuler":
         print("[simulation] rien n'a été modifié")
         return
-    for t, i, titre, a, v, langs, chemin, champ in changes[:MAX_CHANGEMENTS]:
+    if any(l[5] for l in laisses):   # trace d'un titre gardé CONTRE la règle ou faute de profil : une ligne par état (pas une toutes les 30 min)
+        dernieres = dernieres_lignes_journal()
+        nouvelles = [(horo, t, i, a, a, motif + " : laissé") for t, i, titre, a, motif, noter in laisses
+                     if noter and (dernieres.get((t, str(i))) or [])[3:6] != [str(a), str(a), motif + " : laissé"]]
+        if nouvelles:
+            journaliser(nouvelles)
+    for t, i, titre, a, v, langs, chemin, champ, motif in changes[:MAX_CHANGEMENTS]:
         api(k, chemin, {champ: [i], "profileid": [str(v)]})
-        journaliser([(horo, t, i, a, v, "appliquer")])
+        journaliser([(horo, t, i, a, v, motif)])
     print(f"{min(len(changes), MAX_CHANGEMENTS)} changement(s) appliqué(s)")
 
 

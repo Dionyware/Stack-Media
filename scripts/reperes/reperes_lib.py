@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Contient du code repris de Moonlight (Skolven), sous GPL-2.0-or-later : voir les en-têtes SPDX des sections 4
+# (scène cachée, lot A du 30/12/2026) et 5 (TheIntroDB, lot G du 30/12/2026). Le reste du fichier est de Stack-Media.
 """reperes_lib.py : calcul des repères « intro », « récap » et « générique de fin » (reperes-20261219, demande de jmorin).
 
 Tout est calculé sur la station, CPU seulement (numpy sur l'hôte, ffmpeg dans un conteneur jetable sans réseau ; jamais le GPU).
@@ -9,7 +11,10 @@ Sources, par ordre de confiance :
      consensus entre plusieurs voisins ; bornes affinées sur les silences (énergie RMS de la même lecture : aucune lecture de plus) ;
   3. générique de fin à l'image (films et épisodes) : 15 dernières minutes échantillonnées sur les images clés en 160x90 gris
      (fond majoritairement noir + texte clair = carton de générique), puis affinage à la seconde autour de la bascule ;
-     « scène post-générique probable » si des images normales reviennent après le défilement.
+     « scène post-générique probable » si des images normales reviennent après le défilement ;
+  4. scène cachée (films) : heures des répliques lues dans l'index des sous-titres (mkv_index.py), paquets de répliques après le générique,
+     décision avec confiance (decision_scene) ; heures publiées seulement au-dessus de SCENE_SEUIL (0,80) ;
+  5. TheIntroDB (secours, éteint par défaut : REPERES_TIDB=1) : confiance 0,65, seulement pour un type qu'aucune autre source n'a donné.
 Les empreintes sont gardées en base : une saison n'est relue qu'une fois, un nouvel épisode ne lit que ses propres minutes."""
 import json, os, re, subprocess, time
 import numpy as np
@@ -47,11 +52,48 @@ def vers_hote(chemin):
     return chemin
 
 
+DEBRID_RACINES = ("/mnt/debrid", "/srv/media/debrid")   # vu des conteneurs / de la station
+DEBRID_SAUTS = 16                                        # liens suivis au plus (borne contre les boucles)
+
+
+def _sous_debrid(p):
+    return any(p == r or p.startswith(r + "/") for r in DEBRID_RACINES)
+
+
 def est_debrid(chemin_hote):
-    try:
-        return os.path.islink(chemin_hote) and "/debrid/" in os.readlink(chemin_hote)
-    except OSError:
-        return False
+    """reperes-nouveaux-20261231 : vrai si le fichier est sur AllDebrid, en suivant TOUTE la chaîne de liens (le fichier et ses dossiers),
+    cibles relatives et chemins de conteneur (/data/..., traduits par MONTAGES) compris, DEBRID_SAUTS liens au plus (boucle : faux).
+    Aucun stat sous /mnt/debrid ni /srv/media/debrid : dès qu'un chemin y mène, la réponse est vraie, sans interroger le montage.
+    Avant : seul le premier lien était lu, et « /debrid/ » cherché dans sa cible (un lien vers un lien AllDebrid n'était pas vu)."""
+    p, vus = chemin_hote, set()
+    for _ in range(DEBRID_SAUTS + 1):
+        if _sous_debrid(p):
+            return True
+        p = vers_hote(p)
+        if _sous_debrid(p):
+            return True
+        if p in vus:
+            return False                                  # boucle de liens
+        vus.add(p)
+        morceaux = p.split("/")
+        suivant = None
+        for i in range(2, len(morceaux) + 1):
+            q = "/".join(morceaux[:i])
+            if _sous_debrid(q):
+                return True
+            try:
+                if not os.path.islink(q):
+                    continue
+                t = os.readlink(q)
+            except OSError:
+                return False
+            t = t if os.path.isabs(t) else os.path.normpath(os.path.join(os.path.dirname(q), t))
+            suivant = t + ("/" + "/".join(morceaux[i:]) if morceaux[i:] else "")
+            break
+        if suivant is None:
+            return False                                  # plus aucun lien : fichier local
+        p = suivant
+    return False                                          # trop de liens : tenu pour local (borne)
 
 
 def _docker(args, delai):
@@ -59,7 +101,7 @@ def _docker(args, delai):
     cmd = ["docker", "run", "--rm", "-i", "--network", "none", "--log-driver", "none", "--user", "%s:%s" % (PUID, PGID), "--cap-drop", "ALL",
            "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp:size=16m", "--memory", "512m", "--cpus", CPUS,
            "--cpu-shares", "2", "--blkio-weight", "10", "--pids-limit", "64", "--label", "media.reperes=1",
-           "-v", SONDE_DIR + "/sonde.py:/sonde.py:ro"]
+           "-v", SONDE_DIR + "/sonde.py:/sonde.py:ro", "-v", SONDE_DIR + "/mkv_index.py:/mkv_index.py:ro"]
     for h, c in MONTAGES:
         if h == "/srv/media/trident/Séries" or h == "/srv/media/trident/Films":
             cmd += ["-v", "%s:%s:ro" % (h, c)]           # seulement Films et Séries du Trident : jamais les dossiers privés
@@ -362,3 +404,237 @@ def generique_image(chemin_hote, duree, fenetre=900.0, pas=6.0):
     return {"debut": round(t_deb, 1), "fin": round(t_fin_gen, 1), "confiance": round(max(0, min(0.9, conf)), 2),
             "source": "image", "post_generique": post_i is not None,
             "post_debut": round(instants[post_i], 1) if post_i is not None else None}, octets, detail
+
+
+# ---------------------------------------------------------------- 4. scène cachée (lot A, 30/12/2026)
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Repris de Moonlight (Skolven), commit 95dacb0 (version 4.4.0), fichier d'origine
+# plugin.video.moonlight/resources/lib/lum/scenes.py (constantes, best, groups, sane, guess, logique de plan), adapté pour Stack-Media :
+# calcul sur la station, de nuit, d'après l'index des sous-titres (mkv_index.py) ; décision avec une confiance et un seuil, et deux
+# témoins possibles (mots-clés TMDb, ou images « scène » après le défilement relevées par generique_image) au lieu du seul TMDb.
+SCENE_ENOUGH = 150                      # répliques : en dessous, c'est une piste partielle
+SCENE_TAIL = 25                         # dernières secondes : signature du traducteur
+SCENE_NEAR, SCENE_APART = 45, 60        # secondes : même échange, puis scène différente
+SCENE_LEAD = 12                         # on arrive un peu avant la première réplique
+SCENE_SEUIL = 0.80                      # bouton « Aller à la scène » seulement au-dessus (exigence de la session box, 30/12)
+SCENE_MOTS = {"aftercreditsstinger", "duringcreditsstinger"}
+
+
+def cues(chemin_hote):
+    """Heures des répliques de chaque piste de sous-titres (index Matroska seulement). -> (pistes, octets lus)."""
+    out, meta = _docker(["cues", vers_conteneur(chemin_hote)], 120)
+    try:
+        pistes = json.loads(out.decode("utf-8", "replace") or "[]")
+    except ValueError:
+        pistes = []
+    if meta.get("code") not in (0, None):
+        raise LectureErreur("index illisible : %s" % str(meta.get("erreur", ""))[:150])
+    return (pistes if isinstance(pistes, list) else []), int(meta.get("octets") or 0)
+
+
+def _court(code):
+    c = (code or "").lower()[:3]
+    return {"fre": "fr", "fra": "fr", "fr": "fr", "eng": "en", "en": "en"}.get(c, c[:2] if len(c) == 2 else "")
+
+
+def best(rows):
+    """Piste qui dit le mieux quand on parle : complète, sans les chansons décrites pour les malentendants, en français de préférence."""
+    rows = [r for r in rows or [] if isinstance(r, dict) and not r.get("forced") and len(r.get("at") or []) >= SCENE_ENOUGH]
+    return min(rows, key=lambda r: (bool(r.get("deaf")), {"fr": 0, "en": 1}.get(_court(r.get("lang")), 2)), default=None)
+
+
+def groups(at, start, total):
+    """(vrai début du générique, [(première réplique, dernière, nombre)]). La fin du dialogue déborde souvent sur l'heure annoncée."""
+    rest, end = [t for t in at if start < t < total - SCENE_TAIL], start
+    while rest and rest[0] - end <= SCENE_NEAR:
+        end = rest.pop(0)
+    out = []
+    for t in rest:
+        if out and t - out[-1][1] <= SCENE_APART:
+            out[-1][1] = t
+            out[-1][2] += 1
+        else:
+            out.append([t, t, 1])
+    return end, [tuple(g) for g in out if g[2] > 1]
+
+
+def sane(found, total):
+    """Trop de paroles après le « générique » : l'heure annoncée ne vaut pas pour cette version du film."""
+    return sum(n for _, _, n in found) <= 160 and all(b - a <= 420 for a, b, _ in found)
+
+
+def guess(at, total):
+    """Début probable du générique quand personne ne l'a noté : le premier long silence des quinze dernières minutes."""
+    late = [t for t in at if t < total - SCENE_TAIL]
+    for a, b in zip(late, late[1:] + [total]):
+        if a > max(total * .8, total - 900) and b - a >= 100:
+            return a + 40                        # une dernière scène muette n'est pas coupée
+    return 0
+
+
+def decision_scene(at, deaf, generique, total, tmdb_dit=None):
+    """Ce qu'on sait d'une scène après le générique d'un FILM.
+    at : heures des répliques de la meilleure piste (best) ; deaf : piste pour malentendants ; generique : repère generique_fin (dict ou None,
+    déjà calculé : chapitres ou image) ; tmdb_dit : True / False / None (mots-clés TMDb, None = question pas posée).
+    -> {"scene": "oui" | "non" | "", "scenes": [{"debut", "fin"}], "confiance": 0..1, "sure": bool}
+    « scenes » n'est rempli que si la confiance atteint SCENE_SEUIL (bouton) ; sinon la mention seule (scene = oui / non), ou rien."""
+    g = generique if isinstance(generique, dict) else {}
+    try:
+        said = float(g.get("debut") or 0)
+    except (TypeError, ValueError):
+        said = 0.0
+    if not (total * .6 < said < total - 20):
+        said = 0.0
+    at = sorted(float(t) for t in at or [] if isinstance(t, (int, float)) and not isinstance(t, bool))
+    start, found = groups(at, said, total) if said else (0, [])
+    if said and not sane(found, total):
+        said = 0.0                               # heure d'une autre version du film : on la devine
+    if not said:
+        start = guess(at, total)
+        found = groups(at, start, total)[1] if start else []
+    out = {"scene": "", "scenes": [], "confiance": 0.0, "sure": bool(said and at)}
+    if not start:
+        return out
+    image_dit = bool(g.get("post_generique")) if "post_generique" in g else None
+    if found and sane(found, total):
+        c = 0.55 if out["sure"] else 0.45          # paroles après un générique sûr (chapitres ou image), ou deviné
+        if tmdb_dit:
+            c += 0.35                            # TMDb le dit
+        elif image_dit:
+            c += 0.25                            # les images reviennent après le défilement : deuxième témoin indépendant
+        if tmdb_dit is False:
+            c -= 0.25
+        if deaf:
+            c -= 0.1                             # piste pour malentendants : une chanson décrite ressemble à une réplique
+        out["confiance"] = round(max(0.0, min(0.95, c)), 2)
+        if out["confiance"] >= 0.6 or tmdb_dit:
+            out["scene"] = "oui"
+        if out["confiance"] >= SCENE_SEUIL:
+            prev, sc = start + 4, []
+            for a, b, _ in found:
+                sc.append({"debut": round(max(prev, a - SCENE_LEAD), 1), "fin": round(b, 1)})
+                prev = b + 8
+            out["scenes"] = sc
+    elif tmdb_dit:
+        out.update(scene="oui", confiance=0.7)   # scène muette : annoncée, sans heure
+    elif tmdb_dit is False and at and said and not deaf and not image_dit:
+        out.update(scene="non", confiance=0.8)
+    return out
+
+
+def mots_scene(mots):
+    """Mots-clés TMDb (liste de {"name"}) -> True si une scène est signalée, False sinon, None si la réponse est illisible."""
+    if not isinstance(mots, list):
+        return None
+    return bool(SCENE_MOTS & {str((k or {}).get("name") or "").replace(" ", "").lower() for k in mots if isinstance(k, dict)})
+
+
+# ---------------------------------------------------------------- 5. TheIntroDB, source de secours (lot G, 30/12/2026)
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Repris de Moonlight (Skolven), commit 95dacb0 (version 4.4.0), fichier d'origine
+# plugin.video.moonlight/resources/lib/lum/introdb.py (URL, KEEP, tidy, forme de la demande dans segments), adapté pour Stack-Media :
+# sur la station, de nuit, éteint par défaut (REPERES_TIDB=1 exigé à chaque demande), confiance plus basse que l'empreinte, et seulement
+# pour un type que ni les chapitres, ni l'empreinte, ni l'image n'ont donné de façon fiable. Aucune contribution n'est jamais envoyée.
+TIDB_URL = "https://api.theintrodb.org/v2/media"
+TIDB_GARDE_S = 10 * 86400               # cache : une demande par titre (film ou épisode) tous les 10 jours au plus
+TIDB_DELAI_S = 8
+TIDB_CONFIANCE = 0.65                   # au-dessus du seuil de publication (0,60), en dessous d'une empreinte sûre (0,79 à 0,97) et des chapitres (0,95)
+TIDB_AGENT = "media-stack-reperes"      # en-tête User-Agent générique : ni nom, ni adresse, ni version de la pile
+
+
+class TidbRefus(Exception):
+    """Demande refusée avant tout envoi (interrupteur éteint ou identifiant invalide)."""
+
+
+def tidb_actif(env=None):
+    """Interrupteur : vrai seulement si REPERES_TIDB vaut exactement « 1 ». Absente, vide, « 0 » ou autre : éteint."""
+    return (os.environ if env is None else env).get("REPERES_TIDB") == "1"
+
+
+def tidb_tidy(d):
+    """{'intro': [(début, fin)], 'recap': […], 'credits': [(début, None ou fin)]} en secondes."""
+    out = {}
+    for k in ("intro", "recap", "credits"):
+        rows = []
+        for x in d.get(k) or [] if isinstance(d, dict) else []:
+            if not isinstance(x, dict):
+                continue
+            s, e = x.get("start_ms"), x.get("end_ms")
+            if not isinstance(s, (int, float, type(None))) or isinstance(s, bool):
+                continue
+            s, e = (s or 0) / 1000, e / 1000 if isinstance(e, (int, float)) and not isinstance(e, bool) else None
+            if k == "credits" and s or k != "credits" and e and e - s >= 5:
+                rows.append((s, e))
+        out[k] = rows
+    return out
+
+
+def tidb_demande(tmdb, saison=None, episode=None):
+    """Paramètres EXACTS envoyés : {tmdb_id} pour un film, {tmdb_id, season, episode} pour un épisode. None si rien ne doit partir
+    (identifiant absent, épisode spécial ou sans numéro)."""
+    if not isinstance(tmdb, int) or isinstance(tmdb, bool) or tmdb <= 0:
+        return None
+    if saison is None and episode is None:
+        return {"tmdb_id": tmdb}
+    if not isinstance(saison, int) or not isinstance(episode, int) or saison <= 0 or episode <= 0:
+        return None
+    return {"tmdb_id": tmdb, "season": saison, "episode": episode}
+
+
+def tidb_lire(params, url=None, ouvrir=None, env=None):
+    """UNE demande GET à TheIntroDB. -> dict (réponse), {} (404 : personne ne l'a noté), None (réseau, réponse illisible).
+    Lève TidbRefus SANS RIEN ENVOYER si l'interrupteur REPERES_TIDB n'est pas exactement « 1 » ou si params n'a pas la forme permise.
+    Ce qui part : l'URL avec tmdb_id (+ season et episode), les en-têtes User-Agent générique et Accept ; l'adresse IP de la station.
+    Ni clé, ni compte, ni nom de fichier, ni profil ; aucune contribution (aucun POST)."""
+    if not tidb_actif(env):
+        raise TidbRefus("REPERES_TIDB absente ou différente de 1 : aucune demande à TheIntroDB")
+    if not isinstance(params, dict) or set(params) not in ({"tmdb_id"}, {"tmdb_id", "season", "episode"}) or \
+            not all(isinstance(v, int) and not isinstance(v, bool) and v > 0 for v in params.values()):
+        raise TidbRefus("paramètres non permis")
+    import urllib.error, urllib.parse, urllib.request
+    req = urllib.request.Request((url or TIDB_URL) + "?" + urllib.parse.urlencode(params), method="GET",
+                                 headers={"User-Agent": TIDB_AGENT, "Accept": "application/json"})
+    try:
+        with (ouvrir or urllib.request.urlopen)(req, timeout=TIDB_DELAI_S) as r:
+            d = json.loads(r.read(1 << 20).decode("utf-8", "replace") or "{}")
+            return d if isinstance(d, dict) else None
+    except urllib.error.HTTPError as e:
+        return {} if e.code == 404 else None
+    except (OSError, ValueError):
+        return None
+
+
+def tidb_reperes(d, duree, genre):
+    """Réponse de TheIntroDB -> {type: {debut, fin, confiance, source: "tidb"}} plausibles pour ce fichier (durée connue)."""
+    t = tidb_tidy(d)
+    out = {}
+    if not duree or duree < 120:
+        return out
+    for k, typ in (("intro", "intro"), ("recap", "recap"), ("credits", "generique_fin")):
+        if genre == "film" and typ != "generique_fin":
+            continue                                   # films : seul le générique de fin sert
+        for s, e in t.get(k) or []:
+            fin = duree if e is None or e <= 0 else e
+            if typ == "generique_fin":
+                ok = duree * 0.5 < s < duree - 10 and s < fin <= duree + 5
+            else:
+                ok = 0 <= s < fin <= duree * 0.5
+            if ok:
+                out[typ] = {"debut": round(s, 2), "fin": round(min(fin, duree), 2), "confiance": TIDB_CONFIANCE, "source": "tidb",
+                            "detail": {"tidb": True}}
+                if typ == "generique_fin":
+                    out[typ]["post_generique"] = False
+                break
+    return out
+
+
+def tidb_completer(res, secours, seuil):
+    """Ajoute à res (repères des sources de la station) ceux de TheIntroDB, SEULEMENT pour un type absent ou resté sous le seuil :
+    TheIntroDB ne passe jamais devant les chapitres, l'empreinte ou l'image quand elles sont fiables. -> types ajoutés."""
+    ajout = []
+    for typ, r in (secours or {}).items():
+        x = res.get(typ)
+        if x is None or (x.get("confiance") or 0) < seuil:
+            res[typ] = r
+            ajout.append(typ)
+    return ajout

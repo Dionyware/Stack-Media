@@ -1,0 +1,40 @@
+# Journal des versions
+
+Chaque publication porte une étiquette signée `kit-vAAAA.MM.JJ` : c'est elle que suit `installation/serveur/mettre-a-jour.sh`. Les numéros comme 1.0.0 désignent les étapes du projet : chacun a son étiquette `vX.Y.Z` et sa page dans « Releases », sur le même contenu.
+
+## 1.0.0 (02/01/2027)
+
+Première version stable. Elle rassemble ce qui a été construit et publié par étapes depuis le 24/12/2026.
+
+### La page « Mes demandes »
+- Demander un film ou une série, suivre chaque étape, choisir sa version, garder un titre sur le disque.
+- Un profil par personne, un profil Enfants, des notes, des suggestions, un bilan de visionnage et un agenda des sorties.
+- Télécommande du lecteur, lecture de l'original sur le téléphone (VLC, Infuse) ou dans le navigateur.
+- Style Verre par défaut, style Classique au choix, modes clair et sombre, téléphone, tablette et ordinateur.
+- Nouveau : fiches film et série refaites en style Verre (grande image, titre posé dessus, détails du fichier après le résumé).
+
+### La qualité et les langues
+- Préférence pour la meilleure image et le meilleur son que la box sait lire, avec vérification avant et après chaque remplacement.
+- Contrôle des langues réellement parlées, sous-titres complétés, recalés sur la parole et, au besoin, traduits par un modèle local.
+- Relevé des fichiers rattachés au mauvais film ou au mauvais épisode, sans aucune correction automatique.
+
+### La télé
+- Accueil réduit, épisodes enchaînés, « Passer l'intro », « Passer le récap », sagas, disques locaux, mode secours.
+- Nouveau : « Aller à la scène » quand un film cache une scène dans son générique.
+- Nouveau : la position est rendue après une coupure de courant.
+- Nouveau : la fenêtre « Ton avis ? » est réécrite de zéro ; elle ne reprend plus d'écran d'un autre habillage.
+
+### L'exploitation
+- Essais hors ligne chaque nuit, contrôle de bout en bout chaque matin, sauvegardes chiffrées et restauration à blanc.
+- Une fiche de la télé n'est plus retirée parce que le disque qui porte son fichier est débranché.
+- Nouveau : un disque branché ou retiré est reconnu tout seul, et l'état des disques est relevé dans un registre unique.
+- Corrigé : la copie de sauvegarde envoyée hors de la maison n'est plus supprimée juste après son envoi.
+- Kit d'installation pour le serveur et la box, mise à jour par étiquettes signées, retour arrière.
+
+### Licence
+- Le projet passe sous licence GNU GPL version 3. Le code repris garde la sienne : voir les crédits du README.
+
+### Ce qui reste à vérifier en conditions réelles
+- Essais du 02/01/2027 : 303 séries vertes sur 304. La dernière, `listes-regles`, porte sur les films de la maison d'origine : 2 d'entre eux ont changé de rang sans figurer dans la liste de suivi.
+- Le kit n'a été essayé que sur un Raspberry Pi émulé, une machine virtuelle et une fausse box.
+- La liste complète est dans « Limites et avertissement » du README.

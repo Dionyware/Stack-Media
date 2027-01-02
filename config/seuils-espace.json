@@ -14,6 +14,10 @@
   "garde_office_go": 500,
   "arret_essentiel_go": 300
  },
+ "box": {
+  "marge_go": 20,
+  "_note": "copie-source-box-20261229 (décision D4 du 29/12) : Go toujours libres sur un disque USB de la box après une copie de la station. Lu par scripts/copie-source.py (contrôle de place du manifeste, champ « libre » de l'inventaire de la box) ; scripts/seuils_espace.py ne le lit pas (lire() ne rend que trident et pool)."
+ },
  "remplacements": {
   "garde": "pool",
   "_note": "socle-suite-20261224 : disque surveillé par la garde d'espace des remplacements (qualite_lib.garde_espace_remplacement). « pool » : les nouvelles versions arrivent en LIEN vers le débrideur (0 octet) et l'ancien fichier part dans la corbeille du pool : un remplacement LIBÈRE le Trident et remplit le WD. « trident » : règle d'avant (retour arrière)."

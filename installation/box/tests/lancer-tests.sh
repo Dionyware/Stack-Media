@@ -24,7 +24,7 @@ faux_box() {   # faux_box DOSSIER PORT [reference]
   local UD=$F/storage/.kodi/userdata
   mkdir -p "$F/bin" "$F/run" "$F/etc" "$UD/Database" "$F/storage/.kodi/addons" "$F/storage/.config" "$F/storage/.cache/services" \
     "$F/usr/share/kodi/addons" "$F/sys/class/amhdmitx/amhdmitx0"
-  printf 'NAME="CoreELEC"\nVERSION="21.3-Omega_avdvplus_R10 (FAUX)"\nVERSION_ID="21.3"\n' > "$F/etc/os-release"
+  printf 'NAME="CoreELEC"\nID="coreelec"\nVERSION="21.3-Omega_avdvplus_R10 (FAUX)"\nVERSION_ID="21.3"\n' > "$F/etc/os-release"
   cat > "$F/bin/systemctl" <<EOF
 #!/bin/sh
 P=$F/run/kodi.pid

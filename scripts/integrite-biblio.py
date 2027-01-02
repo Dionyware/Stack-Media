@@ -425,6 +425,7 @@ def controler(x, debit):
     hote = vers_hote(x["chemin"])
     if not admis(hote):
         return [], "hors périmètre"
+    hote = lc.chemin_lisible(hote)      # chemins-conteneur-hote-20261229 : série du Trident en lien vers /data/library/… lue sans le lien de la station
     # 1a. lien AllDebrid
     try:
         lien = os.path.islink(hote)
@@ -777,6 +778,7 @@ def doublons(items):
         if not admis(d) or d in vus:
             continue
         vus.add(d)
+        d = lc.chemin_lisible(d + "/x")[:-2]             # chemins-conteneur-hote-20261229 : dossier atteint aussi sans le lien /data/library
         try:
             if x["type"] == "movie":
                 v = [n for n in os.listdir(d) if VIDEO.search(n) and not EXTRAS.search(n)]

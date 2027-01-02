@@ -247,9 +247,11 @@ def arr(base, cle, chemin):
 
 
 def vers_hote(chemin):
+    """chemins-conteneur-hote-20261229 : le résultat passe par lib_commun.chemin_lisible. Une série du Trident déplacée sur le pool est un
+    lien écrit avec un chemin de conteneur (/data/library/…) : il est traduit d'après compose.yaml si la station ne le lit pas seule."""
     for h, c in HOTE_VERS_CONTENEUR:
         if chemin == c or chemin.startswith(c + "/"):
-            return h + chemin[len(c):]
+            return lc.chemin_lisible(h + chemin[len(c):])
     return chemin
 
 
@@ -383,6 +385,30 @@ def decision(genre_anime, orig, genres, audio):
     return False, "pas de piste anglaise"
 
 
+DEBRID_RACINES = ("/mnt/debrid", "/srv/media/debrid")   # st-traduire-debrid-20261230 : vu du conteneur / de la station
+# debrid-sans-bride-20261231 : le volume lu chez le débrideur n'est pas une limite (31/12) ; les pistes intégrées des fichiers AllDebrid
+# resservent par défaut. ST_TRADUIRE_EXCLURE_DEBRID=1 remet l'exclusion du 30/12.
+EXCLURE_DEBRID = os.environ.get("ST_TRADUIRE_EXCLURE_DEBRID", "0") == "1"
+
+
+def sur_debrid(chemin):
+    """st-traduire-debrid-20261230 : vrai si la vidéo (chemin du conteneur ou de la station) est sur AllDebrid, lien compris.
+    Les liens de la médiathèque visent /mnt/debrid/…, qui n'est monté QUE dans les conteneurs : realpath() sur la station ne le voit
+    pas, d'où la lecture des cibles de lien une à une (5 au plus), sans exiger qu'elles existent."""
+    vus = [chemin, vers_hote(chemin)]
+    c = vus[-1]
+    for _ in range(5):
+        try:
+            if not os.path.islink(c):
+                break
+            t = os.readlink(c)
+        except OSError:
+            break
+        c = t if os.path.isabs(t) else os.path.normpath(os.path.join(os.path.dirname(c), t))
+        vus.append(c)
+    return any(v == r or v.startswith(r + "/") for v in vus for r in DEBRID_RACINES)
+
+
 def codecs_integres(chemin_conteneur):
     """{index: codec} des pistes de sous-titres, par ffprobe DANS le conteneur Bazarr (lecture seule)."""
     try:
@@ -426,7 +452,9 @@ def source_anglaise(subs, chemin_video):
         if s.get("path") and s["path"].lower().endswith(".srt") and os.path.exists(vers_hote(s["path"])) and externe_convient(vers_hote(s["path"]), chemin_video):
             return {"path": s["path"]}, "externe " + os.path.basename(s["path"]), vers_hote(s["path"])
     integres = [s for s in en if s.get("embedded_track_id") is not None and s.get("id") is not None]
-    if integres:
+    # st-traduire-debrid-20261230 : une piste intégrée d'un fichier AllDebrid, c'est le fichier ENTIER lu par le réseau (ffmpeg de Bazarr :
+    # environ 40 Go pour un Remux 2160p le 30/12 à 01:31). Pas de piste intégrée sur AllDebrid : il faut un .srt externe.
+    if integres and not (EXCLURE_DEBRID and sur_debrid(chemin_video)):
         codecs = codecs_integres(chemin_video)
         for s in integres:
             c = codecs.get(int(s["embedded_track_id"]), "")
@@ -1273,7 +1301,7 @@ def lire_source(f):
         except OSError:
             return None
     g = re.search(r"intégré piste (\d+)", f.get("source") or "")
-    if g and f.get("video"):
+    if g and f.get("video") and not (EXCLURE_DEBRID and sur_debrid(f["video"])):   # st-traduire-debrid-20261230 : jamais relue sur AllDebrid (fichier entier)
         try:
             p = subprocess.run(["docker", "exec", "media-bazarr", "ffmpeg", "-v", "error", "-i", f["video"], "-map", "0:" + g.group(1), "-f", "srt", "-"],
                                capture_output=True, text=True, timeout=120)

@@ -158,13 +158,14 @@ function carteRange(x){
 }
 
 /* ---------- données et choix ---------- */
+let LU_=0;
 async function charger(){
-  if(enf()||OCCUPE)return;
+  if(enf()||OCCUPE)return;LU_=Date.now();
   const n=++SEQ;let d=null;
   try{const r=await fetch("/w/mes-disques",{credentials:"same-origin",cache:"no-store"});d=await r.json()}catch(e){d=null}
   if(n!==SEQ)return;
   if(d&&d.ok&&Array.isArray(d.comparer))D=d;else if(!D||!D.ok)D={ok:false,message:d&&d.message};   /* coupure : le dernier état lu reste affiché */
-  rendre();
+  rendre();minuter(true);
 }
 async function envoyer(corps){
   if(OCCUPE)return;OCCUPE=true;SEQ++;
@@ -184,7 +185,12 @@ C.addEventListener("click",e=>{
 });
 
 /* ---------- la vue et son entrée sous « Plus » ---------- */
-function minuter(oui){clearInterval(MIN);MIN=oui?setInterval(()=>{if(V.hidden)return minuter(false);if(!document.hidden)charger()},60000):0}
+/* rien au repos (29/12) : la relecture de la minute ne tourne que s'il y a un suivi réellement en cours (un fichier « En cours »), écran affiché
+   et page visible ; sinon aucun minuteur : relu à l'ouverture de l'écran, au retour dans l'application, et au premier geste si la lecture a plus de 60 s. */
+const suivi=()=>!!(D&&D.ok&&L(D.en_cours).length);
+function minuter(oui){clearTimeout(MIN);MIN=oui&&suivi()&&!V.hidden&&!document.hidden?setTimeout(()=>{MIN=0;if(!V.hidden&&!document.hidden)charger()},60000):0}
+document.addEventListener("visibilitychange",()=>{if(document.hidden)minuter(false);else if(!V.hidden&&suivi())(Date.now()-LU_>60000?charger():minuter(true))});
+["pointerdown","keydown"].forEach(t=>addEventListener(t,()=>{if(!V.hidden&&!document.hidden&&Date.now()-LU_>60000)charger()},{capture:true,passive:true}));
 const orig=window.montrerVue;
 window.montrerVue=function(v){
   if(v!=="disques")return orig.apply(this,arguments);

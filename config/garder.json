@@ -1,0 +1,16 @@
+{
+ "_regle": "Réglages de scripts/garder-propositions.py (garder-intelligent-20261229). Propositions seulement : rien n'est copié ni rendu sans une demande explicite, titre par titre. Valeurs prudentes ; fichier absent ou illisible : les mêmes valeurs, écrites dans le script.",
+ "budget_go": 300,
+ "titre_max_go": 120,
+ "nombre_max": 25,
+ "score_min": 20,
+ "plancher_libre_go": {"pool": 1000, "trident": 500},
+ "_plancher": "Place libre à laisser APRÈS les copies proposées. Jamais sous arret_essentiel_go (pool) ni arret_go (Trident) de config/seuils-espace.json, même si une valeur plus basse est écrite ici.",
+ "projection_jours": 30,
+ "projection_age_max_h": 48,
+ "_projection": "Place libre retenue = le plus bas entre maintenant et la projection d'espace.py (fonctions/espace.json) sur ces jours ; 0 = maintenant seul.",
+ "rendre_vu_depuis_jours": 90,
+ "poids": {"ma_liste": 50, "ma_liste_plus_tard": 15, "en_cours": 40, "prochain_episode": 35, "saga_volet_suivant": 25, "lien_deja_tombe": 40,
+           "lien_tombe_supplement": 15, "deja_vu": -30, "deja_vu_ancien": -45, "double_version": -25,
+           "taille_par_go": -0.2, "taille_max": -20}
+}

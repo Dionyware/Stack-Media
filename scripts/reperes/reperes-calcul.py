@@ -7,8 +7,12 @@ les range dans une base de travail (config/reperes/reperes.db) puis PUBLIE un in
 (config/demandes/data/reperes.db, fichier temporaire + rename atomique). L'API (config/demandes/app/reperes.py) ne calcule jamais rien.
 
 Sources (voir reperes_lib.py) : chapitres nommés (0,95) ; empreinte audio commune à la saison (consensus de voisins) ; image du générique
-de fin (fond noir + texte) ; bornes calées sur les silences. TheIntroDB (base communautaire) : désactivée par défaut (REPERES_TIDB=1 pour
-l'activer en témoin ; conditions d'usage non publiées). Sous le seuil de confiance (0,60), rien n'est publié : pas de bouton plutôt qu'un
+de fin (fond noir + texte) ; bornes calées sur les silences. TheIntroDB (base communautaire, lot G du 30/12/2026) : ÉTEINTE par défaut ;
+REPERES_TIDB=1 dans l'environnement de l'unité l'allume, sinon toute demande est refusée avant envoi (reperes_lib.tidb_lire). Allumée :
+passe de nuit seulement, une demande par titre (film ou épisode) tous les 10 jours (table tidb), 200 au plus par nuit (REPERES_TIDB_MAX),
+une par seconde, et seulement s'il manque un repère fiable ; confiance 0,65, seulement pour un type
+qu'aucune source de la station n'a donné de façon fiable. Ce qui part : tmdb_id (+ season, episode), un User-Agent générique et l'adresse IP
+de la station ; aucune contribution. Sous le seuil de confiance (0,60), rien n'est publié : pas de bouton plutôt qu'un
 mauvais saut.
 
 Garde-fous :
@@ -18,6 +22,8 @@ Garde-fous :
     Empreintes gardées en base : un fichier n'est relu que s'il change (taille/mtime).
   - Liens AllDebrid (/srv/media/debrid) : plafond horaire REPERES_DEBRID_GO_H (défaut 3 Go/h) et débit de lecture plafonné
     (8 Mo/s ; disques locaux 40 Mo/s), octets lus mesurés par fichier et par heure (table debit).
+  - Scène cachée (index Matroska, lot A) : rattrapage des films déjà analysés au plus REPERES_SCENES_PAR_NUIT (150) par nuit, locaux
+    d'abord, après le reste du calcul ; aucune lecture d'index dans la plage 02:30-04:45 ni après l'heure de fin (reperes-nuit-20261231).
   - Arrêt (pause de 10 min, puis reprise) si une lecture est en cours sur la box (Player.GetActivePlayers, lecture seule).
   - Dossiers privés du Trident jamais lus (seuls Séries et Films sont montés) ; aucune écriture à côté des vidéos (option .edl à part).
   - Un seul calcul à la fois (flock sur /run/lock/media-reperes.lock, rendu par le noyau même en cas d'arrêt brutal) ; SIGTERM -> sortie
@@ -32,7 +38,7 @@ usage :
   reperes-calcul.py --etat                                 couverture, débit, dernières erreurs
   reperes-calcul.py --retour                               coupe les minuteries, met la base de côté (sauvegardes/), retire l'instantané
 Aucun secret affiché (clés lues dans secrets/*.env, passées en en-tête)."""
-import datetime, fcntl, json, os, re, sqlite3, sys, tempfile, time, urllib.parse, urllib.request
+import datetime, fcntl, json, os, re, sqlite3, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, "/srv/media-stack/scripts")
 import numpy as np
@@ -107,8 +113,16 @@ def hote(p):
     return p
 
 
+def lis(p):
+    """chemins-conteneur-hote-20261229 : le chemin par lequel la station lit vraiment ce fichier. Une série du Trident déplacée sur le pool est un lien écrit
+    avec un chemin de conteneur (/data/library/…) : il est traduit d'après compose.yaml si la station ne le lit pas seule. Le chemin gardé
+    dans la base (colonne chemin) reste celui que connaissent Sonarr et Kodi."""
+    return lc.chemin_lisible(p)
+
+
 def stat_fichier(p):
     """os.stat ; pour un lien AllDebrid (cible /mnt/debrid/... dans le conteneur) la cible est cherchée sous /srv/media/debrid sur l'hôte."""
+    p = lis(p)
     try:
         return os.stat(p)
     except OSError:
@@ -144,7 +158,13 @@ def base(c=None):
     CREATE TABLE IF NOT EXISTS meta (cle TEXT PRIMARY KEY, valeur TEXT);
     CREATE TABLE IF NOT EXISTS journal (quand INTEGER, texte TEXT);
     CREATE INDEX IF NOT EXISTS i_fichier_serie ON fichier(serie, saison, episode);
+    CREATE TABLE IF NOT EXISTS tmdb_mots (tmdb INTEGER PRIMARY KEY, dit INTEGER, quand INTEGER);
+    CREATE TABLE IF NOT EXISTS tidb (cle TEXT PRIMARY KEY, quand INTEGER, json TEXT);
     """)
+    # lot A (scène cachée, 30/12/2026) : heures des répliques de la meilleure piste de sous-titres d'un film (index Matroska seulement).
+    # Colonne ajoutée sans changer VERSION_ALGO : les films déjà analysés ne relisent QUE leur index (quelques centaines de Ko).
+    if "scenes" not in [r[1] for r in c.execute("PRAGMA table_info(analyse)")]:
+        c.execute("ALTER TABLE analyse ADD COLUMN scenes TEXT")
     return c
 
 
@@ -217,7 +237,7 @@ def catalogue(c, avec_kodi=True):
                       (p, "ep", "sonarr:%d" % s["id"], s["title"], f["seasonNumber"], le[0]["episodeNumber"],
                        json.dumps([e["episodeNumber"] for e in le]), s.get("tvdbId"), s.get("tmdbId"), s["id"],
                        json.dumps([e["id"] for e in le]), 1 if s.get("seriesType") == "anime" else 0, st.st_size, int(st.st_mtime),
-                       1 if R.est_debrid(p) else 0, ajoute, prio))
+                       1 if R.est_debrid(lis(p)) else 0, ajoute, prio))
             vus.add(p)
     for m in arr("radarr", "/movie"):
         mf = m.get("movieFile") if m.get("hasFile") else None
@@ -235,7 +255,7 @@ def catalogue(c, avec_kodi=True):
                      ON CONFLICT(chemin) DO UPDATE SET titre=excluded.titre, tmdb=excluded.tmdb, radarr=excluded.radarr, taille=excluded.taille,
                      mtime=excluded.mtime, debrid=excluded.debrid, ajoute=excluded.ajoute, prio=MIN(fichier.prio, excluded.prio)""",
                   (p, "film", "film:%d" % m["id"], "%s (%s)" % (m["title"], m.get("year")), m.get("tmdbId"), m["id"], st.st_size, int(st.st_mtime),
-                   1 if R.est_debrid(p) else 0, ajoute, 1 if maint - ajoute < 7 * 86400 else 6))
+                   1 if R.est_debrid(lis(p)) else 0, ajoute, 1 if maint - ajoute < 7 * 86400 else 6))
         vus.add(p)
     if avec_kodi and not lecture_en_cours():
         try:
@@ -247,7 +267,7 @@ def catalogue(c, avec_kodi=True):
     # On ne retire que des fichiers réellement disparus d'un volume en place : si plus de 5 % du catalogue manque d'un coup
     # (ou plus de 40 fichiers), c'est un volume absent : rien n'est supprimé.
     manquants = [p for (p,) in c.execute("SELECT chemin FROM fichier").fetchall()
-                 if p not in vus and not p.startswith("kodi:") and not os.path.exists(p)]
+                 if p not in vus and not p.startswith("kodi:") and not os.path.exists(lis(p))]
     total = c.execute("SELECT COUNT(*) FROM fichier").fetchone()[0] or 1
     if len(manquants) > 40 and len(manquants) > 0.05 * total:
         log("%d fichier(s) sur %d introuvables d'un coup (volume débranché ?) : catalogue et repères conservés" % (len(manquants), total))
@@ -266,7 +286,7 @@ def index_kodi(c, vus):
     def local(f):
         for k, h in loc:
             if f.startswith(k):
-                return urllib.parse.unquote(h + f[len(k):]) if "%" in f[len(k):] and not os.path.exists(h + f[len(k):]) else h + f[len(k):]
+                return urllib.parse.unquote(h + f[len(k):]) if "%" in f[len(k):] and not os.path.exists(lis(h + f[len(k):])) else h + f[len(k):]
         return None
     shows = {s["tvshowid"]: s for s in kodi("VideoLibrary.GetTVShows", {"properties": ["title", "uniqueid"]}, 60).get("tvshows") or []}
     eps = kodi("VideoLibrary.GetEpisodes", {"properties": ["file", "season", "episode", "tvshowid"]}, 120).get("episodes") or []
@@ -278,16 +298,16 @@ def index_kodi(c, vus):
             continue
         if p in vus:
             c.execute("UPDATE fichier SET kodi=? WHERE chemin=?", (e["episodeid"], p))
-        elif os.path.isfile(p) and p.startswith("/srv/media/trident/Séries/"):
+        elif os.path.isfile(lis(p)) and p.startswith("/srv/media/trident/Séries/"):
             sh = shows.get(e["tvshowid"]) or {}
             uid = sh.get("uniqueid") or {}
             st = stat_fichier(p)
             c.execute("""INSERT INTO fichier (chemin, genre, serie, titre, saison, episode, episodes, tvdb, tmdb, kodi, taille, mtime, debrid, prio)
-                         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,0,7) ON CONFLICT(chemin) DO UPDATE SET kodi=excluded.kodi, saison=excluded.saison,
-                         episode=excluded.episode, taille=excluded.taille, mtime=excluded.mtime""",
+                         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,7) ON CONFLICT(chemin) DO UPDATE SET kodi=excluded.kodi, saison=excluded.saison,
+                         episode=excluded.episode, taille=excluded.taille, mtime=excluded.mtime, debrid=excluded.debrid""",
                       (p, "ep", "kodi:%d" % e["tvshowid"], sh.get("title"), e["season"], e["episode"], json.dumps([e["episode"]]),
                        int(uid["tvdb"]) if str(uid.get("tvdb", "")).isdigit() else None, int(uid["tmdb"]) if str(uid.get("tmdb", "")).isdigit() else None,
-                       e["episodeid"], st.st_size, int(st.st_mtime)))
+                       e["episodeid"], st.st_size, int(st.st_mtime), 1 if R.est_debrid(lis(p)) else 0))   # reperes-nouveaux-20261231 : plus de 0 en dur
             vus.add(p)
         n += 1
     for m in films:
@@ -299,7 +319,14 @@ def index_kodi(c, vus):
 
 
 # ---------------------------------------------------------------- nouveaux imports (historique Sonarr/Radarr, sans webhook)
+# reperes-historique-illisible-20261231 : historique Sonarr ou Radarr illisible pendant nouveaux() -> {"apps": [...], "depuis": ancien curseur}.
+# Le passage est alors incomplet : plan() remet l'ancien curseur, et les imports de cette période sont relus au passage suivant
+# (avant : le curseur avançait quand même, et les imports de l'application illisible n'étaient repris que par la passe de nuit).
+HISTO_ILLISIBLE = {}
+
+
 def nouveaux(c):
+    HISTO_ILLISIBLE.clear()
     depuis = meta_lire(c, "historique_depuis") or (datetime.datetime.utcnow() - datetime.timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
     maint = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     series, films = set(), set()
@@ -308,10 +335,30 @@ def nouveaux(c):
             for h in arr(app, "/history/since", {"date": depuis, "eventType": 3}):   # 3 = downloadFolderImported
                 ens.add(h.get(cle))
         except Exception as e:
+            HISTO_ILLISIBLE.setdefault("apps", []).append(app)
+            HISTO_ILLISIBLE["depuis"] = depuis
             log("historique %s illisible : %s" % (app, str(e)[:80]))
-    meta_ecrire(c, "historique_depuis", maint)
-    c.commit()
+    # reperes-nouveaux-20261231 : le curseur n'avance qu'après un passage COMPLET (fin_nouveaux) ; avant, il avançait ici, avant tout
+    # traitement, et les imports d'un passage arrêté (plafond AllDebrid, 40 fichiers) n'étaient repris que par la passe de nuit
+    HISTORIQUE["a_ecrire"] = maint
     return {x for x in series if x}, {x for x in films if x}
+
+
+HISTORIQUE = {}          # curseur de l'historique Sonarr/Radarr à écrire en fin de passage « nouveaux » (reperes-nouveaux-20261231)
+
+
+def fin_nouveaux(c, complet):
+    """reperes-nouveaux-20261231 : avance historique_depuis seulement si le passage « nouveaux » a tout traité ; sinon l'ancien curseur
+    reste, et le passage suivant (15 min) replanifie les mêmes imports : ce qui est déjà lu n'est pas relu (a_faire), le reste est repris."""
+    maint = HISTORIQUE.pop("a_ecrire", None)
+    if maint is None:
+        return False
+    if complet:
+        meta_ecrire(c, "historique_depuis", maint)
+        c.commit()
+        return True
+    log("passage « nouveaux » incomplet : imports gardés pour le passage suivant (historique non avancé)")
+    return False
 
 
 # ---------------------------------------------------------------- signalements (POST /api/reperes/signaler)
@@ -350,20 +397,72 @@ class Arret(Exception):
     pass
 
 
+class DebridSaute(Exception):
+    """reperes-nouveaux-20261231 : plafond horaire AllDebrid atteint ; le fichier AllDebrid est sauté (rien noté en échec), pas la liste."""
+
+
+# reperes-nuit-20261231 : rattrapage de la scène cachée (index Matroska, lot A). Au premier passage du lot A, TOUS les films déjà analysés
+# (1 090 le 31/12) reviennent en file pour leur seul index : au plus REPERES_SCENES_PAR_NUIT lectures d'index par passe de nuit (150 par
+# défaut ; variable lue ici, jamais posée dans l'unité), films locaux d'abord, aucune lecture d'index qui finirait après l'heure de fin
+# de la passe ou dans la plage 02:30-04:45 (02:30 compris, 04:45 exclu : tâches lourdes de la station). Un film laissé de côté garde
+# scenes vide : il reste à faire pour la nuit suivante. Le reste du calcul (empreintes, images, publication) n'est jamais arrêté par ces règles.
+SCENES_PAR_NUIT = int(os.environ.get("REPERES_SCENES_PAR_NUIT", "150"))
+SCENES_PAUSE = ((2, 30), (4, 45))         # plage sans lecture d'index : [02:30, 04:45)
+SCENES_DELAI_S = 120                      # durée maximale d'une lecture d'index (délai de R.cues) : marge avant la plage et l'heure de fin
+
+
+def horloge():
+    """Heure courante (epoch) ; remplacée par les essais."""
+    return time.time()
+
+
+def scenes_hors_pause(t):
+    """True si une lecture d'index commencée à t (durée SCENES_DELAI_S au plus) ne touche pas la plage [02:30, 04:45) du jour."""
+    for d in (0, SCENES_DELAI_S):
+        lt = time.localtime(t + d)
+        m = lt.tm_hour * 60 + lt.tm_min
+        if SCENES_PAUSE[0][0] * 60 + SCENES_PAUSE[0][1] <= m < SCENES_PAUSE[1][0] * 60 + SCENES_PAUSE[1][1]:
+            return False
+    return True
+
+
 class Budget:
-    def __init__(self, c, jusqua=None, max_fichiers=None, attendre=True):
+    def __init__(self, c, jusqua=None, max_fichiers=None, attendre=True, scenes_max=None, scenes_pause=False):
         self.c, self.jusqua, self.max_fichiers, self.n, self.attendre = c, jusqua, max_fichiers, 0, attendre
         self.derniere_verif = 0
+        # reperes-nuit-20261231 : quota de lectures d'index (None = sans quota) et plage 02:30-04:45 (False = ignorée : essais, à la demande)
+        self.scenes_max, self.scenes_pause, self.scenes_lues, self.scenes_refus = scenes_max, scenes_pause, 0, None
+
+    def scenes_permises(self):
+        """reperes-nuit-20261231 : -> None si une lecture d'index peut commencer maintenant, sinon la raison (la passe continue)."""
+        t = horloge()
+        if self.scenes_max is not None and self.scenes_lues >= self.scenes_max:
+            return "quota de %d index par nuit atteint" % self.scenes_max
+        if self.jusqua and t + SCENES_DELAI_S > self.jusqua:
+            return "heure de fin de la passe"
+        if self.scenes_pause and not scenes_hors_pause(t):
+            return "plage 02:30-04:45"
+        return None
+
+    def refus_scenes(self):
+        """Raison du refus (notée une fois au journal par raison), ou None si la lecture d'index est permise."""
+        r = self.scenes_permises()
+        if r and r != self.scenes_refus:
+            self.scenes_refus = r
+            journaliser(self.c, "scène cachée : lectures d'index arrêtées (%s), %d lue(s) ; les films restants passent à la nuit suivante"
+                        % (r, self.scenes_lues))
+        return r
 
     def avant_lecture(self, debrid):
-        if self.jusqua and time.time() > self.jusqua:
+        if self.jusqua and horloge() > self.jusqua:
             raise Arret("heure de fin atteinte")
         if self.max_fichiers is not None and self.n >= self.max_fichiers:
             raise Arret("nombre de fichiers atteint")
         while debrid and debrid_heure(self.c) >= DEBRID_H:
             # 22/12 : en passe de nuit, on attend que la fenêtre glissante d'une heure se libère au lieu d'arrêter toute la passe
             if not self.attendre or (self.jusqua and time.time() + 600 > self.jusqua):
-                raise Arret("plafond horaire AllDebrid atteint (%.1f Go)" % (DEBRID_H / 1e9))
+                # reperes-nouveaux-20261231 : ce fichier seulement est laissé de côté ; les fichiers locaux de la liste continuent
+                raise DebridSaute("plafond horaire AllDebrid atteint (%.1f Go)" % (DEBRID_H / 1e9))
             log("plafond horaire AllDebrid atteint (%.1f Go) : pause de 5 min" % (DEBRID_H / 1e9))
             time.sleep(300)
         if time.time() - self.derniere_verif > 60:
@@ -431,6 +530,16 @@ def analyser_fichier(c, f, budget, avec_audio=True):
             fp, db, _ = R.empreinte(pcm)
             c.execute("UPDATE analyse SET fp_fin=?, db_fin=?, zone_fin=? WHERE chemin=?", (fp.tobytes(), db.tobytes(), json.dumps(zf), p))
             a["fp_fin"] = fp.tobytes()
+        if f["genre"] == "film" and scenes_a_relire(a.get("scenes"), horloge()) and budget.refus_scenes() is None:
+            budget.avant_lecture(debrid)
+            budget.scenes_lues += 1               # reperes-nuit-20261231 : une lecture d'index tentée compte, réussie ou non
+            sc = lire_scenes(p, a.get("scenes"))
+            if sc.get("abandon"):
+                journaliser(c, "index des sous-titres illisible après %d essais, abandon : %s" % (sc["essais"], os.path.basename(p)[:60]))
+            octets += sc.get("octets", 0)
+            compter(c, debrid, sc.get("octets", 0))
+            c.execute("UPDATE analyse SET scenes=? WHERE chemin=?", (json.dumps(sc), p))
+            a["scenes"] = json.dumps(sc)
         if f["genre"] == "film" and a.get("image") is None:
             ch = R.reperes_chapitres(i.get("chapitres"), duree)
             g = ch.get("generique_fin")
@@ -448,6 +557,14 @@ def analyser_fichier(c, f, budget, avec_audio=True):
         budget.n += 1
         if octets:
             log("lu %s : %.0f Mo en %.1f s%s" % (os.path.basename(p)[:70], octets / 1e6, sec, " (AllDebrid)" if debrid else ""))
+    except DebridSaute as e:
+        # reperes-nouveaux-20261231 : rien n'est noté en échec ; un fichier « lu » ou « à refaire » passe en « info » (à faire) pour que
+        # traiter_saison / traiter_film ne le marquent pas « fait » ; il est repris au passage suivant
+        c.execute("UPDATE analyse SET etat='info' WHERE chemin=? AND etat IN ('lu','a_refaire')", (p,))
+        c.commit()
+        budget.sautes = getattr(budget, "sautes", []) + [p]
+        if len(budget.sautes) == 1:
+            journaliser(c, "%s : fichiers AllDebrid sautés pour ce passage, fichiers locaux poursuivis (%s)" % (e, os.path.basename(p)[:60]))
     except R.LectureErreur as e:
         c.execute("INSERT OR IGNORE INTO analyse (chemin, taille, mtime, algo) VALUES (?,?,?,?)", (p, f["taille"], f["mtime"], VERSION_ALGO))
         c.execute("UPDATE analyse SET etat='echec', erreur=?, essais=COALESCE(essais,0)+1, maj=? WHERE chemin=?", (str(e)[:300], int(time.time()), p))
@@ -455,6 +572,132 @@ def analyser_fichier(c, f, budget, avec_audio=True):
         log("échec %s : %s" % (os.path.basename(p)[:60], str(e)[:120]))
     r = c.execute("SELECT * FROM analyse WHERE chemin=?", (p,)).fetchone()
     return dict(zip(cols, r)) if r else None
+
+
+SCENES_REESSAI_S = 3 * 86400      # index illisible : nouvel essai après 3 jours
+SCENES_ESSAIS = 3                 # au plus 3 essais par fichier, puis abandon noté
+
+
+def scenes_a_relire(txt, maintenant=None):
+    """Lot A : -> True si l'index de sous-titres de ce film est à lire : jamais lu, ou erreur de lecture vieille de 3 jours avec moins de
+    3 essais. Un abandon (3 essais) ou une lecture réussie ne sont jamais relus (sauf fichier changé : l'analyse entière est refaite)."""
+    if txt is None:
+        return True
+    try:
+        sc = json.loads(txt)
+    except (TypeError, ValueError):
+        return True
+    if not isinstance(sc, dict) or not sc.get("erreur") or sc.get("abandon"):
+        return False
+    n, quand = sc.get("essais"), sc.get("quand")
+    n = n if isinstance(n, int) and not isinstance(n, bool) else 1
+    quand = quand if isinstance(quand, (int, float)) and not isinstance(quand, bool) else 0
+    return n < SCENES_ESSAIS and abs((maintenant if maintenant is not None else time.time()) - quand) >= SCENES_REESSAI_S
+
+
+def lire_scenes(p, ancien=None):
+    """Lot A : heures des répliques de la meilleure piste de sous-titres (index Matroska ; ni image ni son). Une erreur ici n'abîme pas
+    le reste de l'analyse : elle est gardée avec le nombre d'essais et l'heure ({"erreur", "essais", "quand"}) ; nouvel essai après
+    3 jours, au plus 3 essais, puis {"abandon": true} (noté au journal)."""
+    try:
+        pistes, o = R.cues(p)
+    except R.LectureErreur as e:
+        try:
+            av = json.loads(ancien) if ancien else {}
+        except (TypeError, ValueError):
+            av = {}
+        n = (av.get("essais") if isinstance(av, dict) and isinstance(av.get("essais"), int) else (1 if isinstance(av, dict) and av.get("erreur") else 0)) + 1
+        return {"at": [], "deaf": False, "octets": 0, "erreur": str(e)[:120], "essais": n, "quand": int(horloge()), "abandon": n >= SCENES_ESSAIS}
+    t = R.best(pistes)
+    return {"at": [round(float(x), 2) for x in t["at"]] if t else [], "deaf": bool(t and t.get("deaf")), "octets": o, "pistes": len(pistes)}
+
+
+TMDB_MOTS_S = 30 * 86400
+NUIT = {"actif": False}       # vrai seulement pendant la passe de nuit (--appliquer --nuit) : requêtes en ligne permises (TMDb, TheIntroDB)
+
+
+def tmdb_scene(c, tmdb):
+    """Lot A : mots-clés TMDb du film (aftercreditsstinger, duringcreditsstinger). True, False, ou None (inconnu). Une requête par film
+    au plus tous les 30 jours, de nuit seulement, et seulement si une clé TMDb personnelle existe (secrets/tmdb.env, jamais affichée).
+    Ce qui part : l'identifiant TMDb du film et la clé ; rien d'autre."""
+    if not isinstance(tmdb, int) or tmdb <= 0:
+        return None
+    r = c.execute("SELECT dit, quand FROM tmdb_mots WHERE tmdb=?", (tmdb,)).fetchone()
+    if r and abs(time.time() - r[1]) < TMDB_MOTS_S:
+        return None if r[0] is None else bool(r[0])
+    cle = lc.lire_env("tmdb.env").get("TMDB_API_KEY") if NUIT["actif"] else ""
+    if not cle:
+        return None if not r or r[0] is None else bool(r[0])
+    dit = None
+    try:
+        url = "https://api.themoviedb.org/3/movie/%d/keywords?%s" % (tmdb, urllib.parse.urlencode({"api_key": cle}))
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "media-stack"}), timeout=8) as h:
+            dit = R.mots_scene((json.load(h) or {}).get("keywords"))
+    except urllib.error.HTTPError as e:
+        dit = False if e.code == 404 else None
+    except (OSError, ValueError):
+        dit = None
+    c.execute("INSERT OR REPLACE INTO tmdb_mots VALUES (?,?,?)", (tmdb, None if dit is None else int(dit), int(time.time())))
+    return dit
+
+
+TIDB_MAX_NUIT = int(os.environ.get("REPERES_TIDB_MAX", "200"))   # demandes au plus par passe de nuit (débit de TheIntroDB inconnu)
+TIDB_PAUSE_S = 1.0
+
+
+def tidb_secours(c, f, duree, genre, res=None):
+    """Lot G : repères de TheIntroDB pour ce fichier, depuis le cache (10 jours) ou par UNE demande, de nuit et interrupteur allumé
+    seulement, et seulement s'il manque un repère fiable (res : repères déjà trouvés par la station).
+    -> {type: repère} (vide si éteint, inutile, inconnu, ou titre jamais noté)."""
+    if not R.tidb_actif():
+        return {}                                    # éteint : ni cache ni demande
+    voulus = ("generique_fin",) if genre == "film" else ("intro", "recap", "generique_fin")
+    if res is not None and all((res.get(t) or {}).get("confiance", 0) >= SEUIL for t in voulus if t != "recap"):
+        return {}                                    # la station a déjà tout : rien à demander
+    if genre == "film":
+        q = R.tidb_demande(f.get("tmdb"))
+    else:
+        try:
+            plusieurs = len(json.loads(f.get("episodes") or "[]")) > 1
+        except ValueError:
+            plusieurs = True
+        q = None if plusieurs else R.tidb_demande(f.get("tmdb"), f.get("saison"), f.get("episode"))
+    if q is None:
+        return {}
+    cle = "/".join(str(q[k]) for k in ("tmdb_id", "season", "episode") if k in q)
+    r = c.execute("SELECT quand, json FROM tidb WHERE cle=?", (cle,)).fetchone()
+    if r and abs(time.time() - r[0]) < R.TIDB_GARDE_S:
+        d = json.loads(r[1]) if r[1] else None
+    elif NUIT["actif"] and NUIT.get("tidb", 0) < TIDB_MAX_NUIT:
+        NUIT["tidb"] = NUIT.get("tidb", 0) + 1
+        if NUIT["tidb"] > 1:
+            time.sleep(TIDB_PAUSE_S)                 # une demande par seconde au plus
+        try:
+            d = R.tidb_lire(q)
+        except R.TidbRefus:
+            return {}
+        if d is None:
+            return {}                                # réseau : rien gardé, nouvel essai une autre nuit
+        c.execute("INSERT OR REPLACE INTO tidb VALUES (?,?,?)", (cle, int(time.time()), json.dumps(d)))
+    else:
+        return {}
+    return R.tidb_reperes(d or {}, duree, genre)
+
+
+def scene_film(c, f, duree, gen):
+    """Lot A : décision « scène après le générique » ajoutée au repère generique_fin d'un film (détail : scene, scenes, scene_confiance)."""
+    r = c.execute("SELECT scenes FROM analyse WHERE chemin=?", (f["chemin"],)).fetchone()
+    try:
+        sc = json.loads(r[0]) if r and r[0] else {}
+    except ValueError:
+        sc = {}
+    if not isinstance(sc, dict) or not gen:
+        return
+    d = R.decision_scene(sc.get("at") or [], bool(sc.get("deaf")), gen, duree, tmdb_scene(c, f.get("tmdb")))
+    det = dict(gen.get("detail") or {}, scene=d["scene"], scene_confiance=d["confiance"])
+    if d["scenes"]:
+        det["scenes"] = d["scenes"]
+    gen["detail"] = det
 
 
 def emp(a, zone):
@@ -549,6 +792,9 @@ def calculer_groupe(c, fichiers, voisins_ext=()):
             im = json.loads(a["image"]).get("res")
             if im and ("generique_fin" not in res or res["generique_fin"]["confiance"] < im["confiance"]):
                 res["generique_fin"] = dict(im, detail={"image": True})
+        f_ep = next((x for x in fichiers if x["chemin"] == p), None)
+        if f_ep:
+            R.tidb_completer(res, tidb_secours(c, f_ep, duree, "ep", res), SEUIL)      # lot G : secours, jamais devant une source fiable
         sortie[p] = res
     _coherence(sortie)
     for p, res in sortie.items():
@@ -648,6 +894,8 @@ def calculer_film(c, f):
         res["generique_fin"]["post_generique"] = bool(im.get("post_generique"))
         if im.get("post_generique"):
             res["generique_fin"]["detail"] = dict(res["generique_fin"].get("detail") or {}, post_debut=im.get("post_debut"))
+    R.tidb_completer(res, tidb_secours(c, f, duree, "film", res), SEUIL)            # lot G : secours, jamais devant une source fiable
+    scene_film(c, f, duree, res.get("generique_fin"))
     _ecrire(c, f["chemin"], res)
     c.commit()
 
@@ -659,10 +907,12 @@ def fichiers_de(c, ou, params=()):
 
 
 def a_faire(c, f):
-    r = c.execute("SELECT etat, taille, mtime, algo, essais FROM analyse WHERE chemin=?", (f["chemin"],)).fetchone()
+    r = c.execute("SELECT etat, taille, mtime, algo, essais, scenes FROM analyse WHERE chemin=?", (f["chemin"],)).fetchone()
     if not r:
         return True
-    etat, taille, mtime, algo, essais = r
+    etat, taille, mtime, algo, essais, scenes = r
+    if f["genre"] == "film" and etat in ("fait", "lu") and scenes_a_relire(scenes, horloge()):
+        return True                                   # lot A : seul l'index de sous-titres reste à lire (jamais lu, ou erreur de plus de 3 jours)
     if taille != f["taille"] or mtime != f["mtime"] or (algo or 0) < VERSION_ALGO or etat == "a_refaire":
         return True
     if etat == "echec":
@@ -690,12 +940,28 @@ def traiter_saison(c, serie, saison, budget):
     return lus
 
 
+def seulement_scenes(c, f):
+    """reperes-nuit-20261231 : True si ce film est analysé et que SEUL son index de sous-titres reste à lire (rattrapage du lot A)."""
+    if f["genre"] != "film":
+        return False
+    r = c.execute("SELECT etat, taille, mtime, algo, scenes FROM analyse WHERE chemin=?", (f["chemin"],)).fetchone()
+    if not r:
+        return False
+    etat, taille, mtime, algo, scenes = r
+    return (etat in ("fait", "lu") and taille == f["taille"] and mtime == f["mtime"] and (algo or 0) >= VERSION_ALGO
+            and scenes_a_relire(scenes, horloge()))
+
+
 def traiter_film(c, f, budget):
+    """-> False si le film est laissé tel quel (rattrapage de l'index refusé : quota, heure de fin, plage 02:30-04:45), True sinon."""
+    if seulement_scenes(c, f) and budget.refus_scenes():
+        return False                                  # reperes-nuit-20261231 : rien lu, rien recalculé ; reste à faire la nuit suivante
     if a_faire(c, f):
         analyser_fichier(c, f, budget)
     calculer_film(c, f)
     c.execute("UPDATE analyse SET etat='fait' WHERE chemin=? AND etat IN ('lu','a_refaire')", (f["chemin"],))
     c.commit()
+    return True
 
 
 def nom_serie(dossier):
@@ -733,12 +999,21 @@ def plan(c, mode):
     taches, vu = [], set()
     if mode == "nouveaux":
         series, films = nouveaux(c)
+        if HISTO_ILLISIBLE.get("apps"):
+            # reperes-historique-illisible-20261231 : passage incomplet ; ancien curseur remis, et curseur en attente de fin de passage
+            # (HISTORIQUE, s'il existe) retiré pour qu'il ne soit pas écrit à la fin
+            globals().get("HISTORIQUE", {}).pop("a_ecrire", None)
+            meta_ecrire(c, "historique_depuis", HISTO_ILLISIBLE["depuis"])
+            c.commit()
+            journaliser(c, "historique %s illisible : curseur gardé, imports relus au passage suivant" % " et ".join(HISTO_ILLISIBLE["apps"]))
         for sid in series:
             for (serie, saison) in c.execute("SELECT DISTINCT serie, saison FROM fichier WHERE sonarr_serie=? AND ajoute>?", (sid, time.time() - 3 * 86400)):
                 taches.append(("saison", serie, saison))
         for mid in films:
             for (p,) in c.execute("SELECT chemin FROM fichier WHERE radarr=?", (mid,)):
                 taches.append(("film", p))
+        if not taches:
+            fin_nouveaux(c, True)                     # reperes-nouveaux-20261231 : rien à traiter, le curseur avance
         return taches
     rows = c.execute("""SELECT f.genre, f.serie, f.saison, f.chemin, MIN(f.prio), MAX(f.debrid), MAX(f.ajoute)
                         FROM fichier f GROUP BY CASE WHEN f.genre='film' THEN f.chemin ELSE f.serie || '|' || f.saison END
@@ -753,15 +1028,21 @@ def plan(c, mode):
                 return 2
             return 0 if (r[2] or 0) == smin else 1      # la saison regardée d'abord, puis les suivantes
         rows.sort(key=rang)       # tri stable : l'ordre ci-dessus est conservé à l'intérieur de chaque groupe
+    rattrapage = []
     for genre, serie, saison, chemin, prio, debrid, ajoute in rows:
         if genre == "film":
             f = fichiers_de(c, "chemin=?", (chemin,))[0]
-            if a_faire(c, f):
+            if seulement_scenes(c, f):
+                rattrapage.append((1 if f["debrid"] else 0, chemin))
+            elif a_faire(c, f):
                 taches.append(("film", chemin))
         else:
             eps = fichiers_de(c, "serie=? AND saison=? AND genre='ep'", (serie, saison))
             if any(a_faire(c, f) for f in eps):
                 taches.append(("saison", serie, saison))
+    # reperes-nuit-20261231 : films dont seul l'index reste à lire, APRÈS le reste du calcul, locaux d'abord puis AllDebrid, dans un ordre
+    # fixe (chemin) : une nuit interrompue reprend le lendemain là où elle s'est arrêtée, sans refaire ni sauter un film
+    taches += [("film", p) for _, p in sorted(rattrapage)]
     return taches
 
 
@@ -775,8 +1056,8 @@ def executer(c, taches, budget):
                     log("saison %s S%02d : %d fichier(s) lus" % (t[1], t[2] or 0, n))
             else:
                 f = fichiers_de(c, "chemin=?", (t[1],))
-                if f:
-                    traiter_film(c, f[0], budget)
+                if f and traiter_film(c, f[0], budget) is False:
+                    continue                          # reperes-nuit-20261231 : laissé à la nuit suivante, ni compté ni publié
             faits += 1
             if faits % 10 == 0:
                 publier(c)
@@ -813,6 +1094,11 @@ def publier(c):
                 r = {"debut": deb, "fin": fin, "confiance": conf, "source": src}
                 if typ == "generique_fin":
                     r["post_generique"] = bool(det.get("post_generique"))
+                    if det.get("scene") in ("oui", "non"):          # lot A : mention sûre ; heures seulement au-dessus du seuil de la scène
+                        r["scene"] = det["scene"]
+                        r["scene_confiance"] = det.get("scene_confiance")
+                        if det.get("scenes") and (det.get("scene_confiance") or 0) >= R.SCENE_SEUIL:
+                            r["scenes"] = det["scenes"]
                 reps[typ] = r
             if reps:
                 avec += 1
@@ -904,6 +1190,7 @@ def main(a):
     maxf = int(a[a.index("--max-fichiers") + 1]) if "--max-fichiers" in a else None
     mode = "nouveaux" if "--nouveaux" in a else "nuit"
     simuler = a[0] == "--simuler"
+    NUIT["actif"] = (not simuler and mode == "nuit" and "--serie" not in a and "--film" not in a)
     if simuler:
         c = sqlite3.connect(":memory:")       # simulation : copie en mémoire, aucune écriture dans la base réelle
         if os.path.exists(BASE):
@@ -934,9 +1221,12 @@ def main(a):
         return 0
     if mode == "nouveaux" and not taches:
         return 0
-    budget = Budget(c, jusqua, maxf if maxf is not None else (40 if mode == "nouveaux" else None), attendre=(mode == "nuit" and "--serie" not in a and "--film" not in a))
+    budget = Budget(c, jusqua, maxf if maxf is not None else (40 if mode == "nouveaux" else None), attendre=(mode == "nuit" and "--serie" not in a and "--film" not in a),
+                    scenes_max=SCENES_PAR_NUIT if NUIT["actif"] else None, scenes_pause=True)
     faits = executer(c, taches, budget)
     n, avec = publier(c)
+    if mode == "nouveaux":    # reperes-nouveaux-20261231 : complet = toutes les tâches faites (pas d'Arret) et aucun fichier AllDebrid sauté
+        fin_nouveaux(c, faits >= len(taches) and not getattr(budget, "sautes", None))
     journaliser(c, "passage %s : %d tâche(s) sur %d, %d fichier(s) lus, %.0f s ; publié %d fichiers dont %d avec repère fiable"
                 % (mode, faits, len(taches), budget.n, time.time() - t0, n, avec))
     return 0

@@ -24,7 +24,7 @@ def lire_etat():
 
 
 def libre():
-    assert b'CoreELEC' in ssh('grep -i coreelec /etc/os-release').stdout.encode(), 'pas CoreELEC'
+    assert b'ID="coreelec"' in ssh('grep ^ID= /etc/os-release').stdout.encode(), 'pas CoreELEC'
     assert rpc('Player.GetActivePlayers')['result'] == [], 'lecture en cours'
     assert rpc('XBMC.GetInfoBooleans', json.dumps({'booleans': ['System.IdleTime(120)']}))['result']['System.IdleTime(120)'], 'entrée récente (inactif moins de 120 s)'
 

@@ -26,7 +26,7 @@ else
   printf '#!/bin/sh\ncat %s/p\n' "$T" > "$T/a"; chmod 700 "$T/a"
   rssh() { SSH_ASKPASS=$T/a SSH_ASKPASS_REQUIRE=force ssh -o ConnectTimeout=8 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$PILE/config/kodi-ssh/known_hosts -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 -o LogLevel=ERROR root@"$H" "$@"; }
   [[ $(rssh hostname) == CoreELEC ]] || { echo "hôte inattendu : arrêt" >&2; exit 1; }
-  rssh 'grep -q "^NAME=\"CoreELEC\"" /etc/os-release' || { echo "os-release non CoreELEC : arrêt" >&2; exit 1; }
+  rssh 'grep -q "^ID=\"coreelec\"" /etc/os-release' || { echo "os-release non CoreELEC : arrêt" >&2; exit 1; }
 fi
 empreinte() { rssh "sha256sum $D/$1 2>/dev/null || true" | cut -d' ' -f1; }
 prendre() {

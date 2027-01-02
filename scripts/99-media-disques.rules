@@ -1,0 +1,9 @@
+# disques-evenements-20261230 : posée par scripts/disques-evenements-installer.sh --appliquer.
+# Un disque (ou une partition) branché ou retiré lance UN passage de disques-evenements.py, par systemd (jamais de programme long
+# lancé par udev). Le service est à instance unique : une rafale d'événements ne lance qu'un passage, le verrou du script fait le reste.
+# Rien n'est monté par cette règle ; elle n'écrit sur aucun disque. Boucles, zram, device-mapper et NVMe (système) sont ignorés.
+# Arrivée et changement : ENV{SYSTEMD_WANTS} (systemd démarre l'unité quand le périphérique apparaît ; man systemd.device).
+ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="sd*", TAG+="systemd", ENV{SYSTEMD_WANTS}+="media-disques-evenements.service"
+# Retrait : SYSTEMD_WANTS n'agit JAMAIS au « remove » (seulement à l'arrivée du périphérique) ; l'unité est donc démarrée
+# explicitement, sans attendre (--no-block : udev ne reste pas bloqué ; le service à instance unique absorbe une rafale).
+ACTION=="remove", SUBSYSTEM=="block", KERNEL=="sd*", RUN+="/usr/bin/systemctl --no-block start media-disques-evenements.service"

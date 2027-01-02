@@ -132,6 +132,13 @@ try:
     consts = [n for n in arbre.body if isinstance(n, ast.ClassDef) or (isinstance(n, ast.Assign) and all(isinstance(c, ast.Name) and c.id in ("STATION", "ARR_KODI", "KODI_LOCAL", "REGROUPEMENT", "ESSAIS_MAX", "REPRISE_NOM", "REJETS_NOM", "INTERNES", "PROPS_M", "PROPS_E") for c in n.targets))]
     film_ligne = {"t": 1, "genre": "movie", "ev": "Delete", "tmdb": 11, "dossier": film["path"], "nouveaux": [], "anciens": ["/data/library/movies/Film (2020)/Film.mkv"], "upgrade": False}
 
+    class _SansMontage:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
     def passage(verrou_pris, lecture):
         d = os.path.join(D, "c%d%d" % (verrou_pris, lecture))
         os.makedirs(d)
@@ -156,7 +163,11 @@ try:
              "HOTE": None, "rpc": rpc, "log": lambda m: None, "existe": lambda p: False, "attendre_scan": lambda limite=180: True,
              "fiches": lambda genre, dossier: [dict(m, _id=m["movieid"]) for m in rpc("VideoLibrary.GetMovies")["movies"]],
              "reporter": lambda *a: "", "etat": lambda f: {}, "cle": lambda genre, f: "11", "completer_nfo": lambda *a: None,
-             "verrous": types.SimpleNamespace(surveiller=lambda *a, **k: None)}
+             "verrous": types.SimpleNamespace(surveiller=lambda *a, **k: None),
+             # fiches-montage-absent-20261230 : traiter() fige les montages pour l'inventaire et les relit avant le retrait (lib_commun) ;
+             # ici aucun disque n'est absent, rien n'est lu de la station
+             "lc": types.SimpleNamespace(passage_montages=_SansMontage,
+                                         montage_absent=lambda *a, **k: None, chemin_lisible=lambda p, **k: p)}
         exec(compile(ast.Module(body=consts, type_ignores=[]), cons, "exec"), g)
         exec(ccode, g)
         sys.argv = ["kodi-biblio-file.py", "--appliquer"]

@@ -651,6 +651,7 @@ def categorie(f):
 def provenance(chemin):
     hote = chemin.replace('/data/trident/films', '/srv/media/trident/Films').replace('/data/trident/series', '/srv/media/trident/Séries') \
                  .replace('/data/library', '/srv/media/library')
+    hote = lc.chemin_lisible(hote)      # chemins-conteneur-hote-20261229 : série du Trident déplacée sur le pool, lue aussi sans le lien /data/library de la station
     try:
         if os.path.islink(hote) and os.readlink(hote).startswith('/mnt/debrid'):
             return 'débrideur'
@@ -973,7 +974,7 @@ def principal(a):
         cands_h = hybrides_a_lire(inv, candidats(), nh)
         for c in cands_h:
             e = (inv.get('titres') or {}).get(c['cle']) or {}
-            taille_go = os.path.getsize(c['chemin'].replace('/data/trident/films', '/srv/media/trident/Films').replace('/data/trident/series', '/srv/media/trident/Séries').replace('/data/library', '/srv/media/library')) / 1e9
+            taille_go = os.path.getsize(lc.chemin_lisible(c['chemin'].replace('/data/trident/films', '/srv/media/trident/Films').replace('/data/trident/series', '/srv/media/trident/Séries').replace('/data/library', '/srv/media/library'))) / 1e9
             if limite and datetime.datetime.now() + datetime.timedelta(seconds=taille_go * 1e9 / 100e6 + 300) >= limite:
                 Q.log(f"hybride {c['titre']} ({taille_go:.0f} Go) : pas le temps avant {jusqua}, remis à une autre nuit"); continue
             g = gardes()

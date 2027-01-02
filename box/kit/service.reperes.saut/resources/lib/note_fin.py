@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Repris de Moonlight (Skolven), version 4.1.1, fichier d'origine plugin.video.moonlight/resources/lib/lum/marks.py, GPL-2.0-or-later, adapté pour Stack-Media
 """« Ton avis ? » juste après un film regardé jusqu'à la fin (1.4.0, 28/12/2026).
 

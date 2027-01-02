@@ -13,7 +13,7 @@ for p, t in {'/sys/class/display/mode': '2160p23hz\n', '/sys/class/amhdmitx/amhd
              '/sys/class/amdolby_vision/dv_video_on': '1', '/sys/class/thermal/thermal_zone0/temp': '51500\n',
              '/sys/class/vdec/vdec_status': 'drop count : 3\n frame count : 5026\n', '/proc/loadavg': '1 1 1',
              '/proc/meminfo': 'MemTotal: 3890508 kB\nMemFree: 393652 kB\nMemAvailable: 1146412 kB\n',
-             '/etc/os-release': 'NAME="CoreELEC"\nVERSION="21.3-Omega_avdvplus_R10_20260905215525"\n',
+             '/etc/os-release': 'NAME="CoreELEC"\nID="coreelec"\nVERSION="21.3-Omega_avdvplus_R10_20260905215525"\n',
              '/proc/stat': 'cpu  100 0 100 800 0 0 0\n',
              '/proc/net/dev': 'Inter-|a\n face |b\n  lo: 1 1 0 0 0 0 0 0 1 1\n wlan0: 1000000 10 0 0 0 0 0 0 5 5\n'}.items():
     ecrire(p, t)

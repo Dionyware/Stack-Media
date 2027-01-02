@@ -47,8 +47,13 @@ RELANCE_J, ESSAIS_MAX = 14, 3
 # lectures-debrid-20261228 : un .srt trouvé est synchronisé par Bazarr (use_subsync, ffsubsync), qui lit le film ENTIER. Sur un lien AllDebrid,
 # tout le fichier passe par le cache rclone (500 Go, toujours plein) et en chasse autant : le 28/12, 116 Go en 25 min pour 3 films,
 # le 27/12 190 Go pour 3 autres. Au plus LIENS_PAR_PASSAGE films liés à AllDebrid cherchés par passage ;
-# les suivants restent dans la file à leur rang (aucun essai compté) et passent aux passages suivants. 0 = aucune limite (comportement d'avant).
-LIENS_PAR_PASSAGE = int(os.environ.get("BAZARR_VO_LIENS_PAR_PASSAGE", "2"))
+# les suivants restent dans la file à leur rang (aucun essai compté) et passent aux passages suivants.
+# films-vo-sans-debrid-20261231 : 31/12 à 10:55, un film (lien AllDebrid, sorti du cache) : sous-titre noté 73,33 < seuil films 80,
+# donc synchronisé par Bazarr, d'où 18,8 Go lus en 3 min. Désormais AUCUN film lié à AllDebrid n'est cherché par défaut :
+# 0 = aucun lien (défaut) ; N > 0 = au plus N par passage ; -1 = sans limite (comportement d'avant le 28/12). (Avant : 0 voulait dire sans limite.)
+# debrid-sans-bride-20261231 : le volume lu chez le débrideur n'est pas une limite (31/12) : par défaut -1, sans limite (un lien à la fois, suivi
+# jusqu'à la fin, comme avant). 0 = aucun lien ; N > 0 = au plus N par passage.
+LIENS_PAR_PASSAGE = int(os.environ.get("BAZARR_VO_LIENS_PAR_PASSAGE", "-1"))
 # lectures-debrid-2-20261228 : sur un lien AllDebrid, la recherche puis la synchronisation durent 10 à 35 min. ATTENTE (90 s) ne vaut plus
 # que pour les fichiers locaux ; pour un lien, la tâche Bazarr (/api/system/jobs, « Searching/Searched FR for <titre> ») est suivie jusqu'à
 # sa FIN, ATTENTE_LIEN au plus, avant toute autre recherche. Délai dépassé : aucun autre lien n'est cherché dans ce passage.
@@ -204,7 +209,7 @@ def choisir(cand, n, liens_max=None, est_lien=lien_debrid):
         if len(lot) >= n:
             break
         x["lien"] = bool(est_lien(x.get("chemin")))
-        if x["lien"] and liens_max > 0 and liens >= liens_max:
+        if x["lien"] and liens_max >= 0 and liens >= liens_max:   # 0 : aucun lien ; -1 : sans limite
             differes += 1
             continue
         liens += x["lien"]
@@ -336,8 +341,10 @@ def passage(simuler, n, maintenant=None):
                                           paliers[1], paliers[2], cpt["attente"], cpt["abandon"], cpt["vf_seule"], "  [simulation]" if simuler else ""))
     lot, differes = choisir(cand, n)
     if differes:
-        log("  %d film(s) liés à AllDebrid remis au passage suivant (au plus %d par passage : la synchronisation lit le film entier)"
-            % (differes, LIENS_PAR_PASSAGE))
+        log(("  %d film(s) liés à AllDebrid laissés de côté (aucun par défaut : la synchronisation de Bazarr lirait le film entier sur AllDebrid)"
+             % differes) if LIENS_PAR_PASSAGE == 0 else
+            ("  %d film(s) liés à AllDebrid remis au passage suivant (au plus %d par passage : la synchronisation lit le film entier)"
+             % (differes, LIENS_PAR_PASSAGE)))
     if simuler:
         for x in lot:
             log("  chercherait %s [%s]%s" % (x["titre"], ("bientôt", "Ma liste", "reste")[x["palier"]], " [lien AllDebrid]" if x.get("lien") else ""))

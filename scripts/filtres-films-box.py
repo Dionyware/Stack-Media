@@ -63,7 +63,7 @@ def cible(f):
 
 def systeme():
     """r10 si Kodi connaît le champ « audioprofile » (ajout d'avdvplus), sinon t5a (noms de codecs complets)."""
-    if b"CoreELEC" not in rssh("cat /etc/os-release"):
+    if b'\nID="coreelec"' not in rssh("cat /etc/os-release"):
         raise SystemExit("la cible n'est pas la box CoreELEC : arrêt")
     return "r10" if rssh("if grep -aq audioprofile %s; then echo r10; else echo t5a; fi" % KODI).strip() == b"r10" else "t5a"
 

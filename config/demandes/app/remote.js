@@ -121,44 +121,58 @@ function touche(c,extra){
   return file;
 }
 function rendreLien(d){
-  const l=document.getElementById("rc-lien"),ok=d&&d.joignable;l.className="rc-lien "+(ok?"on":"off");l.lastChild.textContent=ok?"Box : connectée":(d&&d.message?"Box : injoignable":"Hors ligne");   // audits-20261227 : la box ici, la TV juste dessous (tvlg.js) : un nom par appareil
+  const l=document.getElementById("rc-lien"),ok=d&&d.joignable,cl="rc-lien "+(ok?"on":"off"),tx=ok?"Box : connectée":(d&&d.message?"Box : injoignable":"Hors ligne");
+  if(l.className!==cl)l.className=cl;if(l.lastChild.textContent!==tx)l.lastChild.textContent=tx;   // audits-20261227 : la box ici, la TV juste dessous (tvlg.js) : un nom par appareil
 }
 function pastilles(q){return (q||[]).map(b=>`<span class="bd tech">${esc(b)}</span>`).join("")}
+/* rien au repos (29/12) : un bloc n'est réécrit que si son contenu change (leçon du 25/12) ; pendant une lecture, seuls la barre et les temps bougent */
+const ECRIT=new WeakMap();
+function ecrire(el,h){if(ECRIT.get(el)===h&&(h===""?!el.firstChild:!!el.firstChild))return false;ECRIT.set(el,h);el.innerHTML=h;return true}
+const txt=(el,v)=>{if(el&&el.textContent!==v)el.textContent=v};
 function rendre(d){
   E=d;rendreLien(d);
   const z=document.getElementById("rc-lec"),L=d&&d.lecture;
   const s=JSON.stringify([d&&d.joignable,L&&[L.titre,L.pause,L.audio_actuel,L.st_actuel,L.intro,L.serie,(L.audio_pistes||[]).length]]);
-  if(!d||!d.joignable){z.innerHTML=`<p class="rc-rien">${esc((d&&d.message)||"La box ne répond pas.")}<br><button type="button" data-rc-retry style="margin-top:8px">Réessayer</button></p>`;document.getElementById("rc-pistes").innerHTML="";majBoutons(null);return}
-  if(!L){z.innerHTML=`<p class="rc-rien">Rien en lecture sur la télé${d.profil_kodi?` (profil de la box : ${esc(d.profil_kodi)})`:""}.<br><small>Dis ou tape un titre ci-dessous, ou ouvre une fiche et touche « Lire sur la TV ».</small></p>`;document.getElementById("rc-pistes").innerHTML="";majBoutons(d);return}
+  if(!d||!d.joignable){ecrire(z,`<p class="rc-rien">${esc((d&&d.message)||"La box ne répond pas.")}<br><button type="button" data-rc-retry style="margin-top:8px">Réessayer</button></p>`);ecrire(document.getElementById("rc-pistes"),"");sig="";majBoutons(null);return}
+  if(!L){ecrire(z,`<p class="rc-rien">Rien en lecture sur la télé${d.profil_kodi?` (profil de la box : ${esc(d.profil_kodi)})`:""}.<br><small>Dis ou tape un titre ci-dessous, ou ouvre une fiche et touche « Lire sur la TV ».</small></p>`);ecrire(document.getElementById("rc-pistes"),"");sig="";majBoutons(d);return}
   const pc=L.duree?Math.min(100,L.position*100/L.duree):0,reste=L.duree?L.duree-L.position:0;
   const fin=L.duree?new Date(Date.now()+reste*1000).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}):"";
   const img=urlOk(L.affiche)?`<img src="${esc(L.affiche)}" alt="" decoding="async">`:`<span class="rc-aff"></span>`;
-  z.innerHTML=`<div class="rc-lec">${img}<div class="c"><div class="t">${esc(L.titre_court||L.titre)}</div><div class="s">${esc(L.sous_titre||"")}${L.pause?" · en pause":""}</div>
-    <div class="rc-barre" role="progressbar" aria-valuenow="${Math.round(pc)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pc}%"></i></div>
-    <div class="rc-temps"><span>${hm(L.position)}</span><span>${L.duree?"reste "+hm(reste)+" · fin "+fin:""}</span></div><div class="rc-qual">${pastilles(L.qualite)}</div></div></div>`;
+  /* la charpente (affiche, titre, pastilles) n'est écrite que si elle change ; la barre et les temps sont mis à jour sur place, valeur par valeur */
+  ecrire(z,`<div class="rc-lec">${img}<div class="c"><div class="t">${esc(L.titre_court||L.titre||"Lecture en cours")}</div><div class="s">${esc(L.sous_titre||"")}${L.pause?" · en pause":""}</div>
+    <div class="rc-barre" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+    <div class="rc-temps"><span></span><span></span></div><div class="rc-qual">${pastilles(L.qualite)}</div></div></div>`);
+  const ba=z.querySelector(".rc-barre"),tp=z.querySelectorAll(".rc-temps span"),av=String(Math.round(pc)),la=pc+"%";
+  if(ba){if(ba.getAttribute("aria-valuenow")!==av)ba.setAttribute("aria-valuenow",av);const i=ba.firstElementChild;if(i&&i.style.width!==la)i.style.width=la}
+  txt(tp[0],hm(L.position));txt(tp[1],L.duree?"reste "+hm(reste)+" · fin "+fin:"");
   if(s!==sig){sig=s;rendrePistes(L)}
   majBoutons(d);
 }
 function rendrePistes(L){
   const a=L.audio_pistes||[],t=L.st_pistes||[];
-  document.getElementById("rc-pistes").innerHTML=(a.length>1?`<h3>Langue (audio)</h3><div class="rc-pistes" role="radiogroup" aria-label="Piste audio">${a.map(p=>`<button type="button" role="radio" aria-checked="${p.index===L.audio_actuel}" data-pa="${p.index}">${esc(p.libelle)}</button>`).join("")}</div>`:"")
-   +(t.length?`<h3>Sous-titres</h3><div class="rc-pistes" role="radiogroup" aria-label="Sous-titres"><button type="button" role="radio" aria-checked="${L.st_actuel==null}" data-ps="off">Désactivés</button>${t.map(p=>`<button type="button" role="radio" aria-checked="${p.index===L.st_actuel}" data-ps="${p.index}">${esc(p.libelle)}</button>`).join("")}</div>`:"");
+  ecrire(document.getElementById("rc-pistes"),(a.length>1?`<h3>Langue (audio)</h3><div class="rc-pistes" role="radiogroup" aria-label="Piste audio">${a.map(p=>`<button type="button" role="radio" aria-checked="${p.index===L.audio_actuel}" data-pa="${p.index}">${esc(p.libelle)}</button>`).join("")}</div>`:"")
+   +(t.length?`<h3>Sous-titres</h3><div class="rc-pistes" role="radiogroup" aria-label="Sous-titres"><button type="button" role="radio" aria-checked="${L.st_actuel==null}" data-ps="off">Désactivés</button>${t.map(p=>`<button type="button" role="radio" aria-checked="${p.index===L.st_actuel}" data-ps="${p.index}">${esc(p.libelle)}</button>`).join("")}</div>`:""));
 }
 function majBoutons(d){
   const L=d&&d.lecture,v=d&&d.volume;
-  document.getElementById("rc-pp").innerHTML=L&&L.pause?ic("play","g"):ic("pause","g");
-  document.getElementById("rc-intro").hidden=!(L&&L.intro);
-  document.getElementById("rc-suiv").hidden=!(L&&L.serie);
-  const n=document.getElementById("rc-niv"),m=document.getElementById("rc-muet");
-  m.firstChild.textContent=v&&v.muet?"Son coupé":"Muet";m.setAttribute("aria-pressed",String(!!(v&&v.muet)));
-  m.style.borderColor=v&&v.muet?"var(--accent)":"";
+  ecrire(document.getElementById("rc-pp"),L&&L.pause?ic("play","g"):ic("pause","g"));
+  const bi=document.getElementById("rc-intro"),bs=document.getElementById("rc-suiv");
+  if(bi.hidden!==!(L&&L.intro))bi.hidden=!(L&&L.intro);
+  if(bs.hidden!==!(L&&L.serie))bs.hidden=!(L&&L.serie);
+  const m=document.getElementById("rc-muet"),mu=!!(v&&v.muet),bc=mu?"var(--accent)":"";
+  if(m.firstChild.textContent!==(mu?"Son coupé":"Muet"))m.firstChild.textContent=mu?"Son coupé":"Muet";
+  if(m.getAttribute("aria-pressed")!==String(mu))m.setAttribute("aria-pressed",String(mu));
+  if(m.style.borderColor!==bc)m.style.borderColor=bc;
 }
+/* rien au repos (29/12) : page masquée, aucune lecture et aucun réarmement ; la relecture reprend au retour (visibilitychange, plus bas) */
 async function maj(){
-  clearTimeout(T);if(!D.open)return;
+  clearTimeout(T);if(!D.open||document.hidden)return;
   let d;try{d=await j("/w/tv/riche")}catch(e){d={joignable:false,message:"Service injoignable"}}
+  if(!D.open||document.hidden)return;
   rendre(d);
-  T=setTimeout(maj,document.hidden?15000:(E&&E.lecture?3500:8000));
+  clearTimeout(T);T=setTimeout(maj,E&&E.lecture?3500:8000);
 }
+document.addEventListener("visibilitychange",()=>{if(document.hidden)clearTimeout(T);else if(D.open)maj()});
 /* ---------- pavé tactile : toucher (centre = OK), glisser, maintenir ---------- */
 (function(){
   const pad=document.getElementById("rc-pad");let o=null,rep=null,bouge=false;

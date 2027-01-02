@@ -20,7 +20,7 @@ verif() { local d=$1; shift; if "$@"; then ok "$d"; else ko "$d"; fi; }
 UD=$F/storage/.kodi/userdata; P=$UD/profiles/home
 mkdir -p "$F/bin" "$F/run" "$F/etc" "$P/Database" "$UD/Database" "$W/secrets" \
   "$F/storage/.kodi/addons/metadata.themoviedb.org.python/resources" "$F/usr/share/kodi/addons/metadata.tvshows.themoviedb.org.python/resources"
-printf 'NAME="CoreELEC"\nVERSION="21.3-Omega_avdvplus_R10 (FAUX)"\n' > "$F/etc/os-release"; : > "$F/etc/shadow"
+printf 'NAME="CoreELEC"\nID="coreelec"\nVERSION="21.3-Omega_avdvplus_R10 (FAUX)"\n' > "$F/etc/os-release"; : > "$F/etc/shadow"
 cat > "$F/bin/systemctl" <<EOF
 #!/bin/sh
 P=$F/run/kodi.pid

@@ -636,12 +636,28 @@ function uneArretee(){
     document.querySelector("dialog[open], #recap:not([hidden])")||une.querySelector(".af-video")||une.contains(document.activeElement)||
     (document.activeElement&&document.activeElement.matches&&document.activeElement.matches("input,textarea,select"));
 }
-function uneSuivante(){
-  clearTimeout(uneMin);
-  uneMin=setTimeout(()=>{if(uneArretee())return uneSuivante();uneI++;rendreUne()},9000);
-  /* lot 3 : segment de progression (9 s) relancé à chaque attente ; plein et immobile quand le défilement est arrêté */
-  if(uneArretee())une.dataset.arret="1";else{delete une.dataset.arret;const on=une.querySelector(".d-une-pt.on");if(on){on.classList.remove("on");void on.offsetWidth;on.classList.add("on")}}
+/* revue client 29/12 (n° 6) : arrêtée, la une ne se réarme plus (avant : un tour toutes les 9 s sans fin, data-arret réécrit à chaque tour, « Fixe »
+   relancé par chaque rendreVue) ; elle repart sur l'événement qui lève l'arrêt (uneRelancer), et après un geste au bout des 20 s de pause, une fois */
+function uneArreter(){
+  clearTimeout(uneMin);uneMin=null;
+  if(une.dataset.arret!=="1")une.dataset.arret="1";
+  const p=20000-(Date.now()-unePause);
+  if(p>0&&uneAuto())uneMin=setTimeout(()=>{uneMin=null;uneRelancer()},p+50);
+  const v=une.querySelector(".af-video");if(v&&!v.dataset.uneSuit){v.dataset.uneSuit="1";const f=()=>setTimeout(uneRelancer,1400);v.addEventListener("ended",f,{once:true});v.addEventListener("emptied",f,{once:true})}
 }
+function uneSuivante(){
+  clearTimeout(uneMin);uneMin=null;
+  if(uneArretee())return uneArreter();
+  uneMin=setTimeout(()=>{uneMin=null;if(uneArretee())return uneArreter();uneI++;rendreUne()},9000);
+  /* lot 3 : segment de progression (9 s) relancé à chaque attente ; plein et immobile quand le défilement est arrêté */
+  delete une.dataset.arret;const on=une.querySelector(".d-une-pt.on");if(on){on.classList.remove("on");void on.offsetWidth;on.classList.add("on")}
+}
+function uneRelancer(){if(!uneMin&&!une.hidden&&uneListe().length>1&&!uneArretee())uneSuivante()}
+document.addEventListener("visibilitychange",()=>{if(document.hidden){clearTimeout(uneMin);uneMin=null}else uneRelancer()});
+["hashchange","popstate"].forEach(n=>addEventListener(n,()=>setTimeout(uneRelancer,0)));
+["click","focusout","close","keyup"].forEach(n=>document.addEventListener(n,()=>setTimeout(uneRelancer,0),true));   /* gestes : fenêtre fermée, vue ou recherche quittée, champ quitté */
+une.addEventListener("pointerleave",()=>setTimeout(uneRelancer,0));
+{const m=matchMedia("(prefers-reduced-motion: reduce)");if(m.addEventListener)m.addEventListener("change",()=>{if(m.matches)uneArreter();else uneRelancer()})}
 function uneListe(){
   if(UNE_SRV&&UNE_SRV.length)return UNE_SRV;
   let L=[];try{L=(VUE&&VUE.demandes||[]).filter(d=>d.section==="recents"&&urlOk(d.fanart))}catch(e){}
@@ -688,7 +704,7 @@ function rendreUne(manuel){
       a.addEventListener("animationend",()=>a.remove());setTimeout(()=>a.remove(),900);
       const tx=une.querySelector(".d-une-txt");if(tx)tx.classList.add("d-entre")}
   }
-  if(uneArretee())une.dataset.arret="1";
+  if(uneArretee()&&une.dataset.arret!=="1")une.dataset.arret="1";
   const img=une.querySelector(".d-une-img img");img.onerror=()=>{const r=pc?(aff||fond):(aff||fond);if(r&&img.src!==r){une.classList.remove("d-une-large");img.src=r}};
   {const lg=une.querySelector("h2 .af-logo");if(lg)lg.onerror=()=>{const h=lg.closest("h2");if(h)h.innerHTML=`<span class="d-une-t">${esc(o.titre)}</span>`}}
   const b=une.querySelector("#d-une-tv");if(b)b.addEventListener("click",()=>{if(window.lireTV)window.lireTV(o,bt.s??null,bt.e??null,b)});
@@ -2036,6 +2052,23 @@ new MutationObserver(l=>{for(const m of l){const b=m.target;if(m.oldValue==="tru
 /* ======================================================================================================================
    pwa-suite-20261224, lot C de la revue design (plan/design-revue-20261224/REVUE.md n° 3, 10 à 13, 17, 18, 20)
    ==================================================================================================================== */
+/* parcours-20261227 : une fiche ouverte depuis une autre (même saga, « Prochain à voir ») garde le chemin : le retour rend la fiche d'avant, à sa hauteur ;
+   avant, il fermait tout. Glisser vers le bas ferme toujours l'ensemble. Une entrée d'historique par fiche, retirée si la fiche se ferme autrement. */
+{const dl=document.getElementById("fiche"),brut=window.ficheTMDb,CH=[];let ICI=null,RENDRE=false;
+ const cle=o=>o?o.type+":"+(+o.tmdb):"";
+ const revenir=e=>{const i=CH.indexOf(e);if(i<0)return;CH.length=i;if(!dl.open)return;
+   RENDRE=true;let p;try{p=window.ouvrirFiche(e.o)}finally{RENDRE=false}
+   let fini=false;const stop=()=>{fini=true};["touchstart","wheel","keydown","pointerdown"].forEach(t=>dl.addEventListener(t,stop,{once:true,passive:true}));
+   const t0=Date.now(),n=window.ficheN,suivre=()=>{if(fini||!dl.open||n!==window.ficheN)return;dl.scrollTop=e.y;if(Date.now()-t0<2500)setTimeout(suivre,100)};suivre();return p};   /* les blocs arrivent l'un après l'autre : on tient la hauteur jusqu'au premier geste */
+ if(dl&&typeof brut==="function"){
+   window.ficheTMDb=function(o){
+     if(o&&+o.tmdb){
+       if(dl.open&&ICI&&!RENDRE&&cle(o)!==cle(ICI)){const e={o:ICI,y:dl.scrollTop};e.couche={fermer:()=>revenir(e)};CH.push(e);pousser(e.couche);dl.scrollTop=0}
+       ICI=o}
+     return brut.apply(this,arguments)};
+   dl.addEventListener("close",()=>{ICI=null;CH.splice(0).reverse().forEach(e=>retirer(e.couche))});
+   dl.addEventListener("click",e=>{if(!CH.length||!e.target.closest("#fiche>.fermer")||!matchMedia("(max-width:899px)").matches)return;e.preventDefault();e.stopImmediatePropagation();history.back()},true);   /* téléphone : ce bouton s'appelle « Retour » */
+ }}
 /* n° 10 et 11 : teinte stable tirée du titre ; les images se fondent depuis elle (480 ms), jamais depuis un gris plat */
 const teinte=t=>{let h=0;for(const c of String(t||""))h=(h*31+c.codePointAt(0))>>>0;return h%360};
 window.designTeinte=teinte;
@@ -2148,7 +2181,7 @@ poser();
 new MutationObserver(()=>{if(document.head.lastElementChild!==st)document.head.appendChild(st)}).observe(document.head,{childList:true});
 window.designCSS=c=>{CSS.push(c);poser()};
 /* 28/12 (session-moonlight) : fonctions de design.js dont se sert design_suite.js (second paquet) */
-Object.assign(window.designInterne,{$$,q,panneau,nrm,raccourcis,FONCTIONS,allerPT,enfants,allerVue,allerPlus,apresRech,fermerRecherche,libelleEtat,themeChoisi,styleChoisi,uneAuto,uneSuivante,uneArret:()=>clearTimeout(uneMin)});
+Object.assign(window.designInterne,{$$,q,panneau,nrm,raccourcis,FONCTIONS,allerPT,enfants,allerVue,allerPlus,apresRech,fermerRecherche,libelleEtat,themeChoisi,styleChoisi,uneAuto,uneSuivante,uneArret:uneArreter});   /* revue client 29/12 (n° 6) : « Fixe » passe par uneArreter (minuteur remis à null) */
 })();
 
 /* ---------- pwa-qualite-20261223 : styles (passe de non-régression du 23/12) ---------- */

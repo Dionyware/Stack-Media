@@ -1,0 +1,31 @@
+[Unit]
+Description=Réaction à un disque branché ou retiré : quarantaine, vitrine, indexation ciblée (disques-evenements-20261230)
+Documentation=file:///srv/media-stack/plan/disques-evenements-20261230/FONCTIONNEMENT.md
+After=local-fs.target media-disques-veille.service
+OnFailure=media-notifier-echec@%n.service
+# Lancé par la règle udev 99-media-disques.rules, par media-disques-evenements.timer (repli) ; Type=oneshot : un seul passage à la fois.
+# Retour : scripts/disques-evenements-installer.sh --retour
+
+[Service]
+Type=oneshot
+# --evenement : deux relevés identiques exigés avant d'agir (stabilisation) ; le verrou du script écarte un second passage simultané.
+ExecStart=/usr/bin/python3 -I /srv/media-stack/scripts/disques-evenements.py --appliquer --evenement
+# Code 4 = un passage était déjà en cours (il rejoue l'événement) : pas un échec.
+SuccessExitStatus=4
+TimeoutStartSec=15min
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=300M
+StateDirectory=media-disques
+StateDirectoryMode=0755
+# PAS de ProtectSystem, PrivateTmp, ProtectHome ni PrivateMounts : toute option qui crée un espace de noms de montage privé rendrait
+# les liaisons de la vitrine invisibles de l'hôte et des conteneurs, et fausserait la lecture des options de montage (incident du
+# 23/12 à 20:34). Le script ne monte que sous /srv/media/vitrine et, le temps d'une liaison en lecture seule, sous
+# /run/media-disques/ro (point intermédiaire, retiré aussitôt) ; fonction monter(), umount sans -l ni -f, aucun remontage de la vitrine.
+NoNewPrivileges=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressAllow=localhost
+IPAddressDeny=any
+SystemCallArchitectures=native

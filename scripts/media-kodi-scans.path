@@ -1,0 +1,9 @@
+[Unit]
+Description=Demande de scan Kodi déposée dans /var/lib/media-disques/scans-kodi (kodi-scans-demandes-20261230)
+
+[Path]
+PathChanged=/var/lib/media-disques/scans-kodi
+Unit=media-kodi-scans.service
+
+[Install]
+WantedBy=multi-user.target

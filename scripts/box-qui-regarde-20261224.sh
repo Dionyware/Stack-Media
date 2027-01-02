@@ -45,7 +45,7 @@ dit() { echo "  $*"; }
 lecture_vide() { rpc Player.GetActivePlayers | grep -q '"result": \[\]'; }
 box_libre() { lecture_vide && python3 -I -c "import sys; sys.path.insert(0,'$P/scripts'); import lib_commun as lc; sys.exit(0 if lc.kodi_libre(120) else 1)"; }
 dmesg_n() { rssh 'dmesg | grep -ciE "soft lockup|vfree\(\)|Internal error" || true' </dev/null; }
-controle_cible() { rssh 'grep -q CoreELEC /etc/os-release && hostname' </dev/null >/dev/null || { echo "cible inattendue (pas CoreELEC) : rien fait" >&2; exit 1; }; }
+controle_cible() { rssh 'grep -q "^ID=\"coreelec\"" /etc/os-release && hostname' </dev/null >/dev/null || { echo "cible inattendue (pas CoreELEC) : rien fait" >&2; exit 1; }; }
 
 # menu d'alimentation : ajoute l'entrée en tête (idempotent) sur une copie locale ; « present » / « absent » en lecture
 menu() { python3 -I - "$1" "$2" "$KIT/qui-regarde/menu-alimentation-entree.json" <<'EOF'

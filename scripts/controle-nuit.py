@@ -11,7 +11,9 @@ vague3-20261226 (lot 2) : tâches toujours sautées par leur condition (état ga
 avec --appliquer) et messages d'essai arrivés sur un vrai sujet ntfy en 24 h (lecture seule de config/ntfy/cache.db).
 audits-20261227 : limites mémoire atteintes par les conteneurs d'un jour à l'autre (memory.events, memory.pressure ; état memoire.json écrit
 seulement avec --appliquer), secrets en clair dans les journaux texte de Bazarr/Sonarr/Radarr (nom du fichier et nombre seulement), corbeille
-des Arr au moins aussi longue que corbeille.JOURS (GET). Tous « à voir ». Code de sortie 1 si des anomalies n'ont pas pu être notifiées.
+des Arr au moins aussi longue que corbeille.JOURS (GET). Tous « à voir ».
+controles-episodes-profils-20261229 : fichiers d'épisode rattachés à un autre épisode que celui de leur nom, profils Bazarr contraires à la
+langue réelle des épisodes (deux contrôles voisins, lecture seule, « à voir » ; détail dans /var/lib/media-controle/*.md). Code de sortie 1 si des anomalies n'ont pas pu être notifiées.
 JAMAIS : aucune demande créée, aucune recherche d'indexeur, aucune lecture lancée sur la box, aucune écriture sur Kodi ou dans les *arr.
 Sortie : /var/lib/media-controle/dernier.json (--appliquer) ; un seul message ntfy s'il y a au moins une anomalie (--appliquer) ;
 tableau « Tout va bien / À voir » sur Homepage (scripts/homepage-etat.py)."""
@@ -688,6 +690,37 @@ def corbeille_arr(get=None):
         return None
 
 
+# ---------------------------------------------------------------- 3 sexies. épisodes mal rattachés, profils Bazarr (controles-episodes-profils-20261229)
+CONTROLES_ARR = (("Épisodes rattachés au bon fichier (Sonarr)", "ecarts", ("episodes-rattachement.py",), ("--simuler",), ("--appliquer",)),
+                 ("Profils Bazarr et langue des épisodes", "signales", ("bazarr-profil-audio.py", "--controler"), (), ("--ecrire",)))
+
+
+def _lancer_json(args, delai=420):
+    """Lance un contrôle voisin (lecture seule) ; -> dernière ligne de sa sortie, lue comme du JSON."""
+    o = subprocess.run(["/usr/bin/python3", "-I"] + list(args), capture_output=True, text=True, timeout=delai)
+    return json.loads(o.stdout.strip().splitlines()[-1])
+
+
+def episodes_et_profils(appliquer=None, lancer=None):
+    """Trous n° 4 et 6 de l'audit du 29/12, tous deux en LECTURE SEULE (GET ; ffprobe dans le conteneur Bazarr sur un échantillon local) et
+    « à voir », jamais une anomalie : fichiers d'épisode rattachés à un autre épisode que celui de leur nom (scripts/episodes-rattachement.py)
+    et séries dont le profil Bazarr contredit la langue réelle des épisodes (scripts/bazarr-profil-audio.py --controler). Rien n'est corrigé ;
+    le détail est écrit dans /var/lib/media-controle/ (episodes-rattachement.md, profils-audio.md) seulement avec --appliquer. Ne lève jamais."""
+    if appliquer is None:
+        appliquer = sys.argv[1:2] == ["--appliquer"]
+    for nom, champ, cmd, simuler, ecrire in CONTROLES_ARR:
+        try:
+            d = (lancer or _lancer_json)([PILE + "/scripts/" + cmd[0]] + list(cmd[1:]) + list(ecrire if appliquer else simuler) + ["--json"])
+            if not isinstance(d, dict) or not isinstance(d.get(champ), int):
+                cause = re.sub(r"[^A-Za-z]", "", str(d.get("erreur") or ""))[:30] if isinstance(d, dict) else ""
+                note("Cohérence", nom, False, "vérification impossible (%s)" % (cause or "réponse illisible"), grave=False)
+                continue
+            # « alerte » : le contrôle voisin a lui-même un souci à dire (fichier d'exceptions des profils illisible), même sans rien à signaler
+            note("Cohérence", nom, d[champ] == 0 and not d.get("alerte"), d.get("phrase") or "%d à voir" % d[champ], grave=False)
+        except Exception as e:
+            note("Cohérence", nom, False, "vérification impossible (%s)" % type(e).__name__, grave=False)
+
+
 # ---------------------------------------------------------------- 3 bis. adresses servies par Tailscale (liens-tailscale-20261225)
 PORTS_DU_TELEPHONE = {"8484": "la page", "3010": "le tableau", "2586": "les notifications"}   # liens envoyés sur le téléphone : toujours servis
 
@@ -837,23 +870,47 @@ LIENS_COMPAT = (("/data/library", "/srv/media/library"), (PILE + "/config/samba/
 TMPFILES_COMPAT = ("/etc/tmpfiles.d/media-liens-compat.conf", PILE + "/scripts/media-liens-compat.tmpfiles.conf")
 
 
-def liens_compat(series=None):
-    """socle-20261224 (constat 3) : liens de compatibilité du déplacement vers le WD présents, déclarés (tmpfiles.d identique au dépôt),
-    et séries du Trident devenues des liens qui se résolvent vue de l'hôte. Lecture seule (readlink, stat ; aucun contenu de dossier lu)."""
-    pb = []
-    for l, cible in LIENS_COMPAT:
+def liens_compat(series=None, table=None):
+    """socle-20261224 (constat 3) : liens de compatibilité du déplacement vers le WD, et séries du Trident devenues des liens.
+    Lecture seule (readlink, stat ; aucun contenu de dossier lu).
+    chemins-conteneur-hote-20261229 : deux lignes. « Lien /data/library de la station » est « à voir », jamais une anomalie : les
+    conteneurs, Samba et Kodi ne passent pas par lui, seuls des scripts de la station qui lisent encore un chemin de conteneur tel quel
+    en dépendent (recréé par scripts/liens-compat.sh --appliquer, déclaré dans tmpfiles.d). La ligne d'origine garde ce qui casse la
+    lecture : le lien de Samba, et une série en lien dont la cible n'existe pas. Cette cible est suivie par lib_commun.chemin_reel
+    (montages de compose.yaml) : elle n'est plus dite morte parce que /data/library manque sur la station.
+    table : [(conteneur, station)] à la place de celle de compose.yaml (essais)."""
+    def lu(l):
         try:
-            c = os.readlink(l)
+            return os.readlink(l)
         except OSError:
-            c = None
-        if c != cible:
-            pb.append("%s %s" % (l, "absent" if c is None else "-> %s (attendu %s)" % (c, cible)))
+            return None
+
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import lib_commun as lc
+        table = lc.montages_compose() if table is None else table
+        reel = lambda p: lc.chemin_reel(p, table=table)
+    except Exception:
+        table, reel = [], os.path.realpath
+    (hote, cible_hote), (samba, cible_samba) = LIENS_COMPAT
+    avoir = []
+    c = lu(hote)
+    if c != cible_hote:
+        avoir.append("%s %s ; le recréer : scripts/liens-compat.sh --appliquer" % (hote, "absent" if c is None else "-> %s (attendu %s)" % (c, cible_hote)))
     inst, rep = TMPFILES_COMPAT
     try:
         if open(inst, "rb").read() != open(rep, "rb").read():
-            pb.append("%s différent du dépôt" % inst)
+            avoir.append("%s différent du dépôt" % inst)
     except OSError:
-        pb.append("%s non installé (scripts/liens-compat.sh --appliquer)" % inst)
+        avoir.append("%s non installé (scripts/liens-compat.sh --appliquer)" % inst)
+    if not any(h == cible_hote for _, h in table):
+        avoir.append("montage de %s introuvable dans compose.yaml : sans le lien, plus aucune traduction" % cible_hote)
+    note("Cohérence", "Lien /data/library de la station (chemins des conteneurs)", not avoir,
+         "; ".join(avoir)[:200] if avoir else "présent et déclaré (tmpfiles.d) ; compose.yaml donne la même traduction", grave=False)
+    pb = []
+    c = lu(samba)
+    if c != cible_samba:
+        pb.append("%s %s" % (samba, "absent" if c is None else "-> %s (attendu %s)" % (c, cible_samba)))
     racine = series or "/srv/media/trident/Séries"
     n, morts = 0, []
     if os.path.ismount("/srv/media/trident") or series:
@@ -865,12 +922,12 @@ def liens_compat(series=None):
             p = os.path.join(racine, nom)
             if os.path.islink(p):
                 n += 1
-                if not os.path.isdir(p):
+                if not os.path.isdir(reel(p)):
                     morts.append(nom)
     if morts:
-        pb.append("lien(s) de série mort(s) vu(s) de l'hôte : " + ", ".join(sorted(morts)[:4]))
+        pb.append("lien(s) de série mort(s) : " + ", ".join(sorted(morts)[:4]))
     note("Cohérence", "Liens de compatibilité (déplacement WD)", not pb,
-         "; ".join(pb)[:200] if pb else "/data/library et samba/library présents et déclarés ; %d série(s) du Trident en lien, toutes résolues" % n)
+         "; ".join(pb)[:200] if pb else "samba/library présent ; %d série(s) du Trident en lien, toutes résolues" % n)
 
 
 def lecture_telephone():
@@ -1019,7 +1076,7 @@ def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "--simuler"
     t0 = time.time()
     for f in (pages, chaine, environnement, adresses_tailscale, coherence, lecture_telephone, calendrier, automatismes_sautes, essais_muets,
-              secrets_journaux, corbeille_arr, fournisseurs_bazarr, definitions_prowlarr):   # definitions_prowlarr : audit-arr-20261229 ; lecture_telephone : pwa-vlc-20261222 ; calendrier : bilan-matin-20261223 ; sautes, essais : vague3-20261226 ; les deux derniers : audits-20261227
+              secrets_journaux, corbeille_arr, fournisseurs_bazarr, definitions_prowlarr, episodes_et_profils):   # episodes_et_profils : controles-episodes-profils-20261229 ; definitions_prowlarr : audit-arr-20261229 ; lecture_telephone : pwa-vlc-20261222 ; calendrier : bilan-matin-20261223 ; sautes, essais : vague3-20261226 ; les deux derniers : audits-20261227
         try:
             f()
         except Exception as e:

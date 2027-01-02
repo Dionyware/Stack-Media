@@ -26,7 +26,7 @@ usage : python3 -I file-remux.py --etat
         python3 -I file-remux.py --appliquer           un passage (minuterie media-remux-file.timer, 03:10)
         python3 -I file-remux.py --retour              arrete la minuterie, met la file de cote (les remplacements deja faits restent : qualite-audit.py --retour N)
 """
-import datetime, fcntl, glob, json, os, re, subprocess, sys, time
+import datetime, fcntl, glob, json, os, re, subprocess, sys, time, urllib.error
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import qualite_lib as Q
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # scripts/ : lib_commun (attente-unite-en-cours-20261229)
@@ -203,7 +203,18 @@ def passage(simuler, n, ids=None):
                 JE.decision('qualite/file-remux', 'laisse', 'plafond', 'le nombre prévu pour la nuit était atteint', 'film-r%d' % e['id'], titre=e.get('titre'), detail=rc)
                 L(rc + ' : fin du passage'); break
         examines += 1
-        t, etat, msg = examiner(radarr, sonarr, db, e, simuler)
+        try:
+            t, etat, msg = examiner(radarr, sonarr, db, e, simuler)
+        except urllib.error.HTTPError as x:                  # file-remux-absent-20270102 : film retiré de Radarr depuis son entrée dans la file
+            if x.code != 404:
+                raise
+            msg = "absent de Radarr (404) : sorti de la file, rien n'est cherché"
+            print(f"{e['id']} {e.get('titre')} : abandon : {msg}")
+            L(f"{'SIM ' if simuler else ''}film:{e['id']} {e.get('titre')} : abandon : {msg}")
+            if not simuler:
+                e['etat'], e['message'], e['dernier_examen'] = 'abandon', msg, int(maintenant)
+                ecrire(d)
+            continue
         print(f"{e['id']} {e.get('titre')} : {etat} : {msg}")
         L(f"{'SIM ' if simuler else ''}film:{e['id']} {e.get('titre')} : {etat} : {msg}")
         if simuler: continue

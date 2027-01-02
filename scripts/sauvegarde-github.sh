@@ -50,10 +50,32 @@ gh() {   # gh <curl args...> : appel authentifié ; le jeton ne passe ni en argu
   curl -sS --fail-with-body --retry 3 --retry-delay 5 \
     -K <(printf 'header = "Authorization: Bearer %s"\nheader = "X-GitHub-Api-Version: 2022-11-28"\n' "$(tr -d '\r\n' < "$JETON")") "$@"
 }
-depot_prive() {   # vrai seulement si le dépôt existe et répond private:true
-  local v; v=$(gh -H 'Accept: application/vnd.github+json' "$API/repos/$DEPOT" 2>/dev/null | jq -r '.private' 2>/dev/null || true)
-  [[ $v == true ]]
+# sauvegarde-retention-20270102 : 0 = privé (confirmé) ; 1 = NON privé ou introuvable (réponse de GitHub) ; 2 = injoignable (réseau, 5xx,
+# réponse illisible). Seul « injoignable » est réessayé ; sans « private: true » confirmé, rien n'est jamais envoyé (échec du 30/12 05:10).
+depot_prive_une_fois() {
+  local r v
+  r=$(gh -H 'Accept: application/vnd.github+json' "$API/repos/$DEPOT" 2>/dev/null) || true
+  v=$(jq -r 'if type != "object" then "" elif has("private") then (.private | tostring) else (.message // "") end' <<<"$r" 2>/dev/null) || v=""
+  case $v in
+    true) return 0 ;;
+    false|"Not Found") return 1 ;;
+    ""|*"Server Error"*|*"Bad Gateway"*|*"Service Unavailable"*|*"timeout"*|*"Timeout"*) return 2 ;;
+    *) echo "GitHub refuse : $v" >&2; return 3 ;;          # jeton refusé ou expiré, quota… : un nouvel essai n'y changerait rien
+  esac
 }
+ATTENTES_DEPOT=${SAUV_GITHUB_ATTENTES:-"60 180 600"}
+depot_prive() {   # 0 / 1 / 2 comme depot_prive_une_fois, avec nouveaux essais espacés quand GitHub est injoignable
+  local c=0 a
+  depot_prive_une_fois || c=$?
+  for a in $ATTENTES_DEPOT; do
+    [[ $c == 2 ]] || break
+    echo "GitHub injoignable : nouvel essai dans $a s" >&2
+    sleep "$a"
+    c=0; depot_prive_une_fois || c=$?
+  done
+  return $c
+}
+raison_depot() { case $1 in 1) echo "NON PRIVÉ ou introuvable (réponse de GitHub)" ;; 3) echo "REFUSÉ par GitHub (jeton ?)" ;; *) echo "INJOIGNABLE après plusieurs essais (réseau ou GitHub)" ;; esac; }
 derniere() { ls -1 "$1"/$2 2>/dev/null | sort | tail -1; }
 entete_gpg() {    # vrai si le fichier commence par un paquet OpenPGP « clé de session chiffrée symétriquement » (tag 3, ancien 0x8c ou nouveau 0xc3)
   local o; o=$(head -c 1 "$1" | od -An -tx1 | tr -d ' \n')
@@ -67,7 +89,7 @@ trap fin EXIT
 
 # ------------------------------------------------------------------------------------------------ essai de restauration
 if [[ $MODE == --restaurer-essai ]]; then
-  depot_prive || { echo "ERREUR : dépôt $DEPOT introuvable ou non privé" >&2; exit 3; }
+  c=0; depot_prive || c=$?; [[ $c == 0 ]] || { echo "ERREUR : dépôt $DEPOT $(raison_depot $c)" >&2; exit 3; }
   if [[ -n $ARG ]]; then rel=$(gh -H 'Accept: application/vnd.github+json' "$API/repos/$DEPOT/releases/tags/$ARG")
   else rel=$(gh -H 'Accept: application/vnd.github+json' "$API/repos/$DEPOT/releases?per_page=100" | jq 'sort_by(.created_at) | last'); fi
   tag=$(jq -r '.tag_name' <<<"$rel"); echo "Release : $tag"
@@ -111,7 +133,7 @@ age_h=$(( ($(date +%s) - $(stat -c %Y "$CONF")) / 3600 ))
 TS=$(date +%Y%m%d-%H%M%S); TAG=sauv-$TS; NOM=media-stack-$TS.tar.gpg
 taille=$(stat -c %s "$CONF"); [[ -z $BOX ]] || taille=$(( taille + $(stat -c %s "$BOX") ))
 if [[ $MODE == --simuler ]]; then
-  if depot_prive; then echo "[simulation] dépôt $DEPOT : privé (OK)"; else echo "[simulation] dépôt $DEPOT : INTROUVABLE OU NON PRIVÉ : rien ne serait envoyé"; fi
+  c=0; depot_prive || c=$?; if [[ $c == 0 ]]; then echo "[simulation] dépôt $DEPOT : privé (OK)"; else echo "[simulation] dépôt $DEPOT : $(raison_depot $c) : rien ne serait envoyé"; fi
   echo "[simulation] configuration : $(basename "$CONF") ($(du -h "$CONF" | cut -f1), il y a $age_h h)"
   echo "[simulation] box : $([[ -n $BOX ]] && echo "$(basename "$BOX") ($(du -h "$BOX" | cut -f1))" || echo absente)"
   echo "[simulation] + clé de l'archive de configuration, LISEZMOI.txt ; paquet chiffré ≈ $((taille / 1000000)) Mo -> Release $TAG, pièce $NOM (morceaux de $MORCEAU si besoin)"
@@ -120,7 +142,7 @@ if [[ $MODE == --simuler ]]; then
 fi
 
 exec 9>/run/lock/media-sauvegarde-github.lock; flock -n 9 || { echo "un envoi est déjà en cours" >&2; exit 1; }
-depot_prive || { echo "ERREUR : dépôt $DEPOT introuvable ou NON PRIVÉ : rien n'est envoyé" >&2; exit 3; }
+c=0; depot_prive || c=$?; [[ $c == 0 ]] || { echo "ERREUR : dépôt $DEPOT $(raison_depot $c) : rien n'est envoyé" >&2; exit 3; }
 umask 077
 mkdir -p "$TRAVAIL"; chmod 700 "$TRAVAIL"
 libre=$(df -B1 --output=avail "$TRAVAIL" | tail -1 | tr -d ' ')
@@ -158,7 +180,7 @@ else mv "$W/$NOM" "$W/pieces/"; fi
 echo "2/4 pièces : $(ls "$W/pieces" | wc -l)"
 
 # 3. Release + pièces jointes (le dépôt est revérifié privé juste avant)
-depot_prive || { echo "ERREUR : dépôt $DEPOT n'est plus privé : rien n'est envoyé" >&2; exit 3; }
+c=0; depot_prive || c=$?; [[ $c == 0 ]] || { echo "ERREUR : dépôt $DEPOT $(raison_depot $c) juste avant l'envoi : rien n'est envoyé" >&2; exit 3; }
 corps=$(jq -n --arg t "$TAG" --arg b "Sauvegarde chiffrée (gpg AES256) du $TS : configuration $(basename "$CONF")${BOX:+, box $(basename "$BOX")}. $((t_paquet / 1000000)) Mo." \
   '{tag_name:$t, name:$t, body:$b, draft:true, prerelease:false}')
 rid=$(gh -H 'Accept: application/vnd.github+json' -X POST "$API/repos/$DEPOT/releases" -d "$corps" | jq -r '.id')
@@ -176,8 +198,10 @@ gh -H 'Accept: application/vnd.github+json' -X PATCH "$API/repos/$DEPOT/releases
 echo "3/4 Release $TAG publiée dans le dépôt privé (en $(( $(date +%s) - debut )) s)"
 
 # 4. rétention : on garde les $GARDER Releases les plus récentes (Release puis étiquette)
+# Tri sur published_at (puis le nom sauv-AAAAMMJJ-HHMMSS) : created_at est la date du COMMIT visé par l'étiquette, la même pour toutes ;
+# trié sur elle, la Release du jour pouvait partir aussitôt publiée (31/12/2026 et 01/01/2027).
 mapfile -t vieilles < <(gh -H 'Accept: application/vnd.github+json' "$API/repos/$DEPOT/releases?per_page=100" |
-  jq -r --argjson g "$GARDER" 'map(select(.draft == false and (.tag_name | startswith("sauv-")))) | sort_by(.created_at) | reverse | .[$g:][] | "\(.id)\t\(.tag_name)"')
+  jq -r --argjson g "$GARDER" 'map(select(.draft == false and (.tag_name | startswith("sauv-")))) | sort_by(.published_at // .created_at, .tag_name) | reverse | .[$g:][] | "\(.id)\t\(.tag_name)"')
 for l in "${vieilles[@]}"; do
   [[ -n $l ]] || continue
   gh -X DELETE "$API/repos/$DEPOT/releases/${l%%$'\t'*}" >/dev/null

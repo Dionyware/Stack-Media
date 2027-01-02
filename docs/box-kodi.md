@@ -29,7 +29,7 @@ Les captures publiées jusqu'au 23/12/2026 montraient l'interface d'avant l'épu
 | [`script.demande.media`](../box/kit/script.demande.media/) | demander un film ou une série depuis une fiche TMDb Helper |
 | [`plugin.video.bandes.annonces`](../box/kit/plugin.video.bandes.annonces/) | bandes-annonces des titres hors bibliothèque, servies par le conteneur `trailers` |
 | [`plugin.video.stream.alldebrid`](../box/kit/plugin.video.stream.alldebrid/) | lecture de secours en streaming depuis le débrideur, y compris quand le serveur est éteint |
-| [`service.reperes.saut`](../box/kit/service.reperes.saut/) | boutons « Passer l'intro », « Passer le récap », « Épisode suivant » et « Film suivant » |
+| [`service.reperes.saut`](../box/kit/service.reperes.saut/) | boutons « Passer l'intro », « Passer le récap », « Épisode suivant », « Film suivant » et « Aller à la scène » ; question « Ton avis ? » en fin de film ; position rendue après une coupure de courant |
 | [`script.infos.techniques`](../box/kit/script.infos.techniques/) | panneau « Infos techniques » pendant la lecture (fichier, vidéo, audio, sous-titres, HDMI) |
 | [`service.seance.cinema`](../box/kit/service.seance.cinema/), [`script.seance.lancer`](../box/kit/script.seance.lancer/) | « comme au cinéma » : bandes-annonces de la semaine, puis le film |
 

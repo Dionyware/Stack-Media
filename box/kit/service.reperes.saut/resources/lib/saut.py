@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# Contient du code repris de Moonlight (Skolven), GPL-2.0-or-later : voir scenes_sures() et CREDITS.txt.
 """Logique de service.reperes.saut sans fenêtre (testable hors Kodi) : appels à media-demandes, choix du bouton, lancement de la suite.
 
 Format de l'API : plan/portails-20261218/page_demandes.md § 13 (repères). Version 1.1.0 (uiux-20261219, lot reperes-boutons) :
@@ -15,7 +16,11 @@ Format de l'API : plan/portails-20261218/page_demandes.md § 13 (repères). Vers
 - adresse et jeton : réglages du service, sinon « Mes demandes » du profil courant, sinon LECTURE SEULE du settings.xml de
   « Mes demandes » du profil home (le profil Enfants n'en a pas). Ce fichier n'est jamais écrit ; le jeton n'est jamais journalisé.
 1.1.2 (finition) : _f() refuse inf et nan (repère ignoré) ; saison ou épisode de /api/suite qui n'est pas un nombre : ignoré
-  (libellé sans « S00E00 »), un nombre écrit en chiffres (« 2 ») est accepté."""
+  (libellé sans « S00E00 »), un nombre écrit en chiffres (« 2 ») est accepté.
+1.5.0 (lot A « scène cachée », 30/12/2026) : generique_fin d'un film peut porter « scene » (oui / non, mention) et « scenes »
+  ([{debut, fin}], heures sûres, confiance >= SCENE_SEUIL) calculés par la station (reperes_lib.decision_scene, d'après Moonlight 4.4.0).
+  Bouton « Aller à la scène ▶ » pendant le générique, jamais automatique ; sans heure sûre, la mention seule (sous le titre du
+  bouton du générique, ou en notification)."""
 import json
 import math
 import os
@@ -44,6 +49,9 @@ VIDE_FRAIS_S = 900           # « pas de repère » en cache : redemandé après
 FENETRE_AVANT, FENETRE_APRES = 2.0, 3.0     # bouton intro / récap proposé de debut - 2 s à fin - 3 s
 FIN_AVANT = 1.0
 PREPARER_SUITE_S = 45.0      # la suite est demandée 45 s avant le générique (ou à l'entrée dans le générique après un saut)
+SCENE_SEUIL = 0.80           # lot A : bouton « Aller à la scène » seulement si la station est sûre de l'heure (même seuil qu'elle)
+SCENE_APRES_S = 12.0         # le bouton du générique (8 s + fondu) passe d'abord ; la scène est proposée ensuite
+SCENE_MARGE_S = 20.0         # plus proposé dans les 20 s qui précèdent la scène (Moonlight : target - 20)
 ALLDEBRID = "plugin://plugin.video.stream.alldebrid/?"
 _L = threading.Lock()
 _ETAT = {"muet_jusqua": 0.0, "anomalies": 0, "origine_dite": ""}
@@ -408,11 +416,60 @@ def bornes(rep, type_, duree):
     return (a, b) if b > a else None
 
 
-def repere_actif(rep, t, duree):
-    """Type de repère dont la fenêtre contient t (secondes), ou None. Le récap passe avant l'intro."""
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Repris de Moonlight (Skolven), commit 95dacb0 (version 4.4.0), fichier d'origine
+# plugin.video.moonlight/resources/lib/lum/follow.py (Session.ending : début de fenêtre, scène suivante à fin + 8 s, plus rien 20 s avant),
+# adapté pour Stack-Media (lot A, 30/12/2026) : heures données par la station, seuil de confiance, aucune boucle (fenêtres pures).
+def scenes_sures(rep, duree):
+    """Lot A : [(début de fenêtre, fin de fenêtre, heure du saut)] des scènes après le générique, seulement si la station en est sûre.
+    Toute valeur douteuse (confiance absente ou basse, heure hors du générique, ordre faux) : aucune scène, donc aucun bouton."""
+    g = (rep or {}).get("generique_fin")
+    if not isinstance(g, dict):
+        return []
+    nombre = lambda d, k: _f(d, k) if isinstance(d.get(k), (int, float)) else None     # texte, booléen, inf, nan : refusés
+    c, d0 = nombre(g, "scene_confiance"), _f(g, "debut")
+    sc = g.get("scenes")
+    if c is None or c < SCENE_SEUIL or d0 is None or not isinstance(sc, list) or not sc:
+        return []
+    out, debut = [], d0 + SCENE_APRES_S
+    for x in sc[:4]:
+        a, b = (nombre(x, "debut"), nombre(x, "fin")) if isinstance(x, dict) else (None, None)
+        if a is None or b is None or not (d0 < a <= b) or (duree and a >= duree):
+            anomalie()
+            return []
+        if a - SCENE_MARGE_S > debut:
+            out.append((debut, a - SCENE_MARGE_S, a))
+        debut = b + 8.0
+    return out
+
+
+def fenetres(rep, duree):
+    """[(type, début, fin)] de toutes les fenêtres de bouton. Avec des scènes sûres, la fenêtre du générique s'arrête où commence la
+    première scène (jamais deux fenêtres à la fois) ; types des scènes : « scene:0 », « scene:1 »…"""
+    out = []
+    sc = scenes_sures(rep, duree)
     for k in ("recap", "intro", "generique_fin"):
         b = bornes(rep, k, duree)
-        if b and b[0] <= t < b[1]:
+        if b and k == "generique_fin" and sc:
+            b = (b[0], min(b[1], sc[0][0])) if sc[0][0] > b[0] else None
+        if b:
+            out.append((k, b[0], b[1]))
+    out += [("scene:%d" % i, a, b) for i, (a, b, _) in enumerate(sc)]
+    return out
+
+
+def cible_scene(rep, type_, duree):
+    """Heure du saut pour « scene:N », ou None."""
+    try:
+        return scenes_sures(rep, duree)[int(type_.split(":", 1)[1])][2]
+    except (IndexError, ValueError, AttributeError):
+        return None
+
+
+def repere_actif(rep, t, duree):
+    """Type de repère dont la fenêtre contient t (secondes), ou None. Le récap passe avant l'intro."""
+    for k, a, b in fenetres(rep, duree):
+        if a <= t < b:
             return k
     return None
 
@@ -421,12 +478,10 @@ def attente(rep, t, duree, vitesse=1.0):
     """Secondes à dormir avant la prochaine limite de fenêtre (entrée ou sortie) ou la préparation de la suite ; entre 0,5 et 30 s
     (un saut, une pause, une reprise ou un changement de vitesse réveillent le fil plus tôt)."""
     cibles = []
-    for k in ("recap", "intro", "generique_fin"):
-        b = bornes(rep, k, duree)
-        if b:
-            cibles += [b[0], b[1]]
-            if k == "generique_fin":
-                cibles.append(b[0] + FIN_AVANT - PREPARER_SUITE_S)
+    for k, a, b in fenetres(rep, duree):
+        cibles += [a, b]
+        if k == "generique_fin":
+            cibles.append(a + FIN_AVANT - PREPARER_SUITE_S)
     futur = [c - t for c in cibles if c - t > 0.05]
     w = min(futur) if futur else 30.0
     if vitesse and abs(vitesse) > 1:
@@ -453,11 +508,22 @@ def _date_fr(iso):
         return ""
 
 
-def offre_fin(genre, s, enfants, post_generique=False):
+def mention_scene(scene, post_generique=False):
+    """Lot A : texte sous le titre du bouton du générique. « oui » / « non » viennent de la station (sûrs) ; sinon l'ancien indice d'image."""
+    if scene == "oui":
+        return " · scène après le générique"
+    if scene == "non":
+        return " · pas de scène après le générique"
+    return " · scène après le générique possible" if post_generique else ""
+
+
+def offre_fin(genre, s, enfants, post_generique=False, scene=""):
     """-> {libelle, detail, action, …} pour le générique de fin, ou None (aucun bouton).
-    action : ouvrir (item), demander (corps), choisir (films), note (texte en notification, pas de bouton)."""
+    action : ouvrir (item), demander (corps), choisir (films), note (texte en notification, pas de bouton).
+    scene (lot A, films) : « oui » ou « non » d'après la station ; sans autre proposition, la mention part seule en notification."""
     s = _d(s)
-    scene = " · scène après le générique possible" if post_generique else ""
+    scene_dite = scene if genre == "film" and scene in ("oui", "non") else ""
+    scene = mention_scene(scene_dite, post_generique)
     if genre == "ep":
         x = _d(s.get("suite"))
         et = x.get("etat")
@@ -495,11 +561,20 @@ def offre_fin(genre, s, enfants, post_generique=False):
         m = _txt(x.get("message"))
         return {"action": "note", "texte": "Suite : %s%s" % (_titre_film(x), (" · " + m) if m else ", bientôt")}
     if enfants:                       # règle du registre (Repères 5) : jamais de suggestions en profil Enfants
-        return None
+        return note_scene(scene_dite)  # lot A : la mention ne cite aucun autre titre
     films = [f for f in _l(s.get("suggestions")) if isinstance(f, dict) and (_ent(f.get("kodi")) or _txt(f.get("smb")))][:3]
     if films:
         return {"libelle": "Suggestions ▶", "detail": " · ".join(_txt(f.get("titre")) for f in films)[:90], "action": "choisir",
                 "films": films}
+    return note_scene(scene_dite)
+
+
+def note_scene(scene):
+    """Lot A : rien d'autre à proposer au générique : la mention seule, en notification (une fois)."""
+    if scene == "oui":
+        return {"action": "note", "texte": "Scène après le générique : reste jusqu'au bout"}
+    if scene == "non":
+        return {"action": "note", "texte": "Pas de scène après le générique"}
     return None
 
 

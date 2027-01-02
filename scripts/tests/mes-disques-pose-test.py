@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory(prefix="disques-pose-") as T:
     generer()
 
     def rssh(cmd, entree=None):
-        if "os-release" in cmd: return b"NAME=CoreELEC"
+        if "os-release" in cmd: return b'NAME="CoreELEC"\nID="coreelec"\n'
         if cmd.startswith("kodi-send"):
             S.skin += "ReloadSkin" in cmd
             if "action=buildtemplate" in cmd and not S.sourd: generer()

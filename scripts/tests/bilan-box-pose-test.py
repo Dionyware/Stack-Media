@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory(prefix="bilan-pose-") as T:
 
     def rssh(cmd, entree=None):
         if "os-release" in cmd:
-            return b"NAME=CoreELEC" if S.vrai_os else b"NAME=Ubuntu"
+            return b'NAME="CoreELEC"\nID="coreelec"\n' if S.vrai_os else b'NAME="Ubuntu"\nID=ubuntu\n'
         if cmd.startswith("kodi-send"):
             return b""
         if S.casse and S.casse in cmd and "claude-new" in cmd:

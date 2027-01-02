@@ -52,7 +52,13 @@
 - Correctif : épisode sans repère, le suivi s'arrêtait sur TypeError à la ligne « repère : aucun » (1.2.1, 22/12).
 
 1.4.0 (28/12/2026) : « Ton avis ? » juste après un film regardé jusqu'à la fin, voir resources/lib/note_fin.py (réglage « note_fin »).
-Ordre : « Film suivant ▶ » pendant le générique ; la question seulement après l'arrêt, si aucune autre lecture n'est partie."""
+Ordre : « Film suivant ▶ » pendant le générique ; la question seulement après l'arrêt, si aucune autre lecture n'est partie.
+
+1.5.0 (30/12/2026, lot A « scène cachée », d'après Moonlight 4.4.0 de Skolven, GPL-2.0-or-later) : au générique d'un film, « Aller à la
+scène ▶ » quand la station connaît l'heure de la scène avec assez de confiance (saut.scenes_sures) ; jamais automatique, même fenêtre et
+mêmes touches que « Passer l'intro ». Sinon la mention seule (« scène après le générique » / « pas de scène »).
+1.5.0 (30/12/2026, lot B, d'après Moonlight 4.4.0, stats.Recorder) : position rendue après une coupure de courant, voir resources/lib/coupure.py
+(écriture toutes les 60 s dans addon_data pendant une lecture seulement ; rien au repos)."""
 import os
 import sys
 import threading
@@ -62,8 +68,10 @@ import traceback
 import xbmc
 import xbmcaddon
 import xbmcgui
+import xbmcvfs
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "resources", "lib"))
+import coupure as C        # noqa: E402
 import note_fin as N       # noqa: E402
 import saut as L          # noqa: E402
 import suite as S         # noqa: E402
@@ -237,6 +245,14 @@ class Moteur(xbmc.Player):
         self.pause = PauseLongue(self)
         self.suite = Suite(self)
         self.note = N.NoteFin(self, ADDON.getSetting)
+        self.coupure_ev = threading.Event()
+        chemin = xbmcvfs.translatePath(C.FICHIER)           # addon_data du profil Kodi : un fichier par profil
+        try:
+            profil = xbmc.getInfoLabel("System.ProfileName") or ""
+        except Exception:
+            profil = ""
+        self.coupure = C.Releve(chemin, profil)
+        self.reprise = C.Reprise(chemin, profil, journal=log)   # lu AVANT toute lecture : positions laissées par une coupure
         self.raz()
 
     def raz(self):
@@ -275,8 +291,34 @@ class Moteur(xbmc.Player):
         threading.Thread(target=self.suivre, args=(self.gen,), daemon=True).start()
         threading.Thread(target=self.suite.suivre, args=(self.gen,), daemon=True).start()
         threading.Thread(target=self.note.suivre, daemon=True).start()
+        threading.Thread(target=self.suivre_coupure, args=(self.gen,), daemon=True).start()
+
+    def suivre_coupure(self, gen):
+        """Lot B : position écrite toutes les 60 s pendant un film ou un épisode de la médiathèque (rien au repos)."""
+        try:
+            time.sleep(0.5)
+            if gen != self.gen or not self.isPlayingVideo() or xbmcgui.Window(10000).getProperty("SeanceCinema.Mode"):
+                return
+            fichier = self.getPlayingFile()
+            self.reprise.oublier(fichier)                    # le même titre est relancé : Kodi gère sa reprise
+            if not self.coupure.debut(fichier, L.lire_item(), self.getTotalTime()):
+                return
+            self.coupure_ev.clear()
+            self.coupure.suivre(self, lambda: gen == self.gen, lambda s: self.coupure_ev.wait(s))
+        except Exception as e:
+            log("coupure : %s" % type(e).__name__, xbmc.LOGWARNING)
+
+    def entretien_coupure(self):
+        """Boucle du service (toutes les 5 s) : rien du tout sauf s'il reste une position à rendre (au plus 30 min après le démarrage)."""
+        if self.reprise.en_attente():
+            r = self.reprise.tenter(S.rpc, xbmc.getCondVisibility, os.path.exists,
+                                    lambda t: xbmcgui.Dialog().notification("Reprise", t[:90], xbmcgui.NOTIFICATION_INFO, 6000, False))
+            if r == "rendue":
+                log("coupure : position rendue à Kodi")
 
     def _fin(self, cause):
+        self.coupure.fin()
+        self.coupure_ev.set()
         self.note.fin(cause)
         self.pause.annuler()
         self.gen += 1
@@ -424,9 +466,10 @@ class Moteur(xbmc.Player):
 
     def preparer_suite(self):
         self.suite_faite = True
-        post = bool((self.rep.get("generique_fin") or {}).get("post_generique"))
+        g = self.rep.get("generique_fin") or {}
+        post, scene = bool(g.get("post_generique")), g.get("scene") if isinstance(g.get("scene"), str) else ""
         s, self.ident = L.chercher_suite(self.ident, self.repli, self.enfants)   # chemin inconnu : une requête de plus, au plus
-        self.offre = L.offre_fin(self.genre, s, self.enfants, post)
+        self.offre = L.offre_fin(self.genre, s, self.enfants, post, scene)
         x = s.get("suite") if isinstance(s.get("suite"), dict) else {}
         if self.genre == "ep" and x.get("etat") == "disponible" and isinstance(x.get("smb"), str) and isinstance(x.get("saison"), int):
             k = L.cle_saison(dict(self.item, season=x["saison"]))
@@ -489,6 +532,8 @@ class Moteur(xbmc.Player):
             libelle, detail = "Passer le récap ▶", "Récap"
         elif type_ == "intro":
             libelle, detail = "Passer l'intro ▶", "Intro"
+        elif type_.startswith("scene:"):                     # lot A : scène après le générique, heure sûre
+            libelle, detail = "Aller à la scène ▶", "Scène après le générique"
         else:
             libelle, detail = self.offre["libelle"], self.offre.get("detail") or ""
         self.fenetre = Bouton("saut-bouton.xml", DOSSIER, "default", "1080i")
@@ -516,6 +561,11 @@ class Moteur(xbmc.Player):
             if fin and fin > 0:
                 log("saut %s vers %.0f s" % (type_, fin))
                 self.seekTime(fin)
+        elif type_ and type_.startswith("scene:"):
+            cible = L.cible_scene(self.rep, type_, self.getTotalTime() if self.isPlayingVideo() else 0)
+            if cible:
+                log("saut vers la scène après le générique (%.0f s)" % cible)
+                self.seekTime(cible)
         elif type_ == "generique_fin" and o:
             threading.Thread(target=self.agir_suite, args=(o,), daemon=True).start()   # réseau ou dialogue : hors du fil de la fenêtre
 
@@ -541,7 +591,7 @@ class Moteur(xbmc.Player):
     def menu(self):
         type_ = self.actif
         self.fermer()
-        if not type_:
+        if not type_ or type_.startswith("scene:"):         # la scène n'est pas un repère signalable : le bouton se ferme seulement
             return
         n = L.repli_s()
         i = xbmcgui.Dialog().select("Repère", ["Ce repère est faux", "Avancer de %d s" % n, "Annuler"])
@@ -702,13 +752,17 @@ class Moniteur(xbmc.Monitor):
 def main():
     m = Moteur()
     mon = Moniteur(m)
-    log("service démarré (1.4.0)")
+    log("service démarré (1.5.0)")
     while not mon.abortRequested():
         mon.waitForAbort(5)
         try:
             m.note.entretien()
         except Exception as e:
             log("note de fin : %s" % type(e).__name__, xbmc.LOGWARNING)
+        try:
+            m.entretien_coupure()
+        except Exception as e:
+            log("coupure : %s" % type(e).__name__, xbmc.LOGWARNING)
     m.gen += 1
     m.note.lecture()
     m.reveil.set()

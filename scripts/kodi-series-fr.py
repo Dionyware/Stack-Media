@@ -58,7 +58,7 @@ def coreelec():
                            env=dict(os.environ, SSH_ASKPASS=d + '/ap', SSH_ASKPASS_REQUIRE='force'), stdin=subprocess.DEVNULL,
                            capture_output=True, text=True, timeout=30)
         l = r.stdout.splitlines()
-        return bool(l) and l[0] == 'CoreELEC' and 'NAME="CoreELEC"' in r.stdout and '21.3' in r.stdout
+        return bool(l) and l[0] == 'CoreELEC' and '\nID="coreelec"' in r.stdout and '21.3' in r.stdout
     finally:
         subprocess.run(['rm', '-rf', d])
 

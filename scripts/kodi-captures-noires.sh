@@ -90,7 +90,7 @@ liberer() { rm -f "$VERROU"; VERROU_PRIS=0; }
 
 echo "== Contrôle de la cible ($H)"
 [[ $(rssh hostname </dev/null) == CoreELEC ]] || die "hostname inattendu : arrêt"
-rssh 'cat /etc/os-release' </dev/null | grep -qi '^NAME=.*CoreELEC' || die "l'hôte n'est pas une CoreELEC : arrêt"
+rssh 'cat /etc/os-release' </dev/null | grep -qiE '^ID="?coreelec"?$' || die "l'hôte n'est pas une CoreELEC : arrêt"
 echo "  CoreELEC confirmé"
 
 if [[ $MODE == --retour ]]; then

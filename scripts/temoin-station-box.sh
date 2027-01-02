@@ -14,7 +14,7 @@ MODE=${1:-}; MIN=${2:-}
 case $MODE in --simuler|--appliquer|--verifier|--reprise|--retour) [[ $# == 1 ]] || usage ;;
   --pause) [[ $# == 2 && $MIN =~ ^[0-9]{1,4}$ ]] && (( 10#$MIN >= 1 && 10#$MIN <= 1440 )) || usage ;; *) usage ;; esac
 . "$P/scripts/garde-kodi.sh"
-[[ $("$R" 'cat /etc/os-release') == *CoreELEC* ]] || { echo "la cible n'est pas la box CoreELEC : arrêt" >&2; exit 1; }
+[[ $("$R" 'cat /etc/os-release') == *$'\nID="coreelec"'* ]] || { echo "la cible n'est pas la box CoreELEC : arrêt" >&2; exit 1; }
 etat() {   # une ligne par fichier : conforme, différent ou absent
   local f d b n=0
   for f in $S.py:$C/$S.py $S.service:$C/system.d/$S.service; do

@@ -138,7 +138,7 @@ def coherence():
     kc = importlib.util.module_from_spec(s)
     s.loader.exec_module(kc)
 
-    def fichiers_station(p):
+    def fichiers_station(p, debrid="", liens=None):   # même appel que l'original ; les liens de dossier ne sont pas suivis ici
         out = []
         if chemin_prive(p[1]):
             return out

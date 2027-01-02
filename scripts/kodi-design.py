@@ -23,7 +23,7 @@ def action():
     except OSError: pass
 def libre(demo=False):
     """Lève AssertionError si la box n'est pas libre (lecture, ou entrée d'un tiers)."""
-    assert b'CoreELEC' in ssh('grep -i coreelec /etc/os-release').stdout, 'pas CoreELEC'
+    assert b'ID="coreelec"' in ssh('grep ^ID= /etc/os-release').stdout, 'pas CoreELEC'
     pl = rpc('Player.GetActivePlayers')['result']
     if demo and pl:      # seule exception : la démonstration lancée par ce script (clip maison, jamais un titre de jmorin)
         f = rpc('Player.GetItem', '{"playerid":%d,"properties":["file"]}' % pl[0]['playerid'])['result']['item'].get('file', '')

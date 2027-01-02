@@ -21,6 +21,11 @@ chaine-kodi-20261228 :
     numéro était reconnu, le second comptait comme fiche orpheline (dans le plafond) ;
   - séries vides : lues par le compte d'épisodes de VideoLibrary.GetTVShows (un appel) au lieu d'une seconde lecture de tous les épisodes,
     et listées aussi en simulation.
+
+kodi-partage-disques-20261230 : chaque disque de la vitrine partagé par Samba (smb://<station>/disques/<films|series>/<alias>/) est un
+périmètre de plus, « vitrine-<films|series>-<alias> », lu par lib_commun.correspondances_vitrine (rien en dur ici). Son plafond est le
+sien. Disque débranché : le périmètre n'est pas sauté (ce n'est pas une panne), ses fiches sont gardées par montage_absent. Vitrine
+absente : PERIMETRES seuls, comme avant.
 """
 import base64, json, os, re, sys, time, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -37,6 +42,7 @@ PERIMETRES = [
     (f"smb://{STATION}/trident/films/", "/srv/media/trident/Films/", "trident-films"),
     (f"smb://{STATION}/trident/series/", "/srv/media/trident/Séries/", "trident-series"),
 ]
+_VITRINE = None        # kodi-partage-disques-20261230 : périmètres de la vitrine, lus une fois par processus
 SYMLINK_CONTENEUR = ("/mnt/debrid/", "/srv/media/debrid/")   # chemin vu par le conteneur -> chemin hôte
 RACINES_SAINES = {   # une racine doit répondre et être non vide, sinon le périmètre est sauté
     "pool": ["/srv/media/library/movies", "/srv/media/library/tv", "/srv/media/debrid/alldebrid/__all__"],
@@ -71,14 +77,34 @@ def rpc(methode, params=None, timeout=60):
     return lc.kodi_rpc(methode, params, timeout=timeout, hote=f"{HOTE}:{HTTP_PORT}" if essai else None)
 
 
+def perimetres_vitrine():
+    """kodi-partage-disques-20261230 : [(préfixe Kodi, dossier station, nom)] des disques de la vitrine. Erreur de lecture : []."""
+    global _VITRINE
+    if globals().get("_VITRINE") is None:      # absent : module chargé en partie (essais qui extraient des fonctions)
+        try:
+            _VITRINE = [(c["kodi"], c["hote"], "vitrine-%s-%s" % (c["genre"], c["alias"]))
+                        for c in lc.correspondances_vitrine(station=STATION) if c["kodi"]]
+        except Exception as e:
+            log(f"correspondances de la vitrine illisibles ({type(e).__name__}) : périmètres d'avant seuls")
+            _VITRINE = []
+    return _VITRINE
+
+
+def perimetres():
+    return PERIMETRES + perimetres_vitrine()
+
+
 def perimetre(chemin):
-    for pref, racine, nom in PERIMETRES:
+    for pref, racine, nom in perimetres():
         if chemin.startswith(pref):
             return nom, racine + chemin[len(pref):]
     return None, None
 
 
 def racine_saine(nom):
+    v = next((r for p, r, n in perimetres_vitrine() if n == nom), None)
+    if v is not None:                   # kodi-partage-disques-20261230 : point de la vitrine présent ; disque absent = fiches gardées (existe)
+        return os.path.isdir(v)
     for d in RACINES_SAINES[nom]:
         try:
             if not os.path.isdir(d) or not os.listdir(d):
@@ -93,8 +119,14 @@ def racine_saine(nom):
 
 
 def existe(p):
-    """Fichier présent sur la station ; un lien symbolique est suivi (cible Decypharr vue de l'hôte)."""
+    """Fichier présent sur la station ; un lien symbolique est suivi (cible Decypharr vue de l'hôte).
+    chemins-conteneur-hote-20261229 : le fichier d'une série du Trident déplacée sur le pool (dossier en lien vers /data/library/…) est cherché par
+    lib_commun.chemin_lisible : sans le lien /data/library de la station, ses fiches ne sont plus dites « fichier disparu ».
+    fiches-montage-absent-20261230 : un fichier sous un montage attendu qui manque (lib_commun.montage_absent) est tenu pour présent."""
+    if lc.montage_absent(p):            # fiches-montage-absent-20261230 : disque attendu absent (dossier vide d'une liaison) = présent, fiche gardée
+        return True
     try:
+        p = lc.chemin_lisible(p)
         if os.path.islink(p):
             cible = os.readlink(p)
             if cible.startswith(SYMLINK_CONTENEUR[0]):
@@ -107,6 +139,30 @@ def existe(p):
         return True   # doute = on garde
 
 
+def serie_disparue(local):
+    """Dossier d'une série sans épisode vraiment parti de la station (fiche à retirer).
+    chemins-conteneur-hote-20261229 : le dossier d'une série du Trident déplacée sur le pool EST un lien écrit avec un chemin de conteneur
+    (/data/library/…) ; chemin_reel le suit jusqu'au pool (chemin_lisible ne suit pas le dernier élément) : sans le lien /data/library de la
+    station, la fiche d'une telle série encore sans épisode n'est plus retirée.
+    fiches-montage-absent-20261230 : le chemin écrit ou une cible de ses liens sous un montage attendu absent (disque de la vitrine
+    débranché), une boucle ou un lien illisible : la série est gardée."""
+    if lc.montage_absent(local):
+        return False
+    try:
+        return not os.path.isdir(lc.chemin_reel(local))
+    except Exception:
+        return False   # doute = on garde
+
+
+def garde_retrait(local, libelle):
+    """fiches-montage-absent-20261230 : juste avant un retrait effectif, montages RELUS (mountinfo, registre, vitrine) sans le passage de
+    l'inventaire : un disque débranché entre-temps garde ses fiches. Vrai = ne pas retirer."""
+    a = lc.montage_absent(local, frais=True) if local else None
+    if a:
+        log(f"    gardé : {libelle} (montage absent au moment du retrait : {a})")
+    return bool(a)
+
+
 VIDEOS = (".mkv", ".mp4", ".avi", ".m2ts", ".ts", ".iso")
 # Réparation 18/12 : une bande-annonce ou un bonus local (« movie-trailer.mp4 », « -sample », « -featurette »…) ne tient pas lieu du film.
 BONUS = re.compile(r"(?:^|[-._ ])(trailer|sample|featurette|behindthescenes|deleted|deletedscene|interview|scene|short|extra|other|bonus)$", re.I)
@@ -115,7 +171,7 @@ BONUS = re.compile(r"(?:^|[-._ ])(trailer|sample|featurette|behindthescenes|dele
 def remplace(typ, local, saison, episode):
     """Vrai si une AUTRE vidéo présente tient lieu de ce fichier (même dossier ; même SxxEyy pour un épisode).
     Cas d'une version remplacée par une meilleure : la fiche est périmée, pas perdue, et ne compte pas dans le plafond."""
-    d = os.path.dirname(local)
+    d = os.path.dirname(lc.chemin_lisible(local))      # chemins-conteneur-hote-20261229
     try:
         noms = os.listdir(d)
     except OSError:
@@ -198,25 +254,29 @@ def nettoyer(appliquer, plafond):
         elements.append(("episode", e["episodeid"], e["file"], e["label"], e.get("season", -1), e.get("episode", -1)))
     sains = {}
     manquants, remplaces, ignores, vus = {}, {}, 0, {}
-    for typ, ident, chemin, libelle, saison, episode in elements:
-        nom, local = perimetre(chemin)
-        if nom is None:
-            ignores += 1
-            continue
-        vus[nom] = vus.get(nom, 0) + 1
-        if nom not in sains:
-            sains[nom] = racine_saine(nom)
-        if not sains[nom]:
-            continue
-        if not existe(local):
-            perimee = remplace(typ, local, saison, episode)
-            (remplaces if perimee else manquants).setdefault(nom, []).append(
-                (typ, ident, chemin, libelle, "version remplacée" if perimee else "fichier absent de la station"))
+    # fiches-montage-absent-20261230 (relecture) : registre, vitrine, compose.yaml et mountinfo lus UNE fois pour l'inventaire (milliers
+    # de fiches) ; les montages sont relus juste avant chaque retrait effectif (garde_retrait).
+    with lc.passage_montages():
+        for typ, ident, chemin, libelle, saison, episode in elements:
+            nom, local = perimetre(chemin)
+            if nom is None:
+                ignores += 1
+                continue
+            vus[nom] = vus.get(nom, 0) + 1
+            if nom not in sains:
+                sains[nom] = racine_saine(nom)
+            if not sains[nom]:
+                continue
+            if not existe(local):
+                perimee = remplace(typ, local, saison, episode)
+                (remplaces if perimee else manquants).setdefault(nom, []).append(
+                    (typ, ident, chemin, libelle, "version remplacée" if perimee else "fichier absent de la station"))
     log(f"fiches : {len(elements)} ; hors périmètre (USB /var/media, etc.) ignorées : {ignores}")
     code = 0
     a_retirer = []
     depasses = []
-    for nom in sorted({p[2] for p in PERIMETRES}):
+    gardes = 0
+    for nom in sorted({p[2] for p in perimetres()}):
         n = vus.get(nom, 0)
         if n and not sains.get(nom, False):
             log(f"  [{nom}] racine station indisponible : périmètre SAUTÉ ({n} fiches conservées)")
@@ -227,6 +287,9 @@ def nettoyer(appliquer, plafond):
         a_retirer += perimees   # version remplacée, fichier de remplacement présent : hors plafond
         limite = plafond if plafond is not None else max(10, int(n * 0.03))
         log(f"  [{nom}] {n} fiches, {len(perimees)} périmée(s) (version remplacée), {len(liste)} sans fichier (plafond {limite})")
+        absent = next((lc.montage_absent(r) for p, r, x in perimetres_vitrine() if x == nom and n), None)
+        if absent:
+            log(f"  [{nom}] disque absent ({absent}) : fiches gardées")
         if len(liste) > limite:
             # V1-09 (B1-10) : plafond dépassé = garde-fou qui a JOUÉ, pas une panne : code 0 + une notification ntfy (niveau 3).
             # Le code 1 reste réservé à une racine indisponible.
@@ -240,28 +303,39 @@ def nettoyer(appliquer, plafond):
         if appliquer:
             if rpc("Player.GetActivePlayers"):          # fiabilite-20261228 : film lancé pendant l'inventaire ou les retraits
                 log("lecture démarrée : la suite au prochain passage"); return code
+            if garde_retrait(perimetre(chemin)[1], libelle):
+                gardes += 1
+                continue
             rpc({"movie": "VideoLibrary.RemoveMovie", "episode": "VideoLibrary.RemoveEpisode"}[typ],
                 {{"movie": "movieid", "episode": "episodeid"}[typ]: ident})
             journaliser(typ, ident, libelle, chemin, motif)
     # séries sans aucun épisode dont le dossier station a disparu (compte d'épisodes rendu par Kodi : un seul appel)
     vides = 0
-    for t in rpc("VideoLibrary.GetTVShows", {"properties": ["file", "episode"]}, 120).get("tvshows", []):
-        nom, local = perimetre(t["file"])
-        if nom is None:
-            continue
-        if nom not in sains:
-            sains[nom] = racine_saine(nom)
-        if sains[nom] and not t.get("episode") and not os.path.isdir(local):
-            vides += 1
-            log(f"  {'RETRAIT' if appliquer else 'à retirer'} série vide {t['tvshowid']} : {t['label']}")
-            if appliquer:
-                if rpc("Player.GetActivePlayers"):
-                    log("lecture démarrée : la suite au prochain passage"); return code
-                rpc("VideoLibrary.RemoveTVShow", {"tvshowid": t["tvshowid"]})
-                journaliser("tvshow", t["tvshowid"], t["label"], t["file"], "série vide, dossier absent de la station")
+    series = rpc("VideoLibrary.GetTVShows", {"properties": ["file", "episode"]}, 120).get("tvshows", [])
+    candidates = []
+    with lc.passage_montages():                             # fiches-montage-absent-20261230 (relecture) : montages lus une fois
+        for t in series:
+            nom, local = perimetre(t["file"])
+            if nom is None:
+                continue
+            if nom not in sains:
+                sains[nom] = racine_saine(nom)
+            if sains[nom] and not t.get("episode") and serie_disparue(local):
+                candidates.append((t, local))
+    for t, local in candidates:
+        vides += 1
+        log(f"  {'RETRAIT' if appliquer else 'à retirer'} série vide {t['tvshowid']} : {t['label']}")
+        if appliquer:
+            if rpc("Player.GetActivePlayers"):
+                log("lecture démarrée : la suite au prochain passage"); return code
+            if garde_retrait(local, t["label"]):
+                vides -= 1
+                continue
+            rpc("VideoLibrary.RemoveTVShow", {"tvshowid": t["tvshowid"]})
+            journaliser("tvshow", t["tvshowid"], t["label"], t["file"], "série vide, dossier absent de la station")
     if vides:
         log(f"  {vides} série(s) vide(s) {'retirée(s)' if appliquer else 'à retirer (simulation)'}")
-    log(f"terminé : {len(a_retirer)} fiche(s) {'retirée(s)' if appliquer else 'à retirer (simulation)'}")
+    log(f"terminé : {len(a_retirer) - gardes} fiche(s) {'retirée(s)' if appliquer else 'à retirer (simulation)'}")
     if depasses:
         msg = ("Nettoyage Kodi : plafond dépassé, rien retiré pour " + " ; ".join(depasses)
                + ". Contrôler les fiches orphelines puis relancer kodi-nettoyage-cible.py --appliquer --max N.")

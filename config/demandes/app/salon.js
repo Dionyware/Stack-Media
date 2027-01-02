@@ -149,7 +149,7 @@ function rendre(d){
     html(TXT,`<h2 class="sl-t" id="sl-t"></h2><p class="sl-s" id="sl-s"></p><div class="sl-barre" role="progressbar" aria-label="Avancement" aria-valuemin="0" aria-valuemax="100"><i id="sl-b"></i></div><div class="sl-temps"><b id="sl-pos"></b><span id="sl-fin"></span></div>`);
     const pc=L.duree?Math.min(100,Math.max(0,L.position*100/L.duree)):0,reste=L.duree?Math.max(0,L.duree-L.position):0;
     const fin=L.duree&&!L.pause?new Date(Date.now()+reste*1000).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}):"";
-    texte($("#sl-t"),String(L.titre_court||L.titre||""));
+    texte($("#sl-t"),String(L.titre_court||L.titre||"Lecture en cours"));
     texte($("#sl-s"),[L.sous_titre||"",L.pause?"en pause":""].filter(Boolean).join(" · "));
     poser($("#sl-b"),"w",pc.toFixed(1),x=>{$("#sl-b").style.transform=`scaleX(${x/100})`});attr(TXT.querySelector(".sl-barre"),"aria-valuenow",String(Math.round(pc)));
     texte($("#sl-pos"),hm(L.position));
@@ -168,10 +168,11 @@ function rendre(d){
   ecran(!!L);
 }
 async function maj(){
-  clearTimeout(T);if(!D.open)return;
+  /* rien au repos (29/12) : page masquée, aucune lecture et aucun réarmement ; visibilitychange (plus bas) relance au retour */
+  clearTimeout(T);if(!D.open||document.hidden)return;
   let d;try{d=await j("/w/tv/riche")}catch(e){d={joignable:false,message:"Service injoignable"}}
-  if(!D.open)return;rendre(d);
-  T=setTimeout(maj,document.hidden?15000:(d&&d.lecture?3500:8000));
+  if(!D.open||document.hidden)return;rendre(d);
+  clearTimeout(T);T=setTimeout(maj,d&&d.lecture?3500:8000);
 }
 
 /* ---------- TV : allumer / éteindre (commandes existantes de /w/tv/lg) ---------- */
@@ -186,7 +187,7 @@ function rendreTV(e){
   dis(BTV,!e||(!on&&!off));
 }
 async function lireTV(frais){try{return await j("/w/tv/lg"+(frais?"?frais=1":""))}catch(e){return null}}
-async function majTV(frais){clearTimeout(TL);if(!D.open)return;const e=await lireTV(frais);if(!D.open)return;rendreTV(e);TL=setTimeout(()=>majTV(true),document.hidden?60000:15000)}
+async function majTV(frais){clearTimeout(TL);if(!D.open||document.hidden)return;const e=await lireTV(frais);if(!D.open||document.hidden)return;rendreTV(e);clearTimeout(TL);TL=setTimeout(()=>majTV(true),15000)}
 BTV.addEventListener("click",async()=>{
   const a=BTV.dataset.a;if(!a||occupe)return;
   occupe=true;dis(BTV,true);texte(BTV.lastChild,a==="allumer"?"Allumage…":"Extinction…");
@@ -265,7 +266,7 @@ async function ecran(on){
       w.addEventListener("release",()=>{if(WL===w){WL=null;poser(D,"ecran","",()=>{delete D.dataset.ecran})}})}catch(e){WL=null}
   }else if(!veut&&WL){const w=WL;WL=null;poser(D,"ecran","",()=>{delete D.dataset.ecran});try{await w.release()}catch(e){}}
 }
-document.addEventListener("visibilitychange",()=>{if(!D.open)return;if(document.visibilityState==="visible"){ecran(!!(R&&R.lecture));maj();majTV(true)}});
+document.addEventListener("visibilitychange",()=>{if(!D.open)return;if(document.visibilityState==="visible"){ecran(!!(R&&R.lecture));maj();majTV(true)}else{clearTimeout(T);clearTimeout(TL)}});
 
 /* ---------- ouverture ---------- */
 window.ouvrirSalon=function(){

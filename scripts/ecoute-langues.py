@@ -39,6 +39,7 @@ import ast, csv, fcntl, glob, json, os, re, shutil, sqlite3, subprocess, sys, ti
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
 import langues_entendues as LE   # noqa: E402
+import lib_commun as lc          # noqa: E402
 
 PILE = '/srv/media-stack'
 DOSSIER = os.path.dirname(LE.ETAT)
@@ -83,9 +84,11 @@ def log(msg):
 
 # ------------------------------------------------------------------------------------------------ choix des fichiers
 def vers_hote(p):
+    """chemins-conteneur-hote-20261229 : le résultat passe par lib_commun.chemin_lisible (série du Trident déplacée sur le pool : lien écrit
+    avec un chemin de conteneur, traduit d'après compose.yaml si la station ne le lit pas seule)."""
     for c, h in HOTE:
         if p == c or p.startswith(c + '/'):
-            return h + p[len(c):]
+            return lc.chemin_lisible(h + p[len(c):])
     return None
 
 

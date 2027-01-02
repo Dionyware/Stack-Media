@@ -93,7 +93,10 @@ def url_image(art):
     for pref, racine in LOCAUX:
         if u.startswith(pref):
             f = os.path.normpath(racine + u[len(pref):])
-            return f if f.startswith(racine) and os.path.isfile(f) else None
+            if not f.startswith(racine):
+                return None
+            f = lc.chemin_lisible(f)      # chemins-conteneur-hote-20261229 : image d'une série du Trident déplacée sur le pool, lue aussi sans le lien /data/library
+            return f if os.path.isfile(f) else None
     return None
 
 

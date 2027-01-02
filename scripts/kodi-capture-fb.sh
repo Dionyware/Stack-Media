@@ -80,7 +80,7 @@ for p in $(pidof kodi.bin); do ls -l /proc/$p/fd 2>/dev/null | grep -q osd-afbc-
 echo SONDE_AFBC=ok'
 OSR=$(rssh "cat /etc/os-release
 $SONDE")
-grep -qi '^NAME=.*CoreELEC' <<<"$OSR" || die "l'hôte n'est pas une CoreELEC : arrêt"
+grep -qiE '^ID="?coreelec"?$' <<<"$OSR" || die "l'hôte n'est pas une CoreELEC : arrêt"
 VERSION_BOX=$(sed -n 's/^VERSION="\{0,1\}\([^"]*\).*/\1/p' <<<"$OSR" | head -1)
 echo "  CoreELEC confirmé (${VERSION_BOX:-version inconnue})"
 NOYAU_AFBC=0

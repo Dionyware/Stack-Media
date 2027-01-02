@@ -98,7 +98,7 @@ def analyses():
 def sans_nfo(p):
     """Vrai si ce fichier de série n'a pas de NFO d'épisode à côté de lui."""
     for a, l in ARR_LOCAL:
-        if p.startswith(a): return not os.path.lexists(os.path.splitext(l + p[len(a):])[0] + '.nfo')
+        if p.startswith(a): return not os.path.lexists(lc.chemin_lisible(os.path.splitext(l + p[len(a):])[0] + '.nfo'))   # chemins-conteneur-hote-20261229
     return False
 
 
@@ -112,6 +112,7 @@ def sur_disque(p):
     else:
         return None
     try:
+        loc = lc.chemin_lisible(loc)      # chemins-conteneur-hote-20261229 : série du Trident déplacée sur le pool, vue aussi sans le lien /data/library de la station
         if os.path.islink(loc):
             c = os.readlink(loc)
             if c.startswith(DEBRID[0]): c = DEBRID[1] + c[len(DEBRID[0]):]

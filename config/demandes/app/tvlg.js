@@ -51,12 +51,16 @@ function rendre(e){
   else if(eteinte(e)){l="TV éteinte";s=e.eteinte_volontairement?"Éteinte depuis cette page ou la station.":"Ou hors réseau."}
   const p=e&&e.programme;
   if(p&&allumee(e))s=p.type==="dans"?`Extinction prévue à ${hhmm(p.echeance)}.`:"Extinction prévue à la fin de la lecture.";
-  Z.classList.toggle("on",!!allumee(e));
-  document.getElementById("tvlg-l").textContent=l;document.getElementById("tvlg-s").textContent=s;
-  B.lastChild.textContent=b+" la TV";B.dataset.a=b==="Éteindre"?"eteindre":"allumer";B.disabled=dis;
-  B.setAttribute("aria-label",b+" la TV");
+  /* n'écrire que ce qui change (relu toutes les 15 s tant que la télécommande est ouverte) */
+  const pose=(el,v)=>{if(el.textContent!==v)el.textContent=v},a=b==="Éteindre"?"eteindre":"allumer";
+  if(Z.classList.contains("on")!==!!allumee(e))Z.classList.toggle("on",!!allumee(e));
+  pose(document.getElementById("tvlg-l"),l);pose(document.getElementById("tvlg-s"),s);
+  pose(B.lastChild,b+" la TV");if(B.dataset.a!==a)B.dataset.a=a;if(B.disabled!==dis)B.disabled=dis;
+  if(B.getAttribute("aria-label")!==b+" la TV")B.setAttribute("aria-label",b+" la TV");
 }
-async function maj(frais){clearTimeout(T);if(!D.open)return;rendre(await lire(frais));T=setTimeout(()=>maj(true),document.hidden?60000:15000)}
+/* rien au repos (29/12) : page masquée, aucune lecture et aucun réarmement ; reprise au retour */
+async function maj(frais){clearTimeout(T);if(!D.open||document.hidden)return;const e=await lire(frais);if(!D.open||document.hidden)return;rendre(e);clearTimeout(T);T=setTimeout(()=>maj(true),15000)}
+document.addEventListener("visibilitychange",()=>{if(document.hidden)clearTimeout(T);else if(D.open)maj(true)});
 /* feuille de confirmation / choix (design.js) ; repli : confirm() */
 function feuille(titre,html,lier){
   if(!window.designFeuille){return null}

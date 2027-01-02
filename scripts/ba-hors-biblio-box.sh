@@ -22,7 +22,7 @@ libre() {   # aucune lecture (pause comprise) ET 120 s sans appui
 }
 echo "== Contrôles"
 [[ $(rs hostname) == CoreELEC ]] || die "hostname inattendu : ce n'est pas la box CoreELEC"
-rs 'grep -q "^NAME=\"CoreELEC\"" /etc/os-release' || die "os-release : pas CoreELEC"
+rs 'grep -q "^ID=\"coreelec\"" /etc/os-release' || die "os-release : pas CoreELEC"
 info "identité CoreELEC confirmée"
 info "version installée : $(rpc Addons.GetAddonDetails "{\"addonid\":\"$ID\",\"properties\":[\"version\",\"enabled\"]}" | grep -o '"version": "[^"]*"\|"enabled": [a-z]*' | tr '\n' ' ')"
 for f in $FICHIERS; do info "$f : box $(rs "md5sum $AD/$f" | cut -c1-12) / dépôt $(md5sum "$KIT/$f" | cut -c1-12)"; done

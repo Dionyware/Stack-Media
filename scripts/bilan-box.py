@@ -65,7 +65,7 @@ def sommes(fichiers):
 
 def comparer(K):
     """-> (à écrire, dont nouveaux, modifiés ailleurs)"""
-    if b"CoreELEC" not in rssh("cat /etc/os-release"):
+    if b'\nID="coreelec"' not in rssh("cat /etc/os-release"):
         raise SystemExit("la cible n'est pas la box CoreELEC : arrêt")
     box = sommes(K)
     a = [f for f in sorted(K) if box[f] != somme(K[f])]

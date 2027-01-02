@@ -6,7 +6,10 @@ vers Radarr, Sonarr ou la box. Vérifie les refus (durées, décalage non consta
 complète (pistes, pistes par défaut, recalage ~ 0 ms, ancienne copie gardée, file vidée sans liste noire) et le retour arrière.
 trident-fusion-series-20261229 : faux Sonarr, une saison de 2 épisodes dans un seul téléchargement, dont un refusé (autre doublage) :
 verdict par épisode, un lot pour la saison, RescanSeries, l'élément ne quitte la file que quand les deux épisodes sont traités, retour
-du lot. Code 0 si tout passe, 1 sinon. Durée : une à deux minutes."""
+du lot.
+trident-fusion-absolus-20261229 : faux Sonarr avec /parse, fichiers arrivés nommés par leur numéro absolu (« Série - 001.mkv ») : épisode
+reconnu, série différente, plusieurs épisodes, numéro lu sans série reconnue, Sonarr qui ne répond pas (règles d'avant).
+Code 0 si tout passe, 1 sinon. Durée : une à deux minutes."""
 import contextlib, fcntl, io, json, os, shutil, subprocess, sys, tempfile
 
 TMP = tempfile.mkdtemp(prefix="trident-fusion-test-")     # TMPDIR : un dossier que le démon Docker voit (pas le /tmp privé d'une unité)
@@ -574,6 +577,132 @@ verifier("série, retour : déjà fait -> refus (code 3) ; retour du second lot 
 code, j, _ = lancer_s(["--simuler", "--download-id", "FEED5678AB"], sonarr())
 verifier("série, après les retours : les épisodes ne sont plus « déjà faits », la simulation les examine de nouveau",
          code == 0 and [e["verdict"] for e in j["episodes"]] == ["possible", "possible"])
+
+# ------------------------------------------------------------------------------------------------ numéros absolus (trident-fusion-absolus-20261229)
+# Repli pour un nom sans SxxEyy ni NxNN : GET /parse du faux Sonarr, qui répond comme le vrai (parsedEpisodeInfo toujours, series et
+# episodes seulement quand la série est reconnue).
+vus = []
+
+
+def stub(reponses):
+    def f(nom):
+        vus.append(nom)
+        return reponses.get(nom)
+    return f
+
+
+pe, perdus = R([{"path": "/d/Serie - 001.mkv"}, {"path": "/d/Serie - 002.mkv"}, {"path": "/d/Serie S01E01.mkv"}, {"path": "/d/b.mkv", "episodes": [{"id": 102}]}],
+               att, stub({"Serie - 001.mkv": ("episode", [101], "S01E01"), "Serie - 002.mkv": ("episode", [102], "S01E02")}))
+verifier("absolus, rapprochement : numéro absolu reconnu par Sonarr -> rattaché ; Sonarr n'est interrogé ni pour un SxxEyy ni pour un fichier qu'il a déjà rattaché",
+         sorted(os.path.basename(x["path"]) for x in pe[101]) == ["Serie - 001.mkv", "Serie S01E01.mkv"]
+         and sorted(os.path.basename(x["path"]) for x in pe[102]) == ["Serie - 002.mkv", "b.mkv"] and not perdus
+         and vus == ["Serie - 001.mkv", "Serie - 002.mkv"])
+un = {101: att[101]}
+cas = [R([{"path": "/d/Autre - 001.mkv"}], un, stub({"Autre - 001.mkv": ("refus", "Sonarr reconnaît dans ce nom une autre série (Autre Essai)")})),
+       R([{"path": "/d/Serie - 001-002.mkv"}], un, stub({"Serie - 001-002.mkv": ("refus", "Sonarr reconnaît 2 épisodes dans ce nom (S01E01, S01E02) : cas non traité")})),
+       R([{"path": "/d/Serie - 007.mkv"}], un, stub({"Serie - 007.mkv": ("episode", [107], "S01E07")}))]
+verifier("absolus, rapprochement : autre série, plusieurs épisodes, épisode hors du téléchargement -> écartés AVEC leur raison, même seul fichier pour un seul épisode",
+         all(c[0] == {101: []} and len(c[1]) == 1 for c in cas) and "autre série (Autre Essai)" in cas[0][1][0]["_raison"]
+         and "2 épisodes" in cas[1][1][0]["_raison"] and "S01E07, qui n'est pas attendu" in cas[2][1][0]["_raison"])
+pe, perdus = R([{"path": "/d/Serie - 001.mkv"}], un, stub({}))
+pe2, perdus2 = R([{"path": "/d/Serie - 001.mkv"}, {"path": "/d/Serie - 002.mkv"}], att, stub({}))
+verifier("absolus, rapprochement : Sonarr ne dit rien -> règles d'avant (un fichier pour un épisode : rattaché ; deux fichiers à numéro seul : aucun, sans raison)",
+         [x["path"] for x in pe[101]] == ["/d/Serie - 001.mkv"] and pe2 == {101: [], 102: []} and len(perdus2) == 2
+         and not any("_raison" in v for v in perdus2))
+
+ABS1, ABS2 = TMP + "/arrive/Pack/Serie Essai - 001 [1080p] & MULTi.mkv", TMP + "/arrive/Pack/Serie Essai - 002.mkv"
+NOM1, NOM2 = os.path.basename(ABS1), os.path.basename(ABS2)
+PEI = {"seasonNumber": 0, "episodeNumbers": [], "fullSeason": False, "isAbsoluteNumbering": True, "special": False}
+S9, S5 = {"id": 9, "title": SERIE, "seriesType": "anime"}, {"id": 5, "title": "Autre Série Essai", "seriesType": "anime"}
+
+
+def reponse_parse(nom, numeros, serie=None, episodes=()):
+    """Forme de GET /api/v3/parse : « series » et « episodes » absents quand Sonarr ne reconnaît pas la série."""
+    r = {"title": nom, "parsedEpisodeInfo": dict(PEI, releaseTitle=nom, absoluteEpisodeNumbers=list(numeros)), "customFormats": [], "customFormatScore": 0}
+    if serie:
+        r.update({"series": serie, "episodes": [{"id": serie["id"] * 10 + 10 + n, "seriesId": serie["id"], "seasonNumber": 1, "episodeNumber": n,
+                                                 "absoluteEpisodeNumber": n} for n in episodes]})
+    return r
+
+
+def sonarr_parse(table, noms=(NOM1, NOM2), file_=None, panne=False):
+    """Faux Sonarr dont les fichiers arrivés n'ont qu'un numéro absolu dans leur nom ; /parse répond d'après `table` {nom: réponse}."""
+    s = sonarr(file_=file_)
+
+    def parse(p):
+        if panne:
+            raise OSError("panne simulée de /parse")
+        return table.get(p.get("title"), {"title": p.get("title"), "customFormatScore": 0})
+    s.routes["/parse"] = parse
+    s.routes["/manualimport"] = [{"path": TMP + "/arrive/Pack/" + n, "rejections": [{"reason": "Unable to parse file"}]} for n in noms]
+    return s
+
+
+def contexte_s(s):
+    with contextlib.redirect_stdout(io.StringIO()):
+        L = tf.contexte_serie(s, None, "FEED5678AB")
+    return {e["episode_id"]: e for e in L["episodes"]}
+
+
+scene_serie()
+for f in (ARR1, ARR2):
+    os.remove(f)
+shutil.copy(SRC + "/nouveau.mkv", ABS1)
+shutil.copy(SRC + "/nouveau.mkv", ABS2)
+TABLE = {NOM1: reponse_parse(NOM1, [1], S9, [1]), NOM2: reponse_parse(NOM2, [2], S9, [2])}
+s = sonarr_parse(TABLE)
+with contextlib.redirect_stdout(io.StringIO()):
+    lus = [tf.reconnu_par_sonarr(s, 9, NOM1), tf.reconnu_par_sonarr(s, 9, "Serie Inconnue - 105.mkv"),
+           tf.reconnu_par_sonarr(sonarr_parse({NOM1: reponse_parse(NOM1, [105])}), 9, NOM1),
+           tf.reconnu_par_sonarr(sonarr_parse({NOM1: reponse_parse(NOM1, [1], S9, [])}), 9, NOM1),
+           tf.reconnu_par_sonarr(sonarr_parse({NOM1: reponse_parse(NOM1, [1], S5, [1])}), 9, NOM1),
+           tf.reconnu_par_sonarr(sonarr_parse({NOM1: reponse_parse(NOM1, [1, 2], S9, [1, 2])}), 9, NOM1),
+           tf.reconnu_par_sonarr(sonarr_parse({NOM1: ["réponse inattendue"]}), 9, NOM1), tf.reconnu_par_sonarr(sonarr_parse(TABLE, panne=True), 9, NOM1)]
+verifier("absolus, /parse : un épisode de la série de la file -> retenu ; nom inconnu, NUMÉRO LU SANS SÉRIE RECONNUE, série sans épisode : rien (jamais le numéro seul)",
+         lus[0] == ("episode", [101], "S01E01") and lus[1] is None and lus[2] is None and lus[3] is None)
+verifier("absolus, /parse : autre série -> refus motivé (son titre) ; deux épisodes -> refus motivé ; réponse inattendue ou Sonarr muet -> rien, sans erreur",
+         lus[4] == ("refus", "Sonarr reconnaît dans ce nom une autre série (Autre Série Essai)")
+         and lus[5] == ("refus", "Sonarr reconnaît 2 épisodes dans ce nom (S01E01, S01E02) : cas non traité") and lus[6] is None and lus[7] is None)
+verifier("absolus, /parse : une lecture (GET), le nom entier passé en « title » (espaces, crochets et « & » encodés)",
+         [(m, c) for m, c, _ in s.journal] == [("GET", "/parse?title=Serie%20Essai%20-%20001%20%5B1080p%5D%20%26%20MULTi.mkv"),
+                                                ("GET", "/parse?title=Serie%20Inconnue%20-%20105.mkv")])
+
+avant, s = inventaire(), sonarr_parse(TABLE)
+code, j, _ = lancer_s(["--simuler", "--download-id", "FEED5678AB"], s)
+E = {e["episode_id"]: e for e in j.get("episodes") or []}
+verifier("absolus, simulation d'une saison nommée « Série - 001 », « Série - 002 » : chaque fichier va à l'épisode reconnu par Sonarr (1 possible, 1 refusé pour sa corrélation)",
+         code == 0 and E[101]["verdict"] == "possible" and E[101]["nouveau"] == ABS1 and abs(E[101]["decalage_ms"] + 120) <= 2
+         and E[101]["fichier_final"] == FINAL1 and E[102]["verdict"] == "refus" and E[102]["nouveau"] == ABS2 and "corrélation faible" in E[102]["raison"])
+verifier("absolus, simulation : RIEN n'est écrit ; GET seulement vers Sonarr, /parse compris, une fois par fichier ; ni recherche ni commande",
+         inventaire() == avant and not os.path.exists(TMP + "/etat") and not s.ecritures() and all(m == "GET" for m, _, _ in s.journal)
+         and {x[1].split("?")[0] for x in s.journal} == {"/queue", "/series/9", "/episode", "/episodefile", "/history/series", "/manualimport", "/parse"}
+         and sum(1 for x in s.journal if x[1].startswith("/parse?")) == 2)
+
+E = contexte_s(sonarr_parse({NOM1: reponse_parse(NOM1, [1], S5, [1]), NOM2: TABLE[NOM2]}))
+verifier("absolus, série différente : le fichier est refusé avec sa raison (nom du fichier, série reconnue) ; l'autre épisode garde le sien",
+         "aucun fichier arrivé n'est rattaché" in E[101].get("refus", "") and NOM1 + " : Sonarr reconnaît dans ce nom une autre série (Autre Série Essai)" in E[101]["refus"]
+         and "nouveau" not in E[101] and E[102].get("nouveau") == ABS2 and not E[102].get("refus"))
+E = contexte_s(sonarr_parse({NOM1: reponse_parse(NOM1, [1, 2], S9, [1, 2]), NOM2: TABLE[NOM2]}))
+verifier("absolus, plusieurs épisodes dans un nom : refusé avec sa raison, rattaché à aucun des deux épisodes",
+         NOM1 + " : Sonarr reconnaît 2 épisodes dans ce nom (S01E01, S01E02) : cas non traité" in E[101].get("refus", "")
+         and "nouveau" not in E[101] and E[102].get("nouveau") == ABS2)
+E = contexte_s(sonarr_parse({NOM1: reponse_parse(NOM1, [7], S9, [7]), NOM2: TABLE[NOM2]}))
+verifier("absolus, épisode reconnu mais hors du téléchargement : refusé avec sa raison", "S01E07, qui n'est pas attendu dans ce téléchargement" in E[101].get("refus", ""))
+E = contexte_s(sonarr_parse({NOM1: reponse_parse(NOM1, [1]), NOM2: reponse_parse(NOM2, [2])}))
+verifier("absolus, numéros lus mais série NON reconnue : aucun rapprochement sur le numéro seul (deux fichiers, deux épisodes : aucun rattaché)",
+         all("aucun fichier arrivé n'est rattaché à cet épisode (2 fichier(s) vidéo dans le téléchargement, 2 sans épisode établi)" == E[i].get("refus") for i in (101, 102)))
+s = sonarr_parse(TABLE, panne=True)
+E = contexte_s(s)
+verifier("absolus, Sonarr ne répond pas à /parse : pas d'erreur, règles d'avant (deux fichiers à numéro seul : aucun rattaché, sans raison inventée)",
+         all("2 sans épisode établi)" == E[i].get("refus", "")[-22:] for i in (101, 102)) and sum(1 for x in s.journal if x[1].startswith("/parse?")) == 2)
+s = sonarr_parse(TABLE, noms=(NOM1,), file_=[r for r in sonarr().routes["/queue"] if r["episodeId"] == 101], panne=True)
+E = contexte_s(s)
+verifier("absolus, Sonarr ne répond pas, un seul fichier pour un seul épisode attendu : rattaché par la règle d'avant",
+         sorted(E) == [101] and E[101].get("nouveau") == ABS1 and not E[101].get("refus"))
+s = sonarr_parse({NOM1: reponse_parse(NOM1, [1], S5, [1])}, noms=(NOM1,), file_=[r for r in sonarr().routes["/queue"] if r["episodeId"] == 101])
+E = contexte_s(s)
+verifier("absolus, un seul fichier pour un seul épisode MAIS Sonarr y reconnaît une autre série : refusé, la règle d'avant ne passe pas outre",
+         "autre série (Autre Série Essai)" in E[101].get("refus", "") and "nouveau" not in E[101])
 
 shutil.rmtree(TMP, ignore_errors=True)
 sys.exit(bilan())

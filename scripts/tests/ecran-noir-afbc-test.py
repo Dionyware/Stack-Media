@@ -15,8 +15,8 @@ elif 'os-release' in c: print(lit('osr') + lit('sonde1'))
 elif 'SONDE_AFBC' in c: print(lit('sonde2'))
 else: sys.exit('commande inattendue : ' + c)
 '''
-R10 = 'NAME="CoreELEC"\nVERSION="21.3-Omega_avdvplus_R10_20260905215525"\n'
-P3I = 'NAME="CoreELEC"\nVERSION="21.3-Omega_p3i_T5a_20261226"\n'
+R10 = 'NAME="CoreELEC"\nID="coreelec"\nVERSION="21.3-Omega_avdvplus_R10_20260905215525"\n'
+P3I = 'NAME="CoreELEC"\nID="coreelec"\nVERSION="21.3-Omega_p3i_T5a_20261226"\n'
 OK = 'SONDE_AFBC=ok\n'; NOYAU = 'AFBC_NOYAU=1\n' + OK; SESSION = 'AFBC_NOYAU=1\nAFBC_SESSION=1\n' + OK
 echecs = 0
 

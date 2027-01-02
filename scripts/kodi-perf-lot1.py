@@ -12,7 +12,7 @@ def ssh(cmd, entree=None):
 def rpc(m, p='{}'):
     return json.loads(subprocess.run(['python3', '-I', RPC, m, p], capture_output=True, text=True, timeout=20).stdout)
 def garde():
-    assert b'CoreELEC' in ssh('grep -i coreelec /etc/os-release').stdout, 'pas CoreELEC'
+    assert b'ID="coreelec"' in ssh('grep ^ID= /etc/os-release').stdout, 'pas CoreELEC'
     assert rpc('Player.GetActivePlayers')['result'] == [], 'lecture en cours'
     r = rpc('XBMC.GetInfoBooleans', '{"booleans":["System.IdleTime(120)"]}')['result']
     assert r['System.IdleTime(120)'], 'box active depuis moins de 2 min'

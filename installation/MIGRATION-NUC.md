@@ -110,6 +110,7 @@ Rien de tout cela ne touche l'ancienne machine ni le réseau de la maison.
 
     L'interface réseau de la nouvelle machine (son nom change souvent) est trouvée d'après l'adresse. Il contrôle l'archive, monte les disques, restaure, démarre dans l'ordre (isolement, relais de l'assistant, pile), compare **tout** à l'archive et à l'ancienne machine, puis, **seulement s'il n'y a aucun écart avec l'archive**, réactive les minuteries une par une et les compare nom par nom.
 17. On doit lire à la fin : `RÉSULTAT : VERT — pile identique à l'origine (aux différences attendues près)`. Les rapports sont dans `/var/lib/media-migration/rapports/`.
+17 bis. Si des séries du disque USB ont été déplacées sur le pool (leur dossier est alors un lien vers `/data/library/…`, le chemin des conteneurs) : `sudo /srv/media-stack/scripts/liens-compat.sh --simuler`, puis `--appliquer`. Le script déclare le lien `/data/library` de la machine dans `tmpfiles.d` (recréé à chaque démarrage) et le crée ; il se relance sans risque, un lien déjà là n'est jamais remplacé. Les scripts qui passent par `lib_commun.chemin_reel` (rapport de cohérence de Kodi, contrôle de la nuit) lisent ces séries même sans lui, d'après les montages de `compose.yaml` ; les autres en ont encore besoin. Le contrôle de la nuit le dit « à voir » s'il manque.
 
 ### Vérifier (15 min)
 

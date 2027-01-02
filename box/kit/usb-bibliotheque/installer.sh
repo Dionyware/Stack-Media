@@ -16,7 +16,7 @@ grep -m1 '^COREELEC_PASSWORD=' $PILE/secrets/media.env | cut -d= -f2- | tr -d '\
 printf '#!/bin/sh\ncat %s/p\n' "$T" > $T/a; chmod 700 $T/a
 rssh() { SSH_ASKPASS=$T/a SSH_ASKPASS_REQUIRE=force ssh -o ConnectTimeout=8 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$PILE/config/kodi-ssh/known_hosts -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 -o LogLevel=ERROR root@$H "$@"; }
 [[ $(rssh hostname) == CoreELEC ]] || { echo "hôte inattendu : arrêt" >&2; exit 1; }
-rssh 'grep -q "^NAME=\"CoreELEC\"" /etc/os-release' || { echo "os-release non CoreELEC : arrêt" >&2; exit 1; }
+rssh 'grep -q "^ID=\"coreelec\"" /etc/os-release' || { echo "os-release non CoreELEC : arrêt" >&2; exit 1; }
 prendre() {   # attend que le verrou n'existe plus, puis le crée atomiquement
   until ( set -o noclobber; echo "usb-auto $(date +%Y-%m-%dT%H:%M:%S)" > "$VERROU" ) 2>/dev/null; do sleep 5; done; POSSEDE=1
 }

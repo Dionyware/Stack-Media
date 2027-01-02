@@ -179,7 +179,7 @@ def lecture_vide():
 def verifier_cible():
     try:
         rpc("JSONRPC.Ping", delai=8)
-        nom = ssh("hostname; grep -c '^NAME=\"CoreELEC\"' /etc/os-release").decode().split()
+        nom = ssh("hostname; grep -c '^ID=\"coreelec\"' /etc/os-release").decode().split()
     except Exception as e:  # box éteinte ou Kodi arrêté
         raise Reporte("box ou Kodi injoignable (%s)" % type(e).__name__)
     if nom[:2] != ["CoreELEC", "1"]:

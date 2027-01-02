@@ -50,19 +50,24 @@ function construire(cle,d){
 }
 
 /* ---------- film ---------- */
+/* 31/12 (choix du propriétaire) : style Verre, téléphone et tablette : « Ton fichier » vient juste APRÈS le résumé (information secondaire). Classique et
+   ordinateur : place inchangée, sous le titre. */
+const blocFilm=()=>$("#f-corps .fiche-in .fc-bloc,#f-corps>.fiche-txt>.fc-bloc");
+const finResume=()=>{if(document.documentElement.dataset.style!=="verre"||!matchMedia("(max-width:899px)").matches)return null;
+  return $("#f-corps>.fiche-txt>.d-plus-txt")||$("#f-corps>.fiche-txt>.f-resume")};
 async function film(){
   if(enf())return;
   const t=$("#fiche[open] #f-titre"),b=$("#f-corps .bloc[data-hc-type='movie'][data-hc-tmdb]");if(!t||!b)return;
   const tm=+b.dataset.hcTmdb;if(!(tm>0))return;
   const cle="movie:"+tm,fi=t.closest(".fiche-in");if(!fi)return;
-  const ex=fi.querySelector(".fc-bloc");if(ex&&ex.dataset.fc===cle)return;
+  const ex=blocFilm();if(ex&&ex.dataset.fc===cle)return;
   const d=await lire("/w/fiche-claire?type=movie&tmdb="+tm);
   const t2=$("#fiche[open] #f-titre"),fi2=t2&&t2.closest(".fiche-in"),b2=$("#f-corps .bloc[data-hc-type='movie'][data-hc-tmdb]");
   if(!fi2||!b2||+b2.dataset.hcTmdb!==tm||enf())return;
-  const ex2=fi2.querySelector(".fc-bloc");if(ex2&&ex2.dataset.fc===cle)return;
+  const ex2=blocFilm();if(ex2&&ex2.dataset.fc===cle)return;
   const s=construire(cle,d);if(!s)return;
   if(ex2)ex2.remove();
-  const col=t2.parentNode,ap=col.querySelector(":scope>.d-version")||col.querySelector(":scope>#f-edlang")||[...col.querySelectorAll(":scope>.meta")].pop();
+  const col=t2.parentNode,ap=finResume()||col.querySelector(":scope>.d-version")||col.querySelector(":scope>#f-edlang")||[...col.querySelectorAll(":scope>.meta")].pop();
   if(ap)ap.after(s);else col.appendChild(s);
 }
 {const fc=$("#f-corps");if(fc)new MutationObserver(()=>{clearTimeout(film.t);film.t=setTimeout(()=>film().catch(()=>{}),250)}).observe(fc,{childList:true,subtree:true})}

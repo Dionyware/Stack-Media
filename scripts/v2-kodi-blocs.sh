@@ -45,7 +45,7 @@ tv_eteinte() { [[ $(rssh 'cat /sys/class/amhdmitx/amhdmitx0/hpd_state 2>/dev/nul
 sans_fenetre() { python3 -I "$PILE/scripts/kodi-ecran-repos.py" --fenetre; }
 ecran_au_repos() { sans_fenetre && lecture_vide && { rpc '{"jsonrpc":"2.0","id":1,"method":"XBMC.GetInfoBooleans","params":{"booleans":["System.ScreenSaverActive","System.IdleTime(600)"]}}' | grep -q '":true' || tv_eteinte; }; }   # revue-pm I-3 : jamais « au repos » pendant une lecture
 
-[[ $(rssh hostname </dev/null) == CoreELEC ]] && rssh 'grep -qi "^NAME=\"CoreELEC\"" /etc/os-release' </dev/null || die "hôte $H non CoreELEC : arrêt"
+[[ $(rssh hostname </dev/null) == CoreELEC ]] && rssh 'grep -qi "^ID=\"coreelec\"" /etc/os-release' </dev/null || die "hôte $H non CoreELEC : arrêt"
 echo "cible : CoreELEC confirmé"
 P=/storage/.kodi/userdata/profiles/home
 N=$P/addon_data/script.skinvariables/nodes/skin.arctic.fuse.3

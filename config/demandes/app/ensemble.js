@@ -210,8 +210,10 @@ function rendreDeux(){
     if(neuve){f.scrollTop=0;c.scrollTop=0;const b=$(".en-soir.prim",c)||$("button",c);if(b&&act>=0)b.focus({preventScroll:true})}   /* étape suivante (tirage, choix fait) : on la montre depuis le haut */
     else if(act>=0){const B=[...c.querySelectorAll("button")],b=B[Math.min(act,B.length-1)]||$("h3",f);if(b)b.focus({preventScroll:true})}}
   clearTimeout(POLL);
-  if(f.open&&so&&!so.complet)POLL=setTimeout(()=>{if(!$("#en-deux[open]"))return;if(document.visibilityState!=="visible"){rendreDeux();return}lireS().then(()=>{if($("#en-deux[open]"))rendreDeux()})},4000);
+  /* rien au repos (29/12) : page masquée, pas de réveil toutes les 4 s ; le vote de l'autre est relu au retour (visibilitychange, plus bas) */
+  if(f.open&&so&&!so.complet&&!document.hidden)POLL=setTimeout(()=>{if(!$("#en-deux[open]")||document.hidden)return;lireS().then(()=>{if($("#en-deux[open]"))rendreDeux()})},4000);
 }
+document.addEventListener("visibilitychange",()=>{if(document.hidden){clearTimeout(POLL);return}if($("#en-deux[open]"))lireS().then(()=>{if($("#en-deux[open]"))rendreDeux()})});
 function ouvrirDeux(){
   if(!window.designFeuille||enf())return;
   const f=window.designFeuille("en-deux","Choisir ensemble"),c=$(".d-feuille-c",f);

@@ -24,8 +24,11 @@ vues réelles = VO + ST FR ; films français = VF ; dessins animés occidentaux 
 de la file de Sonarr (un épisode ou une saison entière ; les deux options ensemble : ce seul épisode de ce téléchargement). Chaque
 épisode est traité SEUL, avec son verdict : possible / refus / erreur / déjà fait. Rapprochement fichier par fichier entre l'arrivée et
 le fichier d'épisode existant (episodefile de Sonarr) : épisodes donnés par Sonarr (GET /manualimport), sinon SxxEyy ou NxNN lus dans le
-nom du fichier arrivé, sinon « un seul épisode attendu, un seul fichier » ; jamais un fichier pour deux épisodes ni deux fichiers pour
-un épisode. Mêmes contrôles et mêmes refus que pour un film (durées, VO, image, corrélation, décalage constant, place) : un fichier
+nom du fichier arrivé, sinon (trident-fusion-absolus-20261229) épisode que Sonarr reconnaît dans ce nom (GET /parse?title=<nom>, lecture
+seule : numéro absolu d'animé « Série - 105.mkv »), retenu seulement si la série reconnue est celle de l'élément de file et s'il n'y a
+qu'UN épisode (autre série ou plusieurs épisodes : fichier refusé, avec sa raison ; série non reconnue ou Sonarr muet : règles d'avant,
+jamais de rapprochement sur le numéro seul), sinon « un seul épisode attendu, un seul fichier » ; jamais un fichier pour deux épisodes ni
+deux fichiers pour un épisode. Mêmes contrôles et mêmes refus que pour un film (durées, VO, image, corrélation, décalage constant, place) : un fichier
 rattaché au mauvais épisode ne passe pas la corrélation. --appliquer : les épisodes possibles sont fusionnés l'un après l'autre dans UN
 lot (<Trident>/.corbeille-doublons/a-garder/<lot>/Séries/<série>/…, retour.json du lot), puis RescanSeries ; l'élément ne quitte la file
 (sans liste noire, sans relance) que si TOUS les épisodes du téléchargement sont traités (fusionnés, maintenant ou par un lot précédent)
@@ -57,7 +60,7 @@ Journal (--appliquer, --retour) : /var/lib/media-trident-fusion/journal.log. Ess
 Variables d'essai : TRIDENT_FUSION_ETAT, _RACINES (JSON {conteneur: hôte}), _CORBEILLE, _TRAVAIL, _MARGE_GO, _COPIE (commande JSON),
 _IMAGE, _KODI=non, _KODI_VERROU, _VERROU_RAPATRIEMENT, _PROPRIETAIRE=non ; Radarr : CHAINE_RADARR_URL / CHAINE_RADARR_CLE ; Sonarr :
 CHAINE_SONARR_URL / CHAINE_SONARR_CLE."""
-import fcntl, importlib.util, json, os, re, shutil, subprocess, sys, time, unicodedata, urllib.error
+import fcntl, importlib.util, json, os, re, shutil, subprocess, sys, time, unicodedata, urllib.error, urllib.parse
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(ICI))
@@ -89,6 +92,7 @@ RX_COMMENTAIRE = re.compile(r"(?i)comment")
 RX_SE = re.compile(r"(?i)(?<![a-z0-9])s(\d{1,2})[ ._-]?e(\d{1,3})(?!\d)")        # S01E02, s01.e02
 RX_NXNN = re.compile(r"(?i)(?<![a-z0-9])(\d{1,2})x(\d{1,3})(?![a-z0-9])")         # 1x02 (pas « 1920x1080 », pas « x264 »)
 RX_DOUBLE = re.compile(r"(?i)(?<![a-z0-9])s\d{1,2}[ ._-]?e\d{1,3}[ ._]?(?:-?e|-)\d{1,3}(?![\dp])")   # S01E01E02, S01E01-E02, S01E01-02
+PARSE_S = 20                                       # GET /parse de Sonarr (repli des noms sans SxxEyy ni NxNN)
 RESCAN_SERIE_S = 600                               # RescanSeries relit tout le dossier de la série sur le Trident
 SANS_PERTE = ("truehd", "mlp", "flac", "alac")
 POIDS = {"aac": 1.6, "opus": 1.8, "eac3": 1.3, "ac3": 1.0, "mp3": 1.0, "vorbis": 1.3, "dts": 0.7, "mp2": 0.8}   # débit utile à codec égal
@@ -834,15 +838,47 @@ def retour(lot, arr=None, sonarr=None):
 
 
 # ---------------------------------------------------------------------------------------------------- Sonarr (trident-fusion-series-20261229)
-def rapprocher(vids, attendus):
-    """Fichier par fichier : quel fichier arrivé pour quel épisode attendu ? Pur.
+def etiquette(e):
+    return "S%02dE%02d" % (e.get("seasonNumber") or 0, e.get("episodeNumber") or 0)
+
+
+def reconnu_par_sonarr(arr, sid, nom):
+    """trident-fusion-absolus-20261229 : ce que Sonarr reconnaît dans un nom de fichier (GET /parse?title=, lecture seule ; réponse :
+    parsedEpisodeInfo {seasonNumber, episodeNumbers, absoluteEpisodeNumbers…}, et, si la série est reconnue, series {id…} et episodes
+    [{id, seriesId, seasonNumber, episodeNumber, absoluteEpisodeNumber}]).
+    -> ("episode", [id], "SxxEyy") : un épisode de LA série de l'élément de file ; ("refus", raison) : autre série ou plusieurs épisodes ;
+    None : Sonarr ne répond pas, ne reconnaît pas la série ou n'y trouve aucun épisode (un numéro lu sans série reconnue ne vaut rien)."""
+    try:
+        r = arr("GET", "/parse?title=" + urllib.parse.quote(nom, safe=""), delai=PARSE_S)
+    except Exception as e:
+        log("Sonarr n'a pas répondu à /parse pour %s (%s) : règles d'avant" % (nom, type(e).__name__))
+        return None
+    r = r if isinstance(r, dict) else {}
+    serie = r.get("series") if isinstance(r.get("series"), dict) else {}
+    eps = [e for e in r.get("episodes") or [] if isinstance(e, dict) and e.get("id")]
+    if not serie.get("id"):
+        return None
+    if serie["id"] != sid or any((e.get("seriesId") or sid) != sid for e in eps):
+        return "refus", "Sonarr reconnaît dans ce nom une autre série (%s)" % (serie.get("title") or "n° %s" % serie["id"])[:80]
+    if not eps:
+        return None
+    if len({e["id"] for e in eps}) > 1:
+        return "refus", "Sonarr reconnaît %d épisodes dans ce nom (%s) : cas non traité" % (
+            len({e["id"] for e in eps}), ", ".join(sorted({etiquette(e) for e in eps})[:6]))
+    return "episode", [eps[0]["id"]], etiquette(eps[0])
+
+
+def rapprocher(vids, attendus, reconnaitre=None):
+    """Fichier par fichier : quel fichier arrivé pour quel épisode attendu ? Pur (hors `reconnaitre`).
     vids : éléments de GET /manualimport (path, episodes) ; attendus : {episode_id: {seasonNumber, episodeNumber}}.
-    -> ({episode_id: [éléments]}, [éléments rattachés à aucun épisode attendu]). Un fichier que Sonarr rattache à plusieurs épisodes
-    attendus est rendu pour chacun d'eux (l'appelant refuse) ; un nom de fichier qui annonce plusieurs épisodes n'est rattaché à aucun."""
+    reconnaitre(nom) : repli pour un nom sans SxxEyy ni NxNN (reconnu_par_sonarr) ; absent ou None rendu : règles d'avant.
+    -> ({episode_id: [éléments]}, [éléments rattachés à aucun épisode attendu ; « _raison » quand elle est connue]). Un fichier que Sonarr
+    rattache à plusieurs épisodes attendus est rendu pour chacun d'eux (l'appelant refuse) ; un nom de fichier qui annonce plusieurs
+    épisodes n'est rattaché à aucun."""
     par_ep, perdus = {i: [] for i in attendus}, []
     for v in vids:
         ids = sorted({e.get("id") for e in v.get("episodes") or [] if e.get("id")})
-        nomme = False
+        nomme, raison = False, ""
         if not ids:
             nom = os.path.basename(v.get("path") or "")
             se = {(int(a), int(b)) for a, b in RX_SE.findall(nom)} or {(int(a), int(b)) for a, b in RX_NXNN.findall(nom)}
@@ -852,10 +888,19 @@ def rapprocher(vids, attendus):
             ids = sorted(i for i, e in attendus.items() if (e.get("seasonNumber"), e.get("episodeNumber")) in se)
             if se and len(ids) != len(se):      # le nom parle aussi d'un épisode qui n'est pas attendu : rattachement non établi
                 ids = []
+            vu = reconnaitre(nom) if reconnaitre and not nomme else None
+            if vu:                              # Sonarr s'est prononcé sur ce nom : plus de « un seul fichier pour un seul épisode »
+                nomme = True
+                if vu[0] == "refus":
+                    raison = vu[1]
+                elif set(vu[1]) <= set(attendus):
+                    ids = list(vu[1])
+                else:
+                    raison = "Sonarr y reconnaît %s, qui n'est pas attendu dans ce téléchargement" % vu[2]
         if not ids and not nomme and len(vids) == 1 and len(attendus) == 1:      # le nom ne dit rien : un seul fichier pour un seul épisode
             ids = list(attendus)
         if not ids or not set(ids) <= set(attendus):
-            perdus.append(v)
+            perdus.append(dict(v, _raison=raison) if raison else v)
             continue
         for i in ids:
             par_ep[i].append(dict(v, _episodes=ids))
@@ -919,7 +964,8 @@ def contexte_serie(arr, episode_id=None, download_id=None):
     attendus = {}
     for r in file_:
         attendus.setdefault(r["episodeId"], episodes.get(r["episodeId"]) or dict(r.get("episode") or {}, id=r["episodeId"]))
-    par_ep, perdus = rapprocher(vids, attendus)
+    par_ep, perdus = rapprocher(vids, attendus, lambda nom: reconnu_par_sonarr(arr, sid, nom))
+    ecartes = ["%s : %s" % (os.path.basename(v.get("path") or ""), v["_raison"]) for v in perdus if v.get("_raison")]
     faits = deja_faits(dl)
     vo = PD.ORIGINES.get((serie.get("originalLanguage") or {}).get("name") or "", "")
     anime = serie.get("seriesType") == "anime"
@@ -955,7 +1001,7 @@ def contexte_serie(arr, episode_id=None, download_id=None):
             ctx["refus"] = "le fichier de l'épisode n'est pas sur le Trident (%s)" % f["path"]
         elif not mes:
             ctx["refus"] = "aucun fichier arrivé n'est rattaché à cet épisode (%d fichier(s) vidéo dans le téléchargement, %d sans épisode établi)" % (
-                len(vids), len(perdus))
+                len(vids), len(perdus)) + ("".join(" ; " + t for t in ecartes[:3]) + (" ; …" if len(ecartes) > 3 else ""))[:500]
         elif len(mes) > 1:
             ctx["refus"] = "%d fichiers arrivés pour cet épisode : il en faut exactement un" % len(mes)
         elif len(mes[0]["_episodes"]) > 1:

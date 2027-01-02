@@ -61,7 +61,7 @@ def kit():
 
 def comparer(K):
     """-> (à écrire, dont nouveaux, modifiés ailleurs)"""
-    if b"CoreELEC" not in rssh("cat /etc/os-release"):
+    if b'\nID="coreelec"' not in rssh("cat /etc/os-release"):
         raise SystemExit("la cible n'est pas la box CoreELEC : arrêt")
     r = rssh("cd %s && for f in %s; do if [ -f $f ]; then sha256sum $f; else echo absent $f; fi; done" % (AD, " ".join(sorted(K)))).decode()
     box = {l.split()[1]: l.split()[0] for l in r.splitlines() if l.strip()}

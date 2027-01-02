@@ -42,7 +42,7 @@ PATCHS=("indice OSD|$KIT/af3-patchs/patch-hint-osd.py|$SK/DialogSeekBar.xml" "li
 
 echo "== Contrôles (box $H)"
 [[ $(rs hostname) == CoreELEC ]] || die "hostname inattendu : ce n'est pas la box CoreELEC"
-rs 'grep -q "^NAME=\"CoreELEC\"" /etc/os-release' || die "os-release : pas CoreELEC"
+rs 'grep -q "^ID=\"coreelec\"" /etc/os-release' || die "os-release : pas CoreELEC"
 info "identité : CoreELEC confirmée"
 info "add-on : $(rs "grep -o 'version=\"[0-9.]*\"' $DEST/addon.xml 2>/dev/null | sed -n 2p" || true)"
 for p in "${PATCHS[@]}"; do IFS='|' read -r nom sc f <<< "$p"; rs "cat $f" > "$TMP/v.xml"; info "$nom : $(python3 -I "$sc" verifier "$TMP/v.xml" 2>&1 || true)"; done

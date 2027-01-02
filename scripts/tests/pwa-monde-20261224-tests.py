@@ -4,7 +4,7 @@ Cas précis : film attendu sorti aux États-Unis le 25/12, en France le 27/01. A
 Maintenant : dès la date « peut_exister » de la station ; sans elle, dès la 1re sortie numérique/physique mondiale ; à défaut 25/12 + 45 j.
 Aucune donnée réelle lue ni écrite (dossiers temporaires).
 Usage : python3 -I pwa-monde-20261224-tests.py [DOSSIER_APP]"""
-import datetime, importlib, json, os, sys, tempfile
+import datetime, importlib, json, os, sys, tempfile, types
 APP = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "config", "demandes", "app")
 TMP = tempfile.mkdtemp(prefix="pwa-monde-")
 os.environ["SORTIES_DONNEES"] = TMP
@@ -12,6 +12,16 @@ os.environ["VERSIONS_REELLES"] = os.path.join(TMP, "absent.json")
 sys.path.insert(0, os.path.abspath(APP))
 M = importlib.import_module("monde")
 D = importlib.import_module("dispo")
+
+
+class Jour(datetime.date):   # « aujourd'hui » figé : les dates de l'année en cours s'écrivent sans l'année
+    @classmethod
+    def today(cls):
+        return cls(2026, 12, 30)
+
+
+M.datetime = types.SimpleNamespace(**vars(datetime))
+M.datetime.date = Jour
 OK = KO = 0
 J = datetime.date
 

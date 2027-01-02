@@ -92,7 +92,7 @@ with tempfile.TemporaryDirectory(prefix="filtres-pose-") as T:
     def systeme(v): open(B.KODI, "w").write("audioprofile" if v == "r10" else "strAudioProfile")
     systeme("r10")
     def rssh(cmd, entree=None):
-        if "os-release" in cmd: return b"NAME=CoreELEC" if S.os else b"NAME=Ubuntu"
+        if "os-release" in cmd: return b'NAME="CoreELEC"\nID="coreelec"\n' if S.os else b'NAME="Ubuntu"\nID=ubuntu\n'
         if cmd.startswith("kodi-send"):
             S.tick += 60; open(gen, "w").write(open(P + "/" + B.MENU).read()); os.utime(gen, (S.tick, S.tick)); return b""
         if S.casse and S.casse in cmd and "claude-new" in cmd: S.casse = None; S.tot = b"guid-filtres-rapides" in open(P + "/" + B.MENU, "rb").read(); raise SystemExit("coupure simulée")

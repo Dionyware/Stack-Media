@@ -99,9 +99,14 @@ liens = {"/data/library/movies/L%d/L%d.mkv" % (i, i) for i in (1, 2, 3, 5)}
 lot, dif = B.choisir([dict(x) for x in C], 4, liens_max=2, est_lien=lambda c: c in liens)
 verifier("liens AllDebrid : 2 au plus, les suivants remis (ordre gardé, lot complété par des fichiers locaux)",
          [x["id"] for x in lot] == [1, 2, 4, 6] and dif == 2, ([x["id"] for x in lot], dif))
+lot, dif = B.choisir([dict(x) for x in C], 4, liens_max=-1, est_lien=lambda c: c in liens)
+verifier("liens AllDebrid : -1 = aucune limite (comportement d'avant le 28/12)", [x["id"] for x in lot] == [1, 2, 3, 4] and dif == 0, [x["id"] for x in lot])
+# films-vo-sans-debrid-20261231 : 0 = AUCUN lien AllDebrid (31/12 : 18,8 Go lus par la synchronisation de Bazarr)
 lot, dif = B.choisir([dict(x) for x in C], 4, liens_max=0, est_lien=lambda c: c in liens)
-verifier("liens AllDebrid : 0 = aucune limite (comportement d'avant)", [x["id"] for x in lot] == [1, 2, 3, 4] and dif == 0, [x["id"] for x in lot])
-verifier("liens AllDebrid : 2 par passage par défaut", B.LIENS_PAR_PASSAGE == 2 or "BAZARR_VO_LIENS_PAR_PASSAGE" in os.environ, B.LIENS_PAR_PASSAGE)
+verifier("liens AllDebrid : 0 = aucun lien, le lot n'a que des fichiers locaux", [x["id"] for x in lot] == [4, 6, 7] and dif == 4, ([x["id"] for x in lot], dif))
+verifier("liens AllDebrid : sans limite par défaut (31/12)", B.LIENS_PAR_PASSAGE == -1 or "BAZARR_VO_LIENS_PAR_PASSAGE" in os.environ, B.LIENS_PAR_PASSAGE)
+lot, dif = B.choisir([dict(x) for x in C], 4, est_lien=lambda c: c in liens) if "BAZARR_VO_LIENS_PAR_PASSAGE" not in os.environ else ([{"id": i} for i in (1, 2, 3, 4)], 0)
+verifier("liens AllDebrid : par défaut, les liens sont dans le lot", [x["id"] for x in lot] == [1, 2, 3, 4] and dif == 0, ([x["id"] for x in lot], dif))
 with tempfile.TemporaryDirectory() as d:
     os.symlink("/mnt/debrid/alldebrid/__all__/X/X.mkv", d + "/lien.mkv"); open(d + "/local.mkv", "w").close()
     os.symlink(d + "/local.mkv", d + "/lien-local.mkv")

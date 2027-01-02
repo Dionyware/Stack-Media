@@ -125,5 +125,44 @@ json.dump({"films": [{"id": 1, "envoye": "2026-12-25 22:11:00", "etat": "envoye"
 verifier("journal absent : amorcé depuis les « envoye » de la file", FR.propres_nuit() == 1, FR.propres_nuit())
 verifier("constantes : 5 par nuit, 35 sur 7 jours", FR.PAR_NUIT_FILE == 5 and FR.PART_PROPRE == 35)
 
+print("== film retiré de Radarr (404) : sorti de la file, le passage continue")
+import io, urllib.error  # noqa: E402
+ABSENTS = {100}
+
+
+def examiner_404(radarr, sonarr, db, e, simuler):
+    if e["id"] in ABSENTS:
+        raise urllib.error.HTTPError("http://radarr/movie/%d" % e["id"], 404, "Not Found", {}, io.BytesIO(b""))
+    return examiner(radarr, sonarr, db, e, simuler)
+
+
+FR.examiner = examiner_404
+films = preparer(n=3)
+for f in films:
+    f["prio"] = f["id"]
+json.dump({"films": films}, open(FR.FILE, "w"))
+FR.passage(False, 2)
+file_apres = {f["id"]: f for f in json.load(open(FR.FILE))["films"]}
+verifier("404 : pas de plantage, les deux autres films sont examinés et envoyés", ENVOYES == [101, 102], ENVOYES)
+verifier("404 : le film absent passe à « abandon », avec la raison", file_apres[100]["etat"] == "abandon" and "404" in file_apres[100]["message"], file_apres[100])
+ABSENTS.clear(); ABSENTS.add(101); preparer(n=3)
+films = json.load(open(FR.FILE))["films"]
+FR.passage(True, 3)
+verifier("404 en simulation : rien n'est écrit dans la file", all(f["etat"] == "attente" for f in json.load(open(FR.FILE))["films"]))
+
+
+def examiner_500(radarr, sonarr, db, e, simuler):
+    raise urllib.error.HTTPError("http://radarr/movie/1", 500, "Erreur", {}, io.BytesIO(b""))
+
+
+FR.examiner = examiner_500
+preparer(n=1)
+try:
+    FR.passage(False, 1); leve = False
+except urllib.error.HTTPError:
+    leve = True
+verifier("une autre erreur HTTP (500) n'est pas avalée", leve)
+FR.examiner = examiner
+
 print("file-remux-rythme : %d vérifications, %d échec(s)" % (ok + ko, ko))
 sys.exit(1 if ko else 0)

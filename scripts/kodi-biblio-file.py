@@ -57,6 +57,10 @@ KODI_LOCAL = [(f"smb://{STATION}/media/", "/srv/media/library/"), (f"smb://{STAT
 SONARR = "http://127.0.0.1:8989/api/v3"
 OMBI = "http://127.0.0.1:3579"
 OMBI_DELAI = 8         # secondes par appel, 2 appels au plus par série
+# kodi-partage-disques-20261230 : les disques de la vitrine (smb://<station>/disques/<films|series>/<alias>/) s'ajoutent à ces deux tables,
+# lus par lib_commun.correspondances_vitrine (vitrine, compose.yaml, config Samba) : voir arr_kodi() et kodi_local(). Vitrine absente :
+# tables inchangées. Pas de NFO_RACINES pour la vitrine : aucun NFO n'est écrit sur un disque de contenu.
+_VITRINE = None        # correspondances de la vitrine, lues une fois par processus
 NFO_RACINES = [(f"smb://{STATION}/media/tv/", "/srv/media/library/tv/"), (f"smb://{STATION}/trident/series/", "/srv/media/trident/Séries/")]
 NFO_MAX = 100          # NFO écrits au plus par passage
 NFO_ECRITS = 0         # compteur du passage
@@ -181,15 +185,37 @@ def rpc(methode, params=None, timeout=60):
     return lc.kodi_rpc(methode, params, timeout=timeout, hote=HOTE)
 
 
+def vitrine():
+    """kodi-partage-disques-20261230 : [(chemin Arr, chemin Kodi, chemin station)] des disques de la vitrine, lus une fois. Erreur : []."""
+    global _VITRINE
+    if globals().get("_VITRINE") is None:      # absent : module chargé en partie (essais qui extraient des fonctions)
+        try:
+            _VITRINE = [(c["conteneur"], c["kodi"], c["hote"]) for c in lc.correspondances_vitrine(station=STATION) if c["kodi"]]
+        except Exception as ex:
+            print("correspondances de la vitrine illisibles (%s) : tables d'avant seules" % type(ex).__name__, file=sys.stderr, flush=True)
+            _VITRINE = []
+    return _VITRINE
+
+
+def arr_kodi():
+    """ARR_KODI, puis les disques de la vitrine que Radarr ou Sonarr voient (chemin de conteneur connu)."""
+    return ARR_KODI + [(a, k) for a, k, _ in vitrine() if a]
+
+
+def kodi_local():
+    """KODI_LOCAL, puis les disques de la vitrine partagés par Samba."""
+    return KODI_LOCAL + [(k, h) for _, k, h in vitrine()]
+
+
 def arr_vers_kodi(p):
-    for a, k in ARR_KODI:
+    for a, k in arr_kodi():
         if p and p.startswith(a):
             return k + p[len(a):]
     return ""
 
 
 def kodi_vers_local(p):
-    for k, l in KODI_LOCAL:
+    for k, l in kodi_local():
         if p and p.startswith(k):
             return l + p[len(k):]
     return ""
@@ -200,7 +226,10 @@ def existe(p):
     loc = kodi_vers_local(p)
     if not loc:
         return True
+    if lc.montage_absent(loc):          # fiches-montage-absent-20261230 : disque attendu absent (dossier vide d'une liaison) = présent, fiche gardée
+        return True
     try:
+        loc = lc.chemin_lisible(loc)      # chemins-conteneur-hote-20261229 : série du Trident déplacée sur le pool, vue aussi sans le lien /data/library de la station
         if os.path.islink(loc):
             cible = os.readlink(loc)
             if cible.startswith("/mnt/debrid/"):
@@ -215,7 +244,7 @@ def existe(p):
 
 def dossier_scan(genre, chemin):
     """Dossier à scanner : celui du film, ou la racine de la série (pas le sous-dossier de saison)."""
-    for _, k in ARR_KODI:
+    for _, k in arr_kodi():
         if chemin.startswith(k):
             reste = chemin[len(k):].split("/")
             return k + reste[0] + "/" if reste and reste[0] else ""
@@ -561,7 +590,7 @@ def completer_nfo(dossier, e, connus):
     ecrits, reste = (0, sorted(sans)) if lecture else nfo_manquants(sans)
     log("    %d nouveau(x) fichier(s) sans fiche : %d NFO écrit(s), %d laissé(s) pour la suite (plafond ou lecture)" % (len(sans), ecrits, len(reste)))
     if reste and (lecture or NFO_ECRITS):
-        racine = next(a for a, k in ARR_KODI if dossier.startswith(k))
+        racine = next(a for a, k in arr_kodi() if dossier.startswith(k))
         base = arr_vers_kodi(racine)
         arr = [racine + p[len(base):] for p in reste]
         ajouter(FILES[0], json.dumps({"t": int(time.time()), "genre": "tv", "ev": "NfoSuite", "dossier": racine + dossier[len(base):].rstrip("/"),
@@ -574,7 +603,8 @@ def completer_nfo(dossier, e, connus):
 def traiter(dossier, e, appliquer, journal):
     genre = e["genre"]
     avant = fiches(genre, dossier)
-    retirer = [f for f in avant if f["file"] in e["anciens"] or not existe(f["file"])]
+    with lc.passage_montages():         # fiches-montage-absent-20261230 (relecture) : registre, vitrine et mountinfo lus une fois par dossier
+        retirer = [f for f in avant if f["file"] in e["anciens"] or not existe(f["file"])]
     if any(not kodi_vers_local(f["file"]) for f in retirer):
         raise RuntimeError("chemin hors station dans %s : arrêt" % dossier)
     log("  [%s] %s : %d fiche(s), %d à remplacer, %d nouveau(x) fichier(s)" % (genre, dossier, len(avant), len(retirer), len(e["nouveaux"])))
@@ -584,12 +614,18 @@ def traiter(dossier, e, appliquer, journal):
     if not appliquer:
         log("    scan prévu : %s" % dossier)
         return
+    # fiches-montage-absent-20261230 : juste avant le retrait effectif, montages RELUS (mountinfo compris) : un disque débranché depuis
+    # l'inventaire garde ses fiches. Un ancien fichier remplacé par Sonarr/Radarr (« anciens ») reste retiré comme avant.
+    gardes = [f for f in retirer if f["file"] not in e["anciens"] and lc.montage_absent(kodi_vers_local(f["file"]), frais=True)]
+    for f in gardes:
+        log("    gardé %s : %s (montage absent au moment du retrait)" % (f["_id"], f["file"].rsplit("/", 1)[-1]))
+    retirer = [f for f in retirer if f not in gardes]
     for f in retirer:
         journal.write(json.dumps({"t": int(time.time()), "genre": genre, "dossier": dossier, "fiche": f}, ensure_ascii=False) + "\n")
     journal.flush()
     for f in retirer:
         rpc("VideoLibrary.RemoveMovie" if genre == "movie" else "VideoLibrary.RemoveEpisode", {("movieid" if genre == "movie" else "episodeid"): f["_id"]})
-    if not avant and any(os.path.lexists(kodi_vers_local(p) or "") for p in e["nouveaux"]):
+    if not avant and any(os.path.lexists(lc.chemin_lisible(kodi_vers_local(p) or "")) for p in e["nouveaux"]):
         try:                            # dossier neuf : Kodi peut le croire inexistant et sauter l'analyse sans rien créer
             if not relire_parent(dossier):
                 print("dossier invisible pour Kodi alors qu'il est sur la station : %s" % dossier, file=sys.stderr, flush=True)

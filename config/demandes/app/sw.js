@@ -47,7 +47,9 @@
 // 29/12 (session-page) : cache demandes-v99 (bouton « Fusionner » du Trident dans la feuille de la demande : design.js v43, demandes.js v5 ; POST /w/trident/fusion, trident_fusion.py ; invisible tant que l'unité de la station n'est pas installée)
 // 29/12 (session-page, vague 7) : cache demandes-v100 (bouton « Fusionner » du Trident et hauteur du Bilan réunis ; notifs.js v5 : 0 écriture au repos)
 // 29/12 (session-page) : cache demandes-v100 aussi pour le correctif de l'appui simple (message de résultat au-dessus des feuilles ; Garder, versions et bouchons ne sortent plus en silence)
-const CACHE = "demandes-v100", IMG = "demandes-img-v1", MAX_IMG = 400, IMG_T = "demandes-img-tiers-v1", MAX_TIERS = 200;   // audits-20261227 : images locales et tierces, chacune son cache et son plafond
+// 30/12 (session-page, v101) : cache demandes-v101 (revue serveur : CSP à empreintes, arte.js v3 ; revue client ; rien au repos : affiche 11, ensemble 5, heures_enfants 2, mes_disques 4, remote 8, salon 2, tv 12, tvlg 3 ; parcours du 27/12 ; design.js v44)
+// 31/12 (fiches, choix du propriétaire) : cache demandes-v102 (page.html : fiches film et série en Verre ; fiche_claire.js v4)
+const CACHE = "demandes-v102", IMG = "demandes-img-v1", MAX_IMG = 400, IMG_T = "demandes-img-tiers-v1", MAX_TIERS = 200;   // audits-20261227 : images locales et tierces, chacune son cache et son plafond
 // pwa-suite-20261224 lot À voir ensemble : ensemble.js (proposer un titre à l'autre adulte, réponse, liste commune, « Ce soir » à deux)
 // pwa-suite-20261224 lot Ce soir : ce_soir.js (« Ce soir », équipe et même réalisateur sur la fiche), collec.js (rayons montés au défilement, retour)
 // pwa-suite-20261224 lot Demandes : demandes.js (groupes, frise d'étapes, état vide)
@@ -66,13 +68,37 @@ const CACHE = "demandes-v100", IMG = "demandes-img-v1", MAX_IMG = 400, IMG_T = "
 const COQUE = ["/", "/manifest.webmanifest", "/icon-192.png"];
 // audit 26/12 : la coque comprend les scripts de CETTE page (adresses à empreinte lues dans la page elle-même). Sans eux, l'ancien cache étant effacé à
 // l'activation, la première ouverture hors ligne après une mise à jour montrait la page brute. Échec : l'installation est abandonnée, l'ancienne version reste.
+// revue client 29/12 (n° 4) : une adresse « /x.js?v=<empreinte> » est un contenu figé. Le serveur peut rendre un autre contenu sous une ancienne
+// empreinte (mise en service entre deux lectures) : rien n'est rangé sans que l'empreinte des octets reçus soit la bonne (SHA-1, 10 premiers
+// caractères, comme empreinte() du serveur) ; une adresse rangée n'est plus jamais remplacée ; la copie de « / » ne change qu'avec tous ses scripts.
+const SCRIPTS_PAGE = /src="(\/[a-z_]+\.js\?v=[0-9a-f]+)"/g;
+const versionDe = u => u.origin === location.origin && /^\/[a-z_]+\.js$/.test(u.pathname) && /^\?v=[0-9a-f]{10}$/.test(u.search) ? u.search.slice(3) : "";
+async function empreinteOk(rep, v) {
+  if (!rep || !rep.ok) return false;
+  if (!/^[0-9a-f]{10}$/.test(v || "")) return true;   // version écrite à la main (page non réécrite) : rien à vérifier, comportement d'avant
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-1", await rep.clone().arrayBuffer()));
+  return Array.from(h, x => x.toString(16).padStart(2, "0")).join("").slice(0, 10) === v;
+}
+async function rangerScript(c, s) {
+  if (await c.match(s)) return true;
+  const rep = await fetch(s);
+  if (!(await empreinteOk(rep, new URL(s, location.origin).searchParams.get("v")))) return false;
+  await c.put(s, rep);
+  return true;
+}
+async function rangerPage(c, rep) {   // la page et ses scripts vont ensemble ; un script manquant ou faux : l'ancienne copie de « / » reste
+  const scripts = [...new Set([...(await rep.clone().text()).matchAll(SCRIPTS_PAGE)].map(m => m[1]))];
+  for (const s of scripts) if (!(await rangerScript(c, s))) return false;
+  await c.put("/", rep);
+  for (const s of scripts) await retirerAnciennes(c, new URL(s, location.origin));
+  return true;
+}
 async function installer() {
   const rep = await fetch("/", { cache: "no-cache" });
   if (!rep.ok) throw new Error("page " + rep.status);
-  const scripts = [...new Set([...(await rep.clone().text()).matchAll(/src="(\/[a-z_]+\.js\?v=[0-9a-f]+)"/g)].map(m => m[1]))];
   const c = await caches.open(CACHE);
-  await c.addAll(COQUE.filter(u => u !== "/").concat(scripts));
-  await c.put("/", rep);
+  await c.addAll(COQUE.filter(u => u !== "/"));
+  if (!(await rangerPage(c, rep))) throw new Error("scripts de la page");
   await self.skipWaiting();
 }
 self.addEventListener("install", e => e.waitUntil(installer()));
@@ -103,16 +129,19 @@ self.addEventListener("fetch", e => {
   if (!image && u.origin === location.origin && /^\/(w|a|api)\//.test(u.pathname)) return;   // pwa-telechargement-20261222 : téléchargements (pièces jointes de plusieurs Go) et API : jamais interceptés
   if (r.mode === "navigate") {
     // revue fluidité (10) : course réseau contre copie ; la copie sert si le réseau n'a rien rendu en 2,8 s (ou a échoué)
-    const reseau = fetch(r).then(rep => {
-      if (rep.ok && u.pathname === "/") { const c = rep.clone(); caches.open(CACHE).then(x => x.put("/", c)).catch(() => {}); }
-      return rep;
-    });
+    const reseau = fetch(r);
+    e.waitUntil(reseau.then(rep => { if (rep.ok && u.pathname === "/") return caches.open(CACHE).then(x => rangerPage(x, rep.clone())); }).catch(() => {}));
     e.respondWith(new Promise(ok => {
       let fini = false;
       const copie = () => caches.match("/").then(c => { if (c && !fini) { fini = true; ok(c); } return c; });
       const t = setTimeout(copie, 2800);
-      reseau.then(rep => { clearTimeout(t); if (!fini) { fini = true; ok(rep); } })
-            .catch(() => { clearTimeout(t); copie().then(c => { if (!fini) { fini = true; ok(c || Response.error()); } }); });
+      reseau.then(rep => {
+        clearTimeout(t);
+        if (fini) return;
+        // revue client 29/12 (n° 10) : 5xx rapide (serveur en redémarrage derrière la porte) : la copie de la page d'abord, s'il y en a une
+        if (rep.status >= 500) return caches.match("/").then(c => { if (!fini) { fini = true; ok(c || rep); } }, () => { if (!fini) { fini = true; ok(rep); } });
+        fini = true; ok(rep);
+      }).catch(() => { clearTimeout(t); copie().then(c => { if (!fini) { fini = true; ok(c || Response.error()); } }); });
     }));
     return;
   }
@@ -124,10 +153,28 @@ self.addEventListener("fetch", e => {
     return;
   }
   if (u.hostname === "image.tmdb.org" || u.hostname === "artworks.thetvdb.com") {      // affiches : cache d'abord (TheTVDB aussi : revue fluidité 19)
-    e.respondWith(caches.open(IMG_T).then(c => c.match(r).then(h => h || fetch(r).then(rep => {   // audits-20261227 : cache à part, plafond propre (n'évince plus les images locales)
-      if (rep && (rep.ok || rep.type === "opaque")) { c.put(r, rep.clone()).then(() => elaguer(IMG_T, MAX_TIERS)).catch(() => {}); }
+    // revue client 29/12 (n° 21) : lues en CORS (les deux sites répondent « Access-Control-Allow-Origin: * ») pour voir le statut : seules les réponses
+    // 200 sont rangées. Une copie opaque d'avant (statut illisible, 404 possible) est servie une dernière fois puis revérifiée, remplacée ou retirée.
+    // CORS refusé ou réseau coupé : la requête de la page telle quelle, rien n'est rangé.
+    e.respondWith(caches.open(IMG_T).then(c => c.match(r).then(h => {   // audits-20261227 : cache à part, plafond propre (n'évince plus les images locales)
+      if (h && h.type !== "opaque") return h;
+      const reseau = fetch(r.url, { mode: "cors", credentials: "omit" }).then(rep => {
+        if (rep.ok) { c.put(r, rep.clone()).then(() => elaguer(IMG_T, MAX_TIERS)).catch(() => {}); }
+        else if (h) { c.delete(r).catch(() => {}); }
+        return rep;
+      }, () => h || fetch(r));
+      if (h) { e.waitUntil(reseau.catch(() => {})); return h; }
+      return reseau;
+    })).catch(() => Response.error()));
+    return;
+  }
+  const v = versionDe(u);
+  if (v) {   // revue client 29/12 (n° 4) : script à empreinte : cache d'abord, sans rafraîchissement ; rangé seulement si les octets ont cette empreinte
+    e.respondWith(caches.open(CACHE).then(c => c.match(r).then(h => h || fetch(r).then(rep => {
+      const a = rep.clone();
+      e.waitUntil(empreinteOk(a, v).then(bon => bon ? c.put(r, a) : null).catch(() => {}));
       return rep;
-    }))).catch(() => Response.error()));
+    }))).catch(() => fetch(r)));
     return;
   }
   if (u.origin === location.origin && (/\.(js|png|webmanifest)$/.test(u.pathname))) {   // coque : cache puis rafraîchissement discret

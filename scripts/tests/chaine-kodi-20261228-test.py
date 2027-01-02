@@ -200,6 +200,52 @@ os.rename(D + "/a-parti", D + "/debrid/a")
 C.montage_debrid = lambda *a, **k: ""
 verif("M2 : montage sain : rien de « non jugé », le rapport ne parle pas du montage", R.get("montage_debrid") == {"disponible": True, "raison": "", "fiches_non_jugees": 0}
       and "montage AllDebrid" not in t)
+# kodi-coherence-series-20261229 : séries en lien de dossier (Trident -> pool) et fichiers de plusieurs épisodes
+pe = R["perimetres"]["series"]
+verif("séries : 3 fiches sur 2 fichiers (un fichier de deux épisodes), les fichiers Kodi se comptent à part",
+      pe["fiches_kodi"] == 3 and pe["fichiers_kodi"] == 2 and pe["fichiers_station"] == 4, pe)
+verif("séries : la ligne du rapport dit sur combien de fichiers portent les fiches",
+      "4 fichiers sur la station, 3 fiches Kodi sur 2 fichiers (1 fiche de plus pour les fichiers de plusieurs épisodes)" in t, t.split("\n")[2:6])
+verif("films : autant de fiches que de fichiers, la ligne reste simple", any(l.strip().startswith("films ") and l.endswith("fiches Kodi") for l in t.split("\n")), t.split("\n")[2:6])
+S2 = D + "/series2/"; POOL = D + "/pool-series/"
+PER2 = [("smb://st/series2/", S2, "series2", "serie", [D + "/series2"], None)]
+ecrire(S2 + "Serie B/Season 01/Serie B - S01E01 - Un.mkv")
+ecrire(POOL + "Serie C/Season 01/Serie C - S01E01 - Un.mkv"); ecrire(POOL + "Serie C/Season 01/Serie C - S01E02 - Deux.mkv")
+ecrire(POOL + "Serie C/Season 02/Serie C - S02E01-E02 - Double.mkv"); ecrire(POOL + "Serie C/Season 02/Serie C - S02E03 - Pas dans Kodi.mkv")
+ecrire(POOL + "Serie C/Extras/coulisses.mkv")
+os.symlink(POOL + "Serie C", S2 + "Serie C")                                     # série déplacée sur le pool, lien de dossier laissé à sa place
+os.symlink(POOL + "Serie C", S2 + "Serie C bis")                                 # deuxième lien vers le même dossier : parcouru une seule fois
+os.symlink(S2.rstrip("/"), S2 + "Serie B/Season 01/boucle")                      # boucle de liens : jamais suivie
+os.symlink(POOL + "Serie Partie", S2 + "Serie Partie")                           # lien de dossier sans cible
+ep = lambda i, sh, sa, e, f: {"episodeid": i, "tvshowid": sh, "season": sa, "episode": e, "title": "Titre", "label": "x", "plot": "Un résumé.", "file": "smb://st/series2/" + f}
+REL2 = {"tvshows": {"tvshows": [{"tvshowid": 1, "title": "Série B"}, {"tvshowid": 2, "title": "Série C"}]}, "episodes": {"episodes": [
+    ep(1, 1, 1, 1, "Serie B/Season 01/Serie B - S01E01 - Un.mkv"), ep(2, 2, 1, 1, "Serie C/Season 01/Serie C - S01E01 - Un.mkv"),
+    ep(3, 2, 1, 2, "Serie C/Season 01/Serie C - S01E02 - Deux.mkv"), ep(4, 2, 2, 1, "Serie C/Season 02/Serie C - S02E01-E02 - Double.mkv"),
+    ep(5, 2, 2, 2, "Serie C/Season 02/Serie C - S02E01-E02 - Double.mkv")]}}
+R3 = C.analyser(REL2, PER2, 0)
+p3 = R3["perimetres"]["series2"]
+verif("lien de dossier : les fichiers de la série déplacée sont comptés, sous le chemin que Kodi connaît (5 fichiers, 5 fiches sur 4 fichiers)",
+      p3["fichiers_station"] == 5 and p3["fiches_kodi"] == 5 and p3["fichiers_kodi"] == 4 and p3["dossiers_lies"] == 1, p3)
+verif("lien de dossier : le fichier absent de Kodi y est cherché aussi ; bonus du dossier lié ignorés",
+      [x["fichier"] for x in R3["absents_de_kodi"]["fichiers"]] == ["Serie C/Season 02/Serie C - S02E03 - Pas dans Kodi.mkv"], R3["absents_de_kodi"]["fichiers"])
+verif("lien de dossier : aucune fiche dite périmée", R3["fiches_perimees"]["nombre"] == 0, R3["fiches_perimees"])
+verif("boucle et deuxième lien vers le même dossier : non suivis, comptés", p3["dossiers_lies_non_suivis"] == 2, p3)
+verif("lien de dossier sans cible : signalé, jamais « tout a disparu »", p3["liens_de_dossier_morts"] == ["Serie Partie"]
+      and "lien sans cible" in C.texte(R3) and "Serie Partie" in C.texte(R3), (p3, C.texte(R3)))
+verif("la ligne du rapport : station et fichiers Kodi se comparent (5 et 4, 1 absent), dossier lié annoncé",
+      "5 fichiers sur la station, 5 fiches Kodi sur 4 fichiers (1 fiche de plus pour les fichiers de plusieurs épisodes) ; 1 dossier lié suivi" in C.texte(R3), C.texte(R3))
+os.makedirs(D + "/debrid/alldebrid/Serie D"); ecrire(D + "/debrid/alldebrid/Serie D/Serie D - S01E01 - Un.mkv")
+os.symlink(D + "/debrid/alldebrid/Serie D", S2 + "Serie D")                      # dossier lié au débrideur
+n_sain = C.analyser(REL2, PER2, 0, debrid="")["perimetres"]["series2"]
+n_tombe = C.analyser(REL2, PER2, 0, debrid="figé")["perimetres"]["series2"]
+verif("dossier lié au débrideur : parcouru si le montage répond, jamais lu s'il ne répond pas",
+      n_sain["fichiers_station"] == 6 and n_sain["dossiers_lies"] == 2 and n_tombe["fichiers_station"] == 5 and n_tombe["dossiers_lies_non_suivis"] == 3, (n_sain, n_tombe))
+os.unlink(S2 + "Serie D")
+os.symlink("/mnt/debrid/alldebrid/Serie D", S2 + "Serie D")                      # même lien, vu du conteneur : sans cible sur l'hôte
+n_tombe = C.analyser(REL2, PER2, 0, debrid="figé")["perimetres"]["series2"]
+verif("dossier lié au débrideur vu du conteneur, montage tombé : non jugé, pas dit mort",
+      n_tombe["liens_de_dossier_morts"] == ["Serie Partie"] and n_tombe["dossiers_lies_non_suivis"] == 3, n_tombe)
+os.unlink(S2 + "Serie D")
 # relevé : gardes
 k = Kodi(); lc.kodi_rpc = k
 ecrire(VERROU, "autre 2026 pid 1\n")

@@ -3,7 +3,8 @@
    1. profil Enfants : hors des heures, ou après le dernier épisode, la page affiche « C'est fini pour aujourd'hui » à la place des boutons
       pour lire (TV et téléphone) ; un toucher qui passerait quand même reçoit la même phrase ; la box n'est jamais commandée d'ici ;
    2. profil adulte : ligne « Heures des enfants » dans la feuille du profil (pastille en haut à droite) -> feuille de réglage.
-   Lecture de l'état : au chargement, au retour dans l'application, à l'heure du prochain changement et toutes les 5 min quand la page est visible.
+   Lecture de l'état : au chargement, au retour dans l'application, à l'heure du prochain changement, et au premier geste quand la dernière
+   lecture a plus de 5 min. Rien au repos (29/12) : aucun minuteur de fond, rien quand la page est masquée ; après un échec, les essais s'espacent.
    Un bloc n'est réécrit que si son contenu change (leçon du 25/12). */
 (function(){
 "use strict";
@@ -30,16 +31,22 @@ body.enfants.he-repos #d-principal::before{content:var(--he-dit,"C'est fini pour
 let V=null;try{V=JSON.parse(LS.get("he-etat")||"null")}catch(e){}
 const bon=d=>d&&d.ok===true&&typeof d.permis==="boolean"&&d.plage&&d.encore?d:null;
 V=bon(V);
-let LU=0,MINUT=0,CHG=0;
+let LU=0,MINUT=0,CHG=0,ECHECS=0;
+/* heure du changement passée et pas de réponse neuve (hors connexion, serveur muet) : 1, 2, 4… minutes entre deux essais, 30 au plus */
+const recul=()=>Math.min(1800000,60000*2**Math.min(ECHECS,5));
+const passee=()=>!!(V&&V.bascule&&Date.now()/1000>=V.bascule);
 async function lire(vieux=0){
-  if(Date.now()-LU<vieux)return;LU=Date.now();
-  try{const r=await fetch(URL_,{credentials:"same-origin",cache:"no-store"});if(!r.ok)return;const d=bon(await r.json());if(!d)return;V=d;LS.set("he-etat",JSON.stringify(d));tout()}catch(e){}   /* hors connexion : le dernier état connu reste */
+  if(document.hidden||Date.now()-LU<vieux)return;LU=Date.now();
+  let ok=false;
+  try{const r=await fetch(URL_,{credentials:"same-origin",cache:"no-store"});if(r.ok){const d=bon(await r.json());if(d){ok=true;V=d;LS.set("he-etat",JSON.stringify(d))}}}catch(e){}   /* hors connexion : le dernier état connu reste */
+  if(ok&&!passee())ECHECS=0;else if(passee())ECHECS++;
+  if(ok)tout();else if(passee())minuterie();
 }
 /* état à l'instant : la dernière réponse, corrigée par l'heure du prochain changement (sans attendre le serveur) */
 function maintenant(){
   if(!V)return {permis:true,titre:"",message:"",dernier:false};
-  const passe=V.bascule&&Date.now()/1000>=V.bascule;
-  if(passe&&!CHG){CHG=1;setTimeout(()=>{CHG=0;lire()},800)}
+  const passe=passee();
+  if(passe&&!CHG&&!ECHECS&&!document.hidden){CHG=1;setTimeout(()=>{CHG=0;lire(30000)},800)}   /* une fois, à l'heure dite ; ensuite c'est la minuterie, espacée */
   if(!passe)return {permis:V.permis,titre:V.titre||"",message:V.message||"",dernier:!!(V.encore&&V.encore.dernier)};
   return V.permis?{permis:false,titre:"C'est fini pour aujourd'hui",message:"La télé revient demain.",dernier:false}:{permis:true,titre:"",message:"",dernier:false};   /* l'heure a tourné : la réponse suit */
 }
@@ -50,7 +57,7 @@ function bandeau(){
   let b=document.getElementById("he-bandeau");
   const m=maintenant(),rien=!enf()||m.permis&&!m.dernier;
   const h=rien?"":m.permis?`${I("moon")}<div><b>${F(m.message)}</b></div>`:`${I("moon")}<div><b>${F(m.titre)}</b><span>${F(m.message)}</span></div>`;
-  if(!b){if(!h)return;b=document.createElement("div");b.id="he-bandeau";b.setAttribute("role","status")}
+  if(!b){if(!h){minuterie();return}b=document.createElement("div");b.id="he-bandeau";b.setAttribute("role","status")}
   /* place : sous « À la une » de l'accueil (l'image passe sous l'en-tête : au-dessus, le bandeau serait couvert) ; sinon au-dessus de la page */
   const une=$("#vue-accueil #d-une");
   if(une){if(b.previousElementSibling!==une)une.after(b)}else if(!b.isConnected){const mn=$("main");if(!mn)return;mn.before(b)}
@@ -63,10 +70,11 @@ function bandeau(){
   minuterie();
 }
 function minuterie(){
-  clearTimeout(MINUT);if(!enf()||!V||!V.bascule)return;
-  const r=V.bascule*1000-Date.now(),ms=r>0?Math.min(6*3600e3,r+1500):60000;   /* déjà passée (hors connexion) : une minute */
-  MINUT=setTimeout(()=>{bandeau();lire()},ms);
+  clearTimeout(MINUT);if(!enf()||!V||!V.bascule||document.hidden)return;   /* page masquée : rien d'armé, visibilitychange reprend */
+  const r=V.bascule*1000-Date.now(),ms=r>0?Math.min(6*3600e3,r+1500):recul();   /* déjà passée (hors connexion) : une minute, puis de plus en plus espacé */
+  MINUT=setTimeout(()=>{if(document.hidden)return;if(passee()&&ECHECS){lire();return}bandeau();lire(30000)},ms);
 }
+document.addEventListener("visibilitychange",()=>{if(document.hidden){clearTimeout(MINUT);return}if(!enf())return;ECHECS=0;bandeau();lire(passee()?30000:300000)});
 /* un toucher qui passerait quand même (bouton redessiné, menu) : la même phrase, rien n'est lancé */
 document.addEventListener("click",e=>{
   if(!enf()||maintenant().permis)return;
@@ -95,6 +103,6 @@ window.heuresEnfantsInterne={get V(){return V},poser(d){V=d;LS.set("he-etat",JSO
 
 function tout(){bandeau();if($("#he-feuille[open]")&&window.heuresEnfantsRendre)window.heuresEnfantsRendre()}
 document.addEventListener("retour-app",()=>lire(30000));
-if(enf()){bandeau();setTimeout(()=>lire(),600);setTimeout(bandeau,3500);   /* « À la une » arrive après le premier dessin : le bandeau passe dessous */
-  setInterval(()=>{if(document.visibilityState==="visible")lire(240000)},300000)}
+if(enf()){bandeau();setTimeout(()=>lire(),600);setTimeout(bandeau,3500)}   /* « À la une » arrive après le premier dessin : le bandeau passe dessous */
+["pointerdown","keydown"].forEach(t=>addEventListener(t,()=>{if(enf()&&Date.now()-LU>300000)lire()},{capture:true,passive:true}));
 })();

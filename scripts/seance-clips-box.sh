@@ -30,7 +30,7 @@ SSHO=(-o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new -o UserKnownHostsF
 rs() { env SSH_ASKPASS="$TMP/ask" SSH_ASKPASS_REQUIRE=force ssh "${SSHO[@]}" root@"$H" "$@"; }
 rcp() { env SSH_ASKPASS="$TMP/ask" SSH_ASKPASS_REQUIRE=force scp -O -q "${SSHO[@]}" "$@"; }
 q() { printf '%q' "$1"; }
-[[ $(rs hostname </dev/null) == CoreELEC ]] && rs 'grep -q "^NAME=\"CoreELEC\"" /etc/os-release' </dev/null || die "hôte $H : pas la box CoreELEC"
+[[ $(rs hostname </dev/null) == CoreELEC ]] && rs 'grep -q "^ID=\"coreelec\"" /etc/os-release' </dev/null || die "hôte $H : pas la box CoreELEC"
 echo "box $H (CoreELEC confirmée) ; destination $DEST"
 
 sans_lecture() {   # M-13 : aussi avant --retour

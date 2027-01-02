@@ -1,0 +1,12 @@
+service.reperes.saut (Stack-Media). Licence de l'add-on : GPL-3.0-or-later (addon.xml), texte complet dans LICENSE.
+
+1. Code repris de l'extension Moonlight (plugin.video.moonlight), de Skolven, sous GPL-2.0-or-later, avec son accord
+   (relayé le 30/12/2026). « or later » permet de l'intégrer à un ensemble GPL-3.0 ; le texte de la GPL version 2 est dans
+   docs/licences/GPL-2.0.txt du dépôt public.
+   - resources/lib/note_fin.py : d'après lum/marks.py (Moonlight 4.1.1), « Ton avis ? » à la fin d'un film.
+   - resources/lib/saut.py, scenes_sures() : d'après lum/follow.py, Session.ending (Moonlight 4.4.0, commit 95dacb0),
+     fenêtres du bouton « Aller à la scène » (lot A, 30/12/2026).
+   - resources/lib/coupure.py : d'après lum/stats.py, classe Recorder, et lum/kodi.py, store (Moonlight 4.4.0, commit 95dacb0),
+     position rendue après une coupure de courant (lot B, 30/12/2026).
+   Côté station, scripts/reperes/reperes_lib.py et scripts/reperes/mkv_index.py contiennent aussi du code repris (Moonlight 4.4.0, commit 95dacb0), signalé
+   par leurs en-têtes SPDX.

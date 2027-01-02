@@ -22,6 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(1, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import fonctions_commun as F  # noqa: E402
 import corbeille_delai as CD  # noqa: E402
+import lib_commun as lc  # noqa: E402
 
 LIB = os.environ.get("FONCTIONS_LIB", "/srv/media/library")
 TRIDENT = os.environ.get("FONCTIONS_TRIDENT", "/srv/media/trident")
@@ -112,11 +113,11 @@ def fichiers_pile():
             h = hote(ef.get("path"))
             if not h:
                 continue
-            o = reel(h)
+            o = reel(lc.chemin_lisible(h))      # chemins-conteneur-hote-20261229 : série déplacée sur le pool, mesurée aussi sans le lien /data/library de la station
             if o is None:
                 continue
             # une série déplacée vers le WD garde son chemin Trident (lien de dossier) : la place est comptée sur le WD
-            disque = "trident" if h.startswith(TRIDENT) and not os.path.realpath(h).startswith(LIB) else "wd"
+            disque = "trident" if h.startswith(TRIDENT) and not lc.chemin_reel(h).startswith(LIB) else "wd"
             out.append((disque, typ, o, (ef.get("dateAdded") or "")[:10], o == 0))
     return out
 

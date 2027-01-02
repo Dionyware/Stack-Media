@@ -96,7 +96,7 @@ def coreelec():
                             '-o', 'LogLevel=ERROR', f'root@{HOTE}', 'hostname; cat /etc/os-release'],
                            env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
         lignes = r.stdout.splitlines()
-        return bool(lignes) and lignes[0] == 'CoreELEC' and 'NAME="CoreELEC"' in r.stdout and '21.3' in r.stdout
+        return bool(lignes) and lignes[0] == 'CoreELEC' and '\nID="coreelec"' in r.stdout and '21.3' in r.stdout
     finally:
         subprocess.run(['rm', '-rf', d])
 

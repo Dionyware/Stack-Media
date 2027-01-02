@@ -30,7 +30,7 @@ rssh() { SSH_ASKPASS=$TMP/ap SSH_ASKPASS_REQUIRE=force ssh -o ConnectTimeout=8 -
   -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 -o LogLevel=ERROR -o ControlMaster=auto -o "ControlPath=$TMP/cm" -o ControlPersist=120 root@"$H" "$@"; }
 rpc() { curl -s -m 15 -K "$TMP/curl" -H 'Content-Type: application/json' -d "$1" "http://$H:8080/jsonrpc" || true; }
 die() { echo "ERREUR : $*" >&2; exit 1; }
-[[ $(rssh hostname </dev/null) == CoreELEC ]] && rssh 'grep -qi "^NAME=\"CoreELEC\"" /etc/os-release' </dev/null || die "cible non CoreELEC"
+[[ $(rssh hostname </dev/null) == CoreELEC ]] && rssh 'grep -qi "^ID=\"coreelec\"" /etc/os-release' </dev/null || die "cible non CoreELEC"
 PROFILS=(/storage/.kodi/userdata/profiles/home/guisettings.xml /storage/.kodi/userdata/profiles/enfants/guisettings.xml)
 
 # Édition Python sur la station (fichier rapatrié), mode 3840x2160 @ 23.98 seulement.

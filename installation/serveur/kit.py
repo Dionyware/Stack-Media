@@ -1078,8 +1078,8 @@ def regler_bazarr(a):
              "settings-sonarr-ip": "sonarr", "settings-sonarr-port": "8989", "settings-sonarr-apikey": a["SONARR_API_KEY"], "settings-sonarr-base_url": "",
              "settings-general-serie_default_enabled": "true", "settings-general-serie_default_profile": "2",
              "settings-general-movie_default_enabled": "true", "settings-general-movie_default_profile": "2",
-             # fournisseurs gratuits sans compte (ceux de l'origine, moins OpenSubtitles qui exige un compte)
-             "settings-general-enabled_providers": ["gestdown", "yifysubtitles", "subf2m", "soustitreseu", "subsynchro"],
+             # fournisseurs gratuits sans compte (ceux de l'origine, moins OpenSubtitles qui exige un compte ; subvault = gestdown, renommé en 1.6.3)
+             "settings-general-enabled_providers": ["subvault", "yifysubtitles", "subf2m", "soustitreseu", "subsynchro"],
              "languages-enabled": sorted({l1} | ({l2} if l2 else set())), "languages-profiles": json.dumps(profils)}
     http("http://127.0.0.1:6767/api/system/settings", "POST", forme=forme, entetes=h, delai=60)
     s = http("http://127.0.0.1:6767/api/system/settings", entetes=h)[1]
@@ -1283,6 +1283,11 @@ PROPRES_STATION = {
     "media-journal-archive.timer": "journal système en mémoire de la station d'origine",
     "media-journal-archive-arret.service": "journal système en mémoire de la station d'origine",
     "media-kodi-biblio.timer": "bibliothèque Kodi par événement : chemins des disques d'archives de la station",
+    "media-kodi-scans.timer": "demandes de scan Kodi ciblé (kodi-scans-demandes-20261230) : suit les disques de contenu de la station d'origine et leur registre, pas encore essayé ailleurs",
+    "media-kodi-scans.path": "demandes de scan Kodi ciblé (kodi-scans-demandes-20261230) : suit les disques de contenu de la station d'origine et leur registre, pas encore essayé ailleurs",
+    # disques-evenements-20261230 (30/12/2026) : réaction aux disques branchés ou retirés (registre, vitrine, quarantaine)
+    "media-disques-evenements.timer": "réaction aux disques branchés ou retirés (disques-evenements-20261230) : posée par scripts/disques-evenements-installer.sh --appliquer, sur accord, jamais par le kit ; suit le registre des disques de la station d'origine, pas encore essayée ailleurs",
+    "media-disques-evenements.service": "réaction aux disques branchés ou retirés (disques-evenements-20261230) : tirée par la règle udev et la minuterie, même installateur, jamais par le kit",
     "media-kodi-rattrapage.timer": "rattrapage Kodi : chemins des disques d'archives de la station",
     "media-arrivee-disques.timer": "dossier d'arrivée des copies personnelles : chemins des disques de la station",
     "media-arrivee-identifier.service": "reconnaissance et contrôle des copies personnelles (disques-numerises-20261228) : tirée par media-arrivee-disques, va avec elle",

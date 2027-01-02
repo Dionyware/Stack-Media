@@ -196,7 +196,7 @@ python3 -I -c 'import sqlite3, zipfile, tarfile' || die "python3 du serveur sans
 ouvrir_ssh
 avertir_mdp_usine
 rssh "cat '$R/etc/os-release'" </dev/null > "$TMP/os-release" 2>/dev/null || die "lecture de /etc/os-release impossible"
-grep -q '^NAME="CoreELEC"' "$TMP/os-release" || die "la machine $H n'est pas une box CoreELEC ($(head -1 "$TMP/os-release"))"
+grep -q '^ID="coreelec"' "$TMP/os-release" || die "la machine $H n'est pas une box CoreELEC ($(head -1 "$TMP/os-release"))"
 VERSION=$(sed -n 's/^VERSION="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$TMP/os-release")
 info "système : CoreELEC $VERSION"
 case "$VERSION" in 21.*) ok "CoreELEC 21 (Kodi 21 « Omega ») : version prévue par le kit" ;;

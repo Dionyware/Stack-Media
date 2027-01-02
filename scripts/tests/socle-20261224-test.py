@@ -50,12 +50,12 @@ def essai_liens_compat(t):
     os.unlink(t + "/data/library")
     cn.R.clear()
     cn.liens_compat(ser)
-    ok(not cn.R[-1]["ok"] and "absent" in cn.R[-1]["detail"], "lien /data/library absent signalé")
+    ok(not cn.R[-2]["ok"] and "absent" in cn.R[-2]["detail"] and not cn.R[-2]["grave"], "lien /data/library absent signalé, « à voir » (jamais une anomalie)")
     os.symlink(pool, t + "/data/library")
     open(t + "/inst.conf", "a").write("# modifié\n")
     cn.R.clear()
     cn.liens_compat(ser)
-    ok(not cn.R[-1]["ok"] and "différent du dépôt" in cn.R[-1]["detail"], "tmpfiles.d différent du dépôt signalé")
+    ok(not cn.R[-2]["ok"] and "différent du dépôt" in cn.R[-2]["detail"] and not cn.R[-2]["grave"] and cn.R[-1]["ok"], "tmpfiles.d différent du dépôt signalé, « à voir »")
     ok(open(PILE + "/scripts/media-liens-compat.tmpfiles.conf").read().count("\nL ") == 2, "fichier tmpfiles.d du dépôt : deux liens déclarés")
 
 

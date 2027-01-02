@@ -18,6 +18,7 @@ temporaire (/srv/media-stack remplacé par le dossier d'essai) ; secrets factice
 8. (audits-20261227) trident_lib.verrou_prendre / verrou_rendre : pid écrit, jamais périmé tant que le porteur vit, remise ratée journalisée.
 9. (audits-20261227) pause d'absence : af3-patchs.sh (code 75, aucune connexion) ; box-restauration-test.py --kodi (comparaison sautée).
 10. (audits-20261227) kodi-scan-cible.py : verrou absent / d'un autre / soirée, lecture, Kodi muet, pause d'absence = refus ; verrou du parent + box libre = scan.
+    (trident-ranger-genres-20261229) mode « series » : cas nominal (code 0, dossiers du manifeste de renommage), scan précédent actif (code 1 et liste), refus à 03:00.
 11. (audits-20261227) reperes-calcul.py, kodi-ecran-noir.py, box-restauration-test.py passent par lib_commun.kodi_rpc (faux Kodi HTTP local).
 usage : python3 -I kodi-verrous-test.py"""
 import multiprocessing, os, re, shutil, signal, stat, subprocess, sys, tempfile, time
@@ -435,7 +436,7 @@ verif("af3-patchs.sh : syntaxe bash", rc == 0)
 # =====================================================================================================================================
 # audits-20261227 : faux Kodi HTTP (JSON-RPC) commun aux sections 7 à 11 ; écoute 127.0.0.1 seulement, jamais la box
 import http.server, json, socketserver, threading
-FKH = {"etat": "libre", "appels": []}
+FKH = {"etat": "libre", "appels": [], "dossiers": []}   # dossiers : paramètre « directory » de chaque VideoLibrary.Scan reçu
 
 
 class _FauxKodi(http.server.BaseHTTPRequestHandler):
@@ -446,11 +447,13 @@ class _FauxKodi(http.server.BaseHTTPRequestHandler):
         corps = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
         m = corps.get("method", "")
         FKH["appels"].append(m)
+        if m == "VideoLibrary.Scan":
+            FKH["dossiers"].append((corps.get("params") or {}).get("directory"))
         if FKH["etat"] == "muet":
             self.send_response(503); self.end_headers(); return
         r = {"Player.GetActivePlayers": [{"playerid": 1, "type": "video"}] if FKH["etat"] == "lecture" else [],
              "Player.GetProperties": {"speed": 1}, "JSONRPC.Ping": "pong",
-             "XBMC.GetInfoBooleans": {"Library.IsScanningVideo": False},
+             "XBMC.GetInfoBooleans": {"Library.IsScanningVideo": FKH["etat"] == "scan-actif" or (FKH["etat"] == "scan-sans-fin" and "VideoLibrary.Scan" in FKH["appels"])},
              "VideoLibrary.GetMovies": {"limits": {"total": 42}}, "VideoLibrary.GetEpisodes": {"limits": {"total": 420}},
              "VideoLibrary.Scan": "OK"}.get(m, "OK")
         b = json.dumps({"id": 1, "jsonrpc": "2.0", "result": r}).encode()
@@ -472,6 +475,7 @@ ABS = T + "/absente-essai"                     # interrupteur d'absence des essa
 def fk(e):
     FKH["etat"] = e
     FKH["appels"].clear()
+    FKH["dossiers"].clear()
 
 
 def py(code, env=None, args=(), timeout=60):
@@ -495,7 +499,7 @@ copier("garde-kodi.sh")
 F = T + "/faux-box"                            # racine du faux hôte : jamais la vraie box
 for d in ("bin", "run", "etc", "storage/.kodi/userdata", "storage/.kodi/addons", "storage/.config", "storage/.kit-maison"):
     os.makedirs(F + "/" + d, exist_ok=True)
-ecrire(F + "/etc/os-release", 'NAME="CoreELEC"\nVERSION="21.3-Omega (FAUX)"\n', 0o644)
+ecrire(F + "/etc/os-release", 'NAME="CoreELEC"\nID="coreelec"\nVERSION="21.3-Omega (FAUX)"\n', 0o644)
 ecrire(F + "/bin/pidof", "#!/bin/sh\n[ \"$1\" = kodi.bin ] && [ -f %s/run/kodi-actif ]\n" % F)
 ecrire(F + "/bin/systemctl", "#!/bin/sh\necho \"$*\" >> %(f)s/run/journal-kodi\ncase \"$1\" in\n stop) cp %(v)s %(vu)s 2>/dev/null || : > %(vu)s; rm -f %(f)s/run/kodi-actif ;;\n"
        " start) : > %(f)s/run/kodi-actif ;;\nesac\nexit 0\n" % {"f": F, "v": F + "/KODI-VERROU", "vu": VU})
@@ -657,7 +661,8 @@ print("10. kodi-scan-cible.py : verrou exigé et contrôlé, lecture vérifiée 
 copier("kodi_verrou.py"); copier("trident/kodi-scan-cible.py")
 os.makedirs(P + "/plan/trident", exist_ok=True)
 ecrire(P + "/plan/trident/manifeste-films.jsonl", json.dumps({"nouveau": "Films/Essai (2020)/Essai.mkv"}) + "\n", 0o644)
-ENV_SC = {"KIT_SECRETS": P + "/secrets", "KIT_KODI_HOTE": "127.0.0.1:%d" % FPORT, "KODI_VERROU_CHEMIN": VERROU}
+ENV_SC = {"KIT_SECRETS": P + "/secrets", "KIT_KODI_HOTE": "127.0.0.1:%d" % FPORT, "KODI_VERROU_CHEMIN": VERROU,
+          "KODI_SCAN_HEURE": "14:00", "KODI_SCAN_ATTENTE_S": "1", "KODI_SCAN_PAS_S": "0.2"}   # heure imposée : l'essai passe aussi la nuit
 ecrire(P + "/secrets/media.env", "COREELEC_HOST=127.0.0.9\nCOREELEC_PASSWORD=FauxMdpEssai\n", 0o600)
 
 
@@ -678,6 +683,50 @@ for nom, v, e, motif in (("verrou absent", None, "libre", "KODI-VERROU absent"),
     verif("scan-cible, %s : refus code 75, aucun scan" % nom, rc == 75 and motif in out and "VideoLibrary.Scan" not in FKH["appels"], (rc, out, FKH["appels"]))
 rc, out = sc(MOI, "libre")
 verif("scan-cible, verrou tenu par l'appelant (parent) et box libre : scan lancé", rc == 0 and "VideoLibrary.Scan" in FKH["appels"], (rc, out))
+verif("scan-cible films, tout confirmé : « scans confirmés : 1 / 1 »", "scans confirmés : 1 / 1" in out and "INCOMPLET" not in out, out)
+# trident-ranger-genres-20261229 (retour de la session de la box) : plus de code 0 sur un scan incomplet, plage 02:30-04:45 refusée
+rc, out = sc(MOI, "scan-actif")
+verif("scan-cible films, (b) scan précédent toujours actif : code 1, aucun scan lancé, dossier listé non confirmé",
+      rc == 1 and "VideoLibrary.Scan" not in FKH["appels"] and "scan précédent toujours actif" in out and "INCOMPLET : 1 dossier(s) non confirmé(s) : films/Essai (2020)/" in out, (rc, out, FKH["appels"]))
+rc, out = sc(MOI, "scan-sans-fin")
+verif("scan-cible films, (c) attente de fin de scan expirée : code 1, le dossier n'est pas compté confirmé",
+      rc == 1 and FKH["appels"].count("VideoLibrary.Scan") == 1 and "fin non confirmée" in out and "scans confirmés : 0 / 1" in out and "INCOMPLET : 1 dossier(s)" in out, (rc, out, FKH["appels"]))
+for h in ("02:30", "04:45"):
+    ENV_SC["KODI_SCAN_HEURE"] = h
+    rc, out = sc(MOI, "libre")
+    verif("scan-cible films à %s : refus code 75, AUCUNE requête" % h, rc == 75 and "02:30 et 04:45" in out and FKH["appels"] == [], (rc, out, FKH["appels"]))
+ENV_SC["KODI_SCAN_HEURE"] = "04:46"
+rc, out = sc(MOI, "libre")
+verif("scan-cible films à 04:46 : scan lancé", rc == 0 and "VideoLibrary.Scan" in FKH["appels"], (rc, out))
+ENV_SC["KODI_SCAN_HEURE"] = "14:00"
+# mode « series » (trident-ranger-genres-20261229) : il passe par la même fonction scanner() que films et lot, mais n'avait pas d'essai propre.
+# Manifeste de renommage inventé : deux séries à scanner (l'une sur deux lignes : un seul scan), une ligne d'avant la date de départ par
+# défaut (2026-12-13T16:55:00) et une ligne sans « nouveau », toutes deux ignorées.
+SER = "smb://10.0.0.10/trident/series/"
+ecrire(P + "/plan/trident/manifeste-series-renommage.jsonl", "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in (
+    {"date": "2026-12-01T10:00:00", "nouveau": "Série Trop Ancienne (2001)/Saison 01/Série Trop Ancienne - S01E01.mkv"},
+    {"date": "2026-12-14T09:00:00", "nouveau": "Les Phares d'Essai (2019)/Saison 01/Les Phares d'Essai - S01E01.mkv"},
+    {"date": "2026-12-14T09:00:05", "nouveau": "Les Phares d'Essai (2019)/Saison 01/Les Phares d'Essai - S01E02.mkv"},
+    {"date": "2026-12-15T09:00:00", "ancien": "Série Sans Suite/ep.mkv"},
+    {"date": "2026-12-20T18:30:00", "nouveau": "Brume Inventée (2022)/Saison 02/Brume Inventée - S02E01.mkv"})), 0o644)
+rc, out = sc(MOI, "libre", "series")
+verif("scan-cible series, cas nominal : code 0, « scans confirmés : 2 / 2 », rien d'incomplet",
+      rc == 0 and "2 dossiers" in out and "scans confirmés : 2 / 2" in out and "INCOMPLET" not in out and "NON " not in out, (rc, out, FKH["appels"]))
+verif("scan-cible series, cas nominal : un scan par série du manifeste, dans l'ordre, ligne ancienne et ligne sans « nouveau » ignorées",
+      FKH["dossiers"] == [SER + "Les Phares d'Essai (2019)/", SER + "Brume Inventée (2022)/"], FKH["dossiers"])
+rc, out = sc(MOI, "libre", "series", "2026-12-20T00:00:00")
+verif("scan-cible series avec date de départ : seule la série renommée depuis est scannée (code 0)",
+      rc == 0 and FKH["dossiers"] == [SER + "Brume Inventée (2022)/"] and "scans confirmés : 1 / 1" in out, (rc, out, FKH["dossiers"]))
+rc, out = sc(MOI, "scan-actif", "series")
+verif("scan-cible series, (b) scan précédent toujours actif : code 1, aucun scan lancé, les deux séries listées non confirmées",
+      rc == 1 and FKH["dossiers"] == [] and "VideoLibrary.Scan" not in FKH["appels"] and out.count("non lancé : scan précédent toujours actif") == 2
+      and "scans confirmés : 0 / 2" in out
+      and "INCOMPLET : 2 dossier(s) non confirmé(s) : series/Les Phares d'Essai (2019)/ | series/Brume Inventée (2022)/" in out, (rc, out, FKH["appels"]))
+ENV_SC["KODI_SCAN_HEURE"] = "03:00"
+rc, out = sc(MOI, "libre", "series")
+verif("scan-cible series à 03:00 : refus code 75, AUCUNE requête", rc == 75 and "il est 03:00" in out and "02:30 et 04:45" in out and FKH["appels"] == [],
+      (rc, out, FKH["appels"]))
+ENV_SC["KODI_SCAN_HEURE"] = "14:00"
 rc, out = sc("jmorin manuel 2026-12-27", "libre")
 verif("scan-cible, verrou posé à la main sans pid : accepté (porteur humain)", rc == 0 and "VideoLibrary.Scan" in FKH["appels"], (rc, out))
 rc, out = sc(None, "libre", "ping")

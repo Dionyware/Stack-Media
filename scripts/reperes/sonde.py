@@ -10,6 +10,8 @@ Commandes :
   info   F                          ffprobe : durée, débit, chapitres, flux (lit l'en-tête seulement)
   audio  F DEBUT DUREE DEBIT_MAX    PCM s16le mono 8000 Hz de [DEBUT, DEBUT+DUREE] ; DEBIT_MAX = plafond de lecture en octets/s (0 = aucun ; frein SIGSTOP/SIGCONT)
   images F W H PRECIS T1,T2,...     images gris W x H (rawvideo) à chaque instant ; PRECIS=0 : image clé la plus proche (rapide)
+  cues   F                          heures des répliques de chaque piste de sous-titres, lues dans l'index Matroska seulement
+                                    (mkv_index.py, repris de Moonlight, GPL-2.0-or-later ; lot A « scène cachée », 30/12/2026)
 Octets lus = rchar de /proc/<pid>/io de ffmpeg relevé toutes les 50 ms (mesure par défaut de quelques Ko au plus)."""
 import json, os, signal, subprocess, sys, threading, time
 
@@ -100,7 +102,22 @@ def images(f, w, h, precis, instants):
     sys.stderr.write("\n" + json.dumps({"octets": total, "code": 0, "ok": ok}) + "\n")
 
 
+def cues(f):
+    """Index Matroska seulement (en-tête + Cues) : aucune image ni aucun son n'est décodé ; octets lus comptés par le lecteur."""
+    sys.path.insert(0, "/")                       # mkv_index.py est monté à côté de sonde.py, en lecture seule
+    import mkv_index
+    try:
+        pistes, lu = mkv_index.lire_fichier(f)
+        code, err = 0, ""
+    except OSError as e:
+        pistes, lu, code, err = [], 0, 1, type(e).__name__
+    sys.stdout.write(json.dumps(pistes))
+    sys.stderr.write("\n" + json.dumps({"octets": lu, "code": code, "erreur": err}) + "\n")
+
+
 def main(a):
+    if a[0] == "cues":
+        return cues(a[1])
     if a[0] == "info":
         return info(a[1])
     if a[0] == "audio":

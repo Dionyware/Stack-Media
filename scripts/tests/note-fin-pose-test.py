@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory(prefix="note-pose-") as T:
     P.AD, P.BOX, P.ST, P.VERROU = A, B + "/copie-%s", T + "/st/%s", T + "/VERROU"
     S = type("S", (), dict(joueurs=[], repos=True, casse=None, vrai_os=True, bascules=[]))
     def rssh(cmd, entree=None):
-        if "os-release" in cmd: return b"NAME=CoreELEC" if S.vrai_os else b"NAME=Ubuntu"
+        if "os-release" in cmd: return b'NAME="CoreELEC"\nID="coreelec"\n' if S.vrai_os else b'NAME="Ubuntu"\nID=ubuntu\n'
         if cmd.startswith("kodi-send"): return b""
         if S.casse and S.casse in cmd and "claude-new" in cmd: S.casse = None; raise SystemExit("coupure simulée")
         r = subprocess.run(["sh", "-c", cmd], input=entree or b"", capture_output=True); ok(r.returncode == 0, "commande : %s %s" % (cmd, r.stderr)); return r.stdout

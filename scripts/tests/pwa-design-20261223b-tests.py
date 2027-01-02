@@ -162,8 +162,12 @@ SRV = open(APP + "/serveur.py", encoding="utf-8").read()
 verifier("lot F : bouton principal par état (Demander / Me prévenir / Reprendre / Lire / À venir)", all(x in SRC for x in (
     'prBouton(z,"plus","Demander"', 'prBouton(z,"bell","Me prévenir"', '"Reprendre":"Lire"} S${p.s} É${p.e} sur la TV', 'prBouton(z,"tv","Lire sur la TV"', "<b>À venir</b>")))
 verifier("lot F : « Demander la série » d'un geste, « Seulement la saison N » gardé", "Demander la série (${S.length} saisons)" in SRC and "Seulement la saison" in SRC)
+# 31/12 (session-page) : la règle porte sur la demande de la série (demanderSerie) ; elle relevait tout appel du reste de design.js,
+# dont « Fusionner » du Trident (POST /w/trident/fusion, v100), sans rapport avec la demande d'une série
+_i = SRC.find("async function demanderSerie("); SERIE = SRC[_i:SRC.find("\n}", _i)] if _i >= 0 else ""
+verifier("lot F : demanderSerie trouvée", bool(SERIE))
 verifier("lot F : la série demandée passe par la route existante /w/action (une demande par saison, pas de nouvelle route)",
-         'fetch("/w/action"' in SRC and 'action:"telecharger",type:"tv"' in SRC and not re.search(r'fetch\("/w/(?!action|vus/masquer|pour-toi)', bloc))
+         'fetch("/w/action"' in SRC and 'action:"telecharger",type:"tv"' in SRC and not re.search(r'fetch\("/w/(?!action|vus/masquer|pour-toi)', SERIE))
 verifier("lot F : « Plus d'options » (Garder, version, provenance) et « Sur cet appareil » au-delà de 900 px", 'id="d-plus-opt"' in SRC or 'p.id="d-plus-opt"' in SRC)
 verifier("lot F : feuille de confirmation de la page (options.js et page.html)", "window.confirmerFeuille=confirmerFeuille" in SRC and "if(!confirm(" not in OPTS
          and 'if(a==="demander"&&!confirm(' not in PAGE)

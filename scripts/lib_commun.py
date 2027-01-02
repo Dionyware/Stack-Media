@@ -2,7 +2,7 @@
 """lib_commun.py : fonctions communes de la pile média (audit de cohérence 22/12/2026, proposition 3).
 
 Remplace les copies collées dans une trentaine de scripts : lecture des .env de secrets/, journal horodaté, notification ntfy,
-JSON-RPC de Kodi. Bibliothèque seule (aucune action à l'import, aucune dépendance hors bibliothèque standard).
+JSON-RPC de Kodi. Bibliothèque seule (aucune action à l'import, aucune dépendance hors bibliothèque standard ; PyYAML sert s'il est là).
 Aucun secret n'est jamais affiché ni journalisé par ces fonctions.
 
 Usage depuis un script lancé en `python3 -I` (le dossier du script n'est pas dans sys.path) :
@@ -12,7 +12,7 @@ Usage depuis un script lancé en `python3 -I` (le dossier du script n'est pas da
 
 Tests : python3 -I scripts/tests/test_lib_commun.py
 """
-import base64, datetime, json, os, re, sys, time, urllib.error, urllib.request
+import base64, datetime, errno, json, os, re, sys, time, urllib.error, urllib.request
 
 RACINE = os.environ.get("MEDIA_STACK_RACINE", "/srv/media-stack")
 SECRETS = RACINE + "/secrets"
@@ -235,7 +235,7 @@ def _recents(jeton, topic, categorie, base, duree="10m", timeout=8):
 
 
 # =================================================================================================================================
-# notifs-20261223 : POLITIQUE DES NOTIFICATIONS (jmorin en vacances : le téléphone ne sonne que pour ce qui le concerne).
+# notifs-20261223 : POLITIQUE DES NOTIFICATIONS (le téléphone ne sonne que pour ce qui le concerne).
 # Une seule table, lue de haut en bas (première règle qui correspond au titre, et au texte si un motif de texte est donné).
 # Classe : A = à savoir tout de suite ; B = utile une fois par jour (bilan du matin) ; C = machinerie (jamais sur le téléphone).
 # Modes (de jour / pendant les heures calmes 23:00 -> 07:30 de nuit_calme.py) :
@@ -318,7 +318,7 @@ POLITIQUE = (
 # (motif, mode, phrase simple ; None = phrase d'origine simplifiée). Ligne inconnue = « sonne » (on ne fait jamais taire une alerte inconnue).
 ALERTES_LIGNES = (
     (r"alldebrid expire dans 0 j|premium inactif", "sonne", "Le service de streaming est coupé : les titres en streaming ne se lisent plus."),
-    (r"alldebrid expire dans \d+ j", "journal", None),                                          # jmorin gère l'abonnement lui-même (18/12)
+    (r"alldebrid expire dans \d+ j", "journal", None),                                          # abonnement géré à la main
     (r"^test disque", "journal", None),
     (r"^corbeille radarr", "journal", None),
     (r"copie hors site", "journal", None),
@@ -1154,6 +1154,498 @@ def _principal_unite(args):
     if not unites:
         return 2
     return 0 if any(unite_en_cours(u, comprise) for u in unites) else 3
+
+
+# ------------------------------------------------------------------------------------------------ chemins : conteneur -> station
+# chemins-conteneur-hote-20261229. Sonarr, Radarr, Bazarr et Decypharr écrivent leurs chemins (API, cibles de liens symboliques) tels
+# qu'ILS les voient : /data/library/…, /data/trident/…, /mnt/debrid/… Sur la station ces chemins n'existent pas, sauf par un lien de
+# compatibilité posé à la main (/data/library). La table de traduction est LUE dans compose.yaml (section volumes de chaque service,
+# variables prises dans .env) : rien n'est recopié ici, un montage changé dans compose.yaml est suivi sans toucher aux scripts.
+SERVICES_CHEMINS = ("sonarr", "radarr", "bazarr", "decypharr")   # ordre de priorité : le premier service qui monte une cible gagne
+_CACHE_MONTAGES = {}
+_DEUX_POINTS = re.compile(r":(?![^{}]*\})")       # « source:cible:options », sans couper dans ${VAR:-défaut}
+
+
+def _volumes_texte(texte):
+    """compose.yaml lu sans PyYAML -> {service: [(source, cible)]}. Ne comprend que ce dont la pile se sert : « - source:cible[:options] »,
+    « volumes: [ a:b, c:d ] » sur une ligne, et la forme longue (source: / target:, sur plusieurs lignes ou entre accolades). Services attendus sous « services: »."""
+    out, service, ind_service, bloc, courant = {}, None, None, None, None
+    dans_services = False
+
+    def court(e):
+        m = _DEUX_POINTS.split(e.strip().strip("\"'"))
+        if len(m) >= 2 and m[0] and m[1]:
+            out[service].append((m[0], m[1]))
+
+    def cle(s):
+        k, _, v = s.partition(":")
+        v = v.strip().strip("\"'")
+        if k.strip() in ("source", "target") and v:
+            courant[k.strip()] = v
+            if "source" in courant and "target" in courant:
+                out[service].append((courant.pop("source"), courant.pop("target")))
+
+    for l in texte.splitlines():
+        l = re.sub(r"(^|\s)#.*$", "", l).rstrip()
+        s = l.strip()
+        if not s:
+            continue
+        ind = len(l) - len(l.lstrip())
+        if ind == 0:
+            dans_services, service, bloc = s.startswith("services:"), None, None
+            continue
+        if not dans_services:
+            continue
+        if ind_service is None:
+            ind_service = ind
+        if ind == ind_service:
+            service, bloc = (s[:-1].strip().strip("\"'"), None) if s.endswith(":") else (None, None)
+            if service is not None:
+                out[service] = []
+            continue
+        if service is None:
+            continue
+        if bloc is not None and ind <= bloc:
+            bloc = None
+        if bloc is None:
+            if s.startswith("volumes:"):
+                reste = s[len("volumes:"):].strip()
+                if reste.startswith("["):
+                    for e in reste.strip().strip("[]").split(","):
+                        court(e)
+                elif not reste:
+                    bloc, courant = ind, {}
+            continue
+        if s.startswith("- "):
+            courant = {}
+            e = s[2:].strip()
+            if e.startswith("{"):                         # forme longue sur une ligne : { type: bind, source: a, target: b, … }
+                for m in re.finditer(r"\b(source|target):\s*((?:\$\{[^}]*\}|[^,{}])+)", e):
+                    cle(m.group(0))
+            elif re.match(r"[a-z_]+:(\s|$)", e):
+                cle(e)
+            else:
+                court(e)
+        elif courant is not None:
+            cle(s)
+    return out
+
+
+def _volumes_compose(texte):
+    """-> {service: [(source, cible)]} : PyYAML s'il est installé (ancres et fusions comprises), sinon la lecture ligne à ligne."""
+    try:
+        import yaml
+    except ImportError:
+        return _volumes_texte(texte)
+    out = {}
+    for nom, s in ((yaml.safe_load(texte) or {}).get("services") or {}).items():
+        out[nom] = []
+        for v in (s or {}).get("volumes") or []:
+            if isinstance(v, str):
+                m = _DEUX_POINTS.split(v)
+                if len(m) >= 2 and m[0] and m[1]:
+                    out[nom].append((m[0], m[1]))
+            elif isinstance(v, dict) and v.get("source") and v.get("target"):
+                out[nom].append((str(v["source"]), str(v["target"])))
+    return out
+
+
+def montages_compose(services=None, racine=None):
+    """-> [(chemin dans le conteneur, chemin sur la station)], du plus long au plus court, pour les dossiers de la station montés dans
+    `services` (SERVICES_CHEMINS par défaut ; un nom ou une liste). Lu dans compose.yaml de `racine` (RACINE par défaut), ou dans les
+    fichiers de COMPOSE_FILE si .env en donne ; ${VAR} et ${VAR:-défaut} pris dans .env puis dans l'environnement. Volumes nommés et
+    variables inconnues ignorés. Fichier absent ou illisible : liste vide (les chemins sont alors rendus tels quels). Relu si un des
+    fichiers change."""
+    racine = (racine or RACINE).rstrip("/") or "/"
+    services = (services,) if isinstance(services, str) else tuple(services or SERVICES_CHEMINS)
+    variables = lire_env(os.path.join(racine, ".env"))
+    fichiers = [os.path.join(racine, f) for f in (variables.get("COMPOSE_FILE") or "compose.yaml").split(":") if f]
+    dates = []
+    for f in fichiers + [os.path.join(racine, ".env")]:
+        try:
+            st = os.stat(f)
+            dates.append((f, st.st_mtime_ns, st.st_size))
+        except OSError:
+            dates.append((f, None, None))
+    c = _CACHE_MONTAGES.get((racine, services))
+    if c and c[0] == dates:
+        return list(c[1])
+
+    def valeur(m):
+        v = variables.get(m.group(1)) or os.environ.get(m.group(1)) or m.group(2)
+        if v is None:
+            raise KeyError(m.group(1))
+        return v
+
+    table = {}
+    for f in fichiers:
+        try:
+            with open(f, encoding="utf-8") as h:
+                volumes = _volumes_compose(h.read())
+        except Exception:      # fichier absent, YAML fautif : pas de table, jamais d'arrêt du script appelant
+            continue
+        for nom in services:
+            for source, cible in volumes.get(nom) or []:
+                try:
+                    source = re.sub(r"\$\{(\w+)(?::?-([^}]*))?\}", valeur, source)
+                except KeyError:
+                    continue
+                if source.startswith("."):
+                    source = os.path.join(racine, source)
+                if not source.startswith("/") or not cible.startswith("/"):
+                    continue                              # volume nommé
+                table.setdefault(os.path.normpath(cible), os.path.normpath(source))
+    out = sorted(table.items(), key=lambda x: (-len(x[0]), x[0]))
+    _CACHE_MONTAGES[(racine, services)] = (dates, out)
+    return list(out)
+
+
+def _sous(p, racine):
+    return p == racine or p.startswith(racine.rstrip("/") + "/")
+
+
+def chemin_hote(p, services=None, racine=None, table=None):
+    """Chemin vu d'un conteneur -> chemin sur la station, d'après les montages de compose.yaml (montage le plus précis d'abord).
+    Un chemin qu'aucun montage ne couvre est rendu tel quel. `table` : [(conteneur, station)] à la place de celle de compose.yaml."""
+    if not p:
+        return p
+    for c, h in (montages_compose(services, racine) if table is None else table):
+        if _sous(p, c):
+            return h.rstrip("/") + p[len(c.rstrip("/")):] if c != "/" else h.rstrip("/") + p
+    return p
+
+
+def chemin_reel(p, dernier=True, table=None, arret=(), services=None, racine=None):
+    """Comme os.path.realpath, mais une cible de lien écrite avec le chemin d'un conteneur (Séries/<Série> -> /data/library/…, fichier
+    -> /mnt/debrid/…) est traduite par chemin_hote au lieu d'être déclarée morte : le résultat ne dépend plus d'un lien de compatibilité
+    posé sur la station. Une cible absolue qui existe telle quelle sur la station n'est pas traduite.
+    dernier=False : le dernier élément n'est pas suivi (pour lire soi-même le lien : islink, readlink).
+    arret : dossiers de la station sous lesquels RIEN n'est lu (montage AllDebrid qui ne répond plus) : le chemin est rendu dès qu'il
+    y entre. Ne lève jamais d'exception ; un chemin sans existence est rendu résolu aussi loin que possible."""
+    table = montages_compose(services, racine) if table is None else table
+    arret = tuple(a.rstrip("/") for a in arret if a)
+    reste = [x for x in os.path.abspath(p).split("/") if x]
+    cur, sauts = "/", 0
+    while reste:
+        x = reste.pop(0)
+        if x == ".":
+            continue
+        if x == "..":
+            cur = os.path.dirname(cur)
+            continue
+        suiv = os.path.join(cur, x)
+        if any(_sous(suiv, a) for a in arret) or (not reste and not dernier):
+            cur = suiv
+            break
+        try:
+            c = os.readlink(suiv)
+        except (OSError, ValueError):
+            cur = suiv                                    # ni lien ni lisible : on avance
+            continue
+        sauts += 1
+        if sauts > 40:                                    # boucle de liens
+            cur = suiv
+            break
+        if os.path.isabs(c):
+            if any(_sous(c, a) for a in arret) or not os.path.lexists(c):
+                c = chemin_hote(c, table=table)
+            cur = "/"
+        reste = [y for y in c.split("/") if y] + reste
+    return os.path.join(cur, *reste) if reste else cur
+
+
+def chemin_lisible(p, **options):
+    """Le chemin lui-même s'il se lit sur la station ; sinon le même fichier atteint en traduisant les liens écrits avec des chemins de
+    conteneur (chemin_reel, dernier élément non suivi). Pour les scripts qui ouvrent un fichier d'une série du Trident déplacée sur le
+    pool : rien ne change tant que le lien /data/library existe, et ils continuent de lire s'il disparaît."""
+    try:
+        if not p or os.path.lexists(p) or os.path.isdir(os.path.dirname(p)):
+            return p                                      # la station y arrive seule (le fichier, ou au moins son dossier)
+    except (OSError, ValueError):
+        return p
+    return chemin_reel(p, dernier=False, **options)
+
+
+
+# fiches-montage-absent-20261230. Un disque de contenu branché par un montage de liaison (vitrine : /srv/media/vitrine/<films|series>/<nom>)
+# qui manque laisse à sa place un dossier VIDE : les gardes d'unité « trident » et « pool » passent, et un script qui retire une fiche Kodi
+# « fichier introuvable » (kodi-biblio-file.py, kodi-nettoyage-cible.py) retirerait toutes les fiches du disque. montage_absent() dit si un
+# chemin est sous un montage ATTENDU qui n'est pas là (non monté, ou monté vide) : ces scripts tiennent alors le fichier pour PRÉSENT.
+# Montages attendus : ceux du registre des disques (config/disques.json : disques de la station de rôle bibliotheque-perso ou pool, leurs
+# liaisons de vitrine, les pools et leurs branches), avec repli sur les montages connus (Trident, pool) et sur chaque dossier posé sous la
+# vitrine. Lecture seule : /proc/self/mountinfo, le registre, une liste du dossier ; rien n'est monté, rien n'est écrit.
+MONTAGES_CONNUS = ("/srv/media/trident", "/srv/media/library")
+VITRINE = os.environ.get("MEDIA_VITRINE", "/srv/media/vitrine")
+VITRINE_GENRES = ("films", "series")
+MOUNTINFO = os.environ.get("MEDIA_MOUNTINFO", "/proc/self/mountinfo")
+
+
+def _registre_disques():
+    f = os.environ.get("MEDIA_DISQUES", os.path.join(RACINE, "config", "disques.json"))
+    try:
+        with open(f, encoding="utf-8") as h:
+            r = json.load(h)
+        return r if isinstance(r, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def points_montes(mountinfo=None):
+    """-> ensemble des points de montage vus dans /proc/self/mountinfo (champ 5, « \\040 » = espace). Illisible : None (on ne sait pas)."""
+    out = set()
+    try:
+        with open(mountinfo or MOUNTINFO, encoding="utf-8", errors="replace") as h:
+            for l in h:
+                c = l.split()
+                if len(c) > 4:
+                    out.add(re.sub(r"\\(\d{3})", lambda m: chr(int(m.group(1), 8)), c[4]).rstrip("/") or "/")
+    except OSError:
+        return None
+    return out
+
+
+def points_vitrine(vitrine=None):
+    """-> [(genre, alias, point)] : chaque dossier posé sous la vitrine (<vitrine>/films/<alias>, <vitrine>/series/<alias>), trié.
+    SEULE source des disques de la vitrine pour montages_attendus et correspondances_vitrine. Vitrine absente : liste vide."""
+    v = vitrine or VITRINE
+    out = []
+    for g in VITRINE_GENRES:
+        try:
+            noms = sorted(os.listdir(os.path.join(v, g)))
+        except OSError:
+            continue
+        out += [(g, n, os.path.join(v, g, n)) for n in noms if not n.startswith(".")]
+    return out
+
+
+def montages_attendus(registre=None, vitrine=None):
+    """-> [{"montage": point, "requis": [points qui doivent tous être montés]}], du plus long au plus court. Un pool requiert aussi ses
+    branches (D3 : un pool à moitié n'est pas un pool). Registre absent ou illisible : seulement les montages connus et la vitrine."""
+    r = _registre_disques() if registre is None else (registre or {})
+    out = {}
+    def ajouter(m, requis=()):
+        if isinstance(m, str) and m.startswith("/"):
+            m = os.path.normpath(m)
+            out.setdefault(m, set()).update([m] + [os.path.normpath(x) for x in requis if isinstance(x, str) and x.startswith("/")])
+    disques = [d for d in (r.get("disques") or []) if isinstance(d, dict) and d.get("lieu", "station") == "station"]
+    par_id = {d.get("id"): d for d in disques}
+    for d in disques:
+        if d.get("role") in ("bibliotheque-perso", "pool"):
+            ajouter(d.get("montage"))
+            for v in d.get("vitrine") or []:
+                if isinstance(v, dict):
+                    ajouter(v.get("point"), [d.get("montage")] if d.get("montage") else [])
+    for p in r.get("pools") or []:
+        if isinstance(p, dict):
+            ajouter(p.get("montage"), [(par_id.get(b) or {}).get("montage") for b in p.get("branches") or []])
+    for m in MONTAGES_CONNUS:
+        ajouter(m)
+    for _, _, point in points_vitrine(vitrine):
+        ajouter(point)
+    return [{"montage": m, "requis": sorted(q)} for m, q in sorted(out.items(), key=lambda x: (-len(x[0]), x[0]))]
+
+
+def _montage_absent_direct(p, attendus, montes):
+    """montage_absent pour UN chemin écrit, sans suivre de lien. `montes` : ensemble des points montés, ou une fonction qui le rend
+    (lue au plus une fois, et seulement si le chemin est sous un montage attendu)."""
+    for a in attendus:
+        if _sous(p, a["montage"]):
+            m = montes() if callable(montes) else montes
+            if m is None or any(q not in m for q in a["requis"]):
+                return a["montage"]
+            try:
+                if not os.listdir(a["montage"]):
+                    return a["montage"]
+            except OSError:
+                return a["montage"]
+            return None
+    return None
+
+
+# fiches-montage-absent-20261230 (relecture). Une série rangée sous library/tv par un LIEN vers un disque de la vitrine absent était encore
+# dite disparue : seul le chemin écrit était regardé. chemins_suivis() rend le chemin écrit ET chaque cible rencontrée en suivant les liens
+# composant par composant (os.readlink, dossier parent en lien, lien vers un lien, cible écrite avec un chemin de conteneur traduite par
+# chemin_hote à chaque étape) ; realpath ne suffit pas : il s'arrête sur une cible absente. Boucle, profondeur dépassée, lien illisible ou
+# erreur d'accès : « doute » (le fichier sera tenu pour présent : on ne retire jamais dans le doute).
+PROFONDEUR_LIENS = 40
+DOUTE_LIENS = "doute : lien illisible, boucle de liens ou accès refusé"
+
+
+def chemins_suivis(chemin, table=None, profondeur=PROFONDEUR_LIENS):
+    """-> (chemins, doute). chemins : le chemin écrit, puis pour chaque lien rencontré le chemin complet obtenu (cible écrite, et sa
+    traduction conteneur -> station si elle diffère). doute : True si la résolution n'a pas pu aller au bout pour une autre raison
+    qu'un élément qui n'existe pas (boucle, plus de `profondeur` liens, lien illisible, accès refusé, erreur d'entrée-sortie).
+    Lecture seule : readlink et lexists, rien d'autre."""
+    table = montages_compose() if table is None else table
+    depart = os.path.abspath(str(chemin))
+    vus = [os.path.normpath(depart)]
+
+    def noter(*parties):
+        q = os.path.normpath(os.path.join(*parties))
+        if q not in vus:
+            vus.append(q)
+
+    reste = [x for x in depart.split("/") if x]
+    cur, sauts = "/", 0
+    while reste:
+        x = reste.pop(0)
+        if x == ".":
+            continue
+        if x == "..":
+            cur = os.path.dirname(cur)
+            continue
+        suiv = os.path.join(cur, x)
+        try:
+            c = os.readlink(suiv)
+        except OSError as e:
+            if e.errno == errno.EINVAL:                   # pas un lien : on avance
+                cur = suiv
+                continue
+            if e.errno in (errno.ENOENT, errno.ENOTDIR):  # n'existe pas : aucun lien plus loin, le chemin est complet
+                noter(suiv, *reste)
+                return vus, False
+            noter(suiv, *reste)
+            return vus, True                              # accès refusé, entrée-sortie, nom trop long… : doute
+        except ValueError:
+            return vus, True
+        sauts += 1
+        if sauts > profondeur:                            # boucle de liens (ou chaîne anormalement longue)
+            return vus, True
+        if os.path.isabs(c):
+            h = chemin_hote(c, table=table)
+            noter(c, *reste)
+            if h != c:
+                noter(h, *reste)
+            c = h if h != c and not os.path.lexists(c) else c   # comme chemin_reel : la cible telle quelle si elle existe
+            cur = "/"
+        else:
+            noter(cur, c, *reste)
+        reste = [y for y in c.split("/") if y] + reste
+    noter(cur)
+    return vus, False
+
+
+_PASSAGE = []          # pile des passages en cours : {"attendus", "montes", "table"} figés une fois par passage
+
+
+class passage_montages:
+    """with lc.passage_montages(): … — registre, vitrine, table compose.yaml et /proc/self/mountinfo lus UNE fois pour toute la passe
+    (inventaire de milliers de fiches). Avant chaque retrait effectif, l'appelant revérifie avec montage_absent(…, frais=True)."""
+    def __enter__(self):
+        _PASSAGE.append({"attendus": montages_attendus(), "montes": points_montes(), "table": montages_compose()})
+        return self
+
+    def __exit__(self, *exc):
+        _PASSAGE.pop()
+        return False
+
+
+def montage_absent(chemin, attendus=None, montes=None, suivre=True, table=None, frais=False):
+    """-> le point de montage attendu qui couvre `chemin` s'il manque (lui ou un de ses requis non monté, ou monté mais vide ou
+    illisible) ; None si le chemin n'est sous aucun montage attendu, ou si son montage est là. Table des montages illisible : on ne sait
+    pas, le montage est dit absent (doute = garder la fiche).
+    suivre (défaut) : le chemin écrit ET chaque cible de lien rencontrée (chemins_suivis) sont regardés ; l'un d'eux sous un montage
+    absent suffit. Boucle, lien illisible, accès refusé : DOUTE_LIENS (vrai : la fiche est gardée).
+    frais : ignorer le passage en cours (passage_montages) et tout relire, mountinfo compris : à faire juste avant un retrait effectif."""
+    if not chemin:
+        return None
+    p = os.path.normpath(str(chemin))
+    pas = _PASSAGE[-1] if _PASSAGE and not frais else None
+    if attendus is None:
+        attendus = pas["attendus"] if pas else montages_attendus()
+    if montes is None:
+        if pas:
+            montes = pas["montes"]
+        else:
+            lu = []
+            def montes():                                 # lue au plus une fois, et seulement si un chemin est sous un montage attendu
+                if not lu:
+                    lu.append(points_montes())
+                return lu[0]
+    if not suivre:
+        return _montage_absent_direct(p, attendus, montes)
+    if table is None and pas:
+        table = pas["table"]
+    try:
+        vus, doute = chemins_suivis(p, table=table)
+    except Exception:                                     # jamais d'arrêt de l'appelant ; ne sachant pas, on garde
+        return DOUTE_LIENS
+    for q in vus:
+        a = _montage_absent_direct(q, attendus, montes)
+        if a:
+            return a
+    return DOUTE_LIENS if doute else None
+
+# kodi-partage-disques-20261230. Les disques de la vitrine sont vus par Radarr et Sonarr à travers UN volume (/srv/media/vitrine) et par
+# Kodi à travers le partage Samba « disques » (smb://<station>/disques/<films|series>/<alias>/). kodi-biblio-file.py et
+# kodi-nettoyage-cible.py apprennent ces correspondances ICI, d'un seul endroit : la liste des disques vient de la vitrine (points_vitrine,
+# la même que celle des montages attendus) ; le chemin de conteneur vient des volumes de compose.yaml (radarr pour les films, sonarr pour
+# les séries) ; le chemin smb:// vient des volumes du service samba et de config/samba/config.yml, comme dans disques-evenements.py.
+# Rien n'est inventé : un chemin qu'aucun volume ou partage ne couvre reste None. Vitrine absente (cas d'aujourd'hui) : liste vide,
+# les scripts gardent exactement leurs tables d'avant. Lecture seule.
+SERVICE_VITRINE = {"films": "radarr", "series": "sonarr"}
+
+
+def samba_config(racine=None):
+    return os.environ.get("MEDIA_SAMBA_CONFIG") or os.path.join((racine or RACINE).rstrip("/") or "/", "config", "samba", "config.yml")
+
+
+def partages_samba(fichier=None, racine=None):
+    """config/samba/config.yml -> [(nom du partage, chemin dans le conteneur samba)]. Fichier absent, illisible, ou PyYAML absent :
+    liste vide (aucun chemin smb:// n'est alors produit)."""
+    try:
+        import yaml
+        with open(fichier or samba_config(racine), encoding="utf-8") as h:
+            c = yaml.safe_load(h) or {}
+        return [(str(x["name"]), os.path.normpath(str(x["path"]))) for x in c.get("share") or []
+                if isinstance(x, dict) and x.get("name") and x.get("path")]
+    except Exception:
+        return []
+
+
+def chemin_conteneur(hote, service, racine=None, table=None):
+    """Chemin de la station -> chemin vu dans le conteneur `service` (volume de compose.yaml dont la source est la plus précise),
+    ou None si aucun volume ne le couvre. Inverse de chemin_hote. `table` : [(conteneur, station)] à la place de compose.yaml."""
+    if not hote:
+        return None
+    p = os.path.normpath(str(hote))
+    best = None
+    for c, h in (montages_compose(service, racine) if table is None else table):
+        if _sous(p, h) and (best is None or len(h) > len(best[1])):
+            best = (c, h)
+    if not best:
+        return None
+    c, h = best
+    return os.path.normpath(c.rstrip("/") + p[len(h.rstrip("/")):]) if h != "/" else os.path.normpath(c.rstrip("/") + p)
+
+
+def chemin_smb(hote, station=None, racine=None, partages=None, table=None):
+    """Chemin de la station -> smb://<station>/<partage>/<reste>/ d'après les volumes du service samba (compose.yaml) et les partages de
+    config/samba/config.yml (même règle que disques-evenements.chemin_kodi). None si aucun volume ou aucun partage ne le couvre, ou
+    si le chemin est la racine même d'un partage."""
+    c = chemin_conteneur(hote, "samba", racine, table)
+    if not c:
+        return None
+    station = station or os.environ.get("KIT_STATION_IP", "10.0.0.10")
+    for nom, chemin in sorted(partages_samba(racine=racine) if partages is None else partages, key=lambda x: -len(x[1])):
+        if _sous(c, chemin):
+            reste = c[len(chemin.rstrip("/")):].strip("/")
+            return "smb://%s/%s/%s/" % (station, nom, reste) if reste else None
+    return None
+
+
+def correspondances_vitrine(station=None, vitrine=None, racine=None):
+    """-> [{"genre": "films"|"series", "alias", "hote": point de la vitrine + "/", "conteneur": chemin vu par radarr (films) ou sonarr
+    (séries) + "/" ou None, "kodi": smb://…/ ou None}], un par dossier de la vitrine (points_vitrine). Vitrine absente : []."""
+    out = []
+    partages = None
+    for g, alias, point in points_vitrine(vitrine):
+        if partages is None:
+            partages = partages_samba(racine=racine)
+        c = chemin_conteneur(point, SERVICE_VITRINE[g], racine)
+        out.append({"genre": g, "alias": alias, "hote": point.rstrip("/") + "/", "conteneur": c.rstrip("/") + "/" if c else None,
+                    "kodi": chemin_smb(point, station, racine, partages)})
+    return out
 
 
 def _principal(args):

@@ -49,8 +49,8 @@ def http(base, cle, chemin, methode="GET", entete="X-API-KEY", delai=900):
         b = f.read()
     return json.loads(b) if b.strip() else None
 
-def hote(p):
-    return p.replace("/data/trident/films", "/srv/media/trident/Films").replace("/data/trident/series", "/srv/media/trident/Séries").replace("/data/library", "/srv/media/library")
+def hote(p):   # chemins-conteneur-hote-20261229 : chemin_lisible = lisible aussi sans le lien /data/library de la station (série du Trident déplacée)
+    return lc.chemin_lisible(p.replace("/data/trident/films", "/srv/media/trident/Films").replace("/data/trident/series", "/srv/media/trident/Séries").replace("/data/library", "/srv/media/library"))
 
 def fin_srt():
     sp = importlib.util.spec_from_file_location("integ", PILE + "/scripts/integrite-biblio.py")

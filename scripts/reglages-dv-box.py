@@ -83,9 +83,10 @@ def date_archive(chemin):
 
 
 def nom_build(version):
-    """« 21.3-Omega_avdvplus_R10_20260905215525 » -> « avdvplus R10 » ; officiel, p3i, cpm reconnus ; sinon la version brute."""
+    """« 21.3-Omega_avdvplus_R10_20260905215525 » -> « avdvplus R10 » ; officiel, p3i, cpm, Eclipse reconnus ; sinon la version brute."""
     v = version or ""
-    for motif, nom in ((r"avdvplus_R(\d+)", "avdvplus R%s"), (r"\.A(\d+)(?:-HEVC)?\b", "cpm A%s"), (r"(?i)p3i|pannal", "p3i (pannal)")):
+    for motif, nom in ((r"avdvplus_R(\d+)", "avdvplus R%s"), (r"\.A(\d+)(?:-HEVC)?\b", "cpm A%s"), (r"(?i)p3i|pannal", "p3i (pannal)"),
+                       (r"^(\d+(?:\.\d+){1,2})_\d{14}$", "Eclipse %s")):
         m = re.search(motif, v)
         if m:
             return nom % m.group(1) if "%s" in nom else nom
@@ -108,7 +109,9 @@ def conseils_build(build, prevu="avdvplus R10"):
     elif b.startswith("CoreELEC officiel"):
         c.append("Build officielle : pas d'ajout CM v4.0 ni de dovi5.ko d'avdvplus ; la lecture de la FEL est à revérifier à l'écran (E1).")
     elif b.startswith("p3i"):
-        c.append("Build p3i : FEL à revérifier (tickets FEL n° 159 et n° 154 ouverts au 13/12) ; dovi5.ko repris d'avdvplus.")
+        c.append("Build p3i : FEL à revérifier (n° 159 corrigé en T5a ; éclair magenta n° 154 corrigé après T5a) ; dovi5.ko repris d'avdvplus.")
+    elif b.startswith("Eclipse"):
+        c.append("Build Eclipse (p3i T5a, noyau corrigé par Skolven) : mêmes réglages Dolby Vision que p3i ; FEL à revérifier à l'écran (E1).")
     elif b.startswith("cpm"):
         c.append("Build cpm : base plus ancienne et non maintenue (A15 limitée au HEVC) ; revenir en avdvplus R10 est conseillé.")
     c.append("Ni player-led (DV-LL) ni injection VSVDB sur la LG C4 (K-16).")

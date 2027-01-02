@@ -82,11 +82,11 @@ function vide(x,petit){const t=x.serie&&x.serie!==x.titre?x.serie:x.titre;
   return `<span class="ar-vide-img" style="--h:${teinte(t)}">${petit?IC("film"):`<b>${esc(t)}</b>`}</span>`}
 function tuile(x){
   const p=x.etat_txt?`<span class="ar-pastille or">${esc(x.etat_txt)}</span>`:(x.bientot_fini&&x.jours!=null?`<span class="ar-pastille">Plus que ${x.jours} jour${x.jours>1?"s":""}</span>`:"");
-  return `<button type="button" class="ar-t" data-ar="${esc(x.id)}" aria-label="${esc((x.serie?x.serie+" : ":"")+x.titre)}"><div class="ar-img">${vide(x)}${x.image?`<img src="${esc(x.image)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`:""}${p}</div>
+  return `<button type="button" class="ar-t" data-ar="${esc(x.id)}" aria-label="${esc((x.serie?x.serie+" : ":"")+x.titre)}"><div class="ar-img">${vide(x)}${x.image?`<img src="${esc(x.image)}" alt="" loading="lazy" decoding="async" data-ar-err>`:""}${p}</div>
     <b>${esc(x.serie&&x.serie!==x.titre?x.serie+" · "+x.titre:x.titre)}</b><small>${esc([x.duree,x.langues].filter(Boolean).join(" · "))}</small></button>`;
 }
 function ligne(x,detail){
-  return `<div class="ar-ligne"><div class="ar-mini">${vide(x,1)}${x.image?`<img src="${esc(x.image)}" alt="" loading="lazy" onerror="this.remove()">`:""}</div><div class="ar-txt"><b>${esc(x.serie&&x.serie!==x.titre?x.serie+" · "+x.titre:x.titre)}</b>${detail}</div></div>`;
+  return `<div class="ar-ligne"><div class="ar-mini">${vide(x,1)}${x.image?`<img src="${esc(x.image)}" alt="" loading="lazy" data-ar-err>`:""}</div><div class="ar-txt"><b>${esc(x.serie&&x.serie!==x.titre?x.serie+" · "+x.titre:x.titre)}</b>${detail}</div></div>`;
 }
 /* pwa-suite-20261224 (vitrine) : sur l'accueil, UNE rangée (« Pour toi » ARTE, à défaut le premier rayon non vide) et « Tout voir » ;
    onglets, « À choisir », file, médiathèque ARTE et « Introuvables » sont dans la rubrique (feuille du bas). */
@@ -127,7 +127,7 @@ function fiche(id){
   const x=trouver(id);if(!x||!window.designFeuille)return;
   const dl=window.designFeuille("ar-fiche",x.serie&&x.serie!==x.titre?x.serie:x.titre);const c=dl.querySelector(".d-feuille-c");
   const pris=["en-file","en-cours","attente","telecharge","choix"].includes(x.etat);
-  c.innerHTML=`<div class="ar-grande">${vide(x)}${x.image?`<img src="${esc(x.image)}" alt="" onerror="this.remove()">`:""}</div>
+  c.innerHTML=`<div class="ar-grande">${vide(x)}${x.image?`<img src="${esc(x.image)}" alt="" data-ar-err>`:""}</div>
     ${x.serie&&x.serie!==x.titre?`<p class="ar-meta"><b>${esc(x.titre)}</b></p>`:""}
     <p class="ar-meta">${esc([x.duree,x.annee,x.langues].filter(Boolean).join(" · "))}</p>
     ${x.etat_txt?`<p class="ar-etat">${esc(x.etat_txt)}</p>`:""}
@@ -148,6 +148,8 @@ async function demander(corps,b){
   clearTimeout(T);T=setTimeout(charger,2500);
   return d;
 }
+/* revue de code (13) : la CSP refuse les gestionnaires on*= en ligne : image ARTE illisible retirée par un écouteur (l'erreur ne remonte pas : phase de capture) */
+document.addEventListener("error",ev=>{const t=ev.target;if(t&&t.tagName==="IMG"&&t.hasAttribute("data-ar-err"))t.remove()},true);
 document.addEventListener("click",ev=>{
   if(ev.target.closest("[data-ar-tout]")){rubrique();return}
   const o=ev.target.closest("[data-ar-rayon]");if(o){RAYON=o.dataset.arRayon;try{localStorage.setItem("arte-rayon",RAYON)}catch(e){}const f=document.getElementById("ar-rubrique");if(f)rendre(f.querySelector(".d-feuille-c"));return}

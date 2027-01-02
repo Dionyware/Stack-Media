@@ -135,7 +135,9 @@ def provenance(fichier, hote):
     if fichier.startswith("/var/media") or fichier.startswith("/storage"):
         return "U"
     if hote:
-        if hote.startswith("/srv/media/trident/") and not os.path.islink(hote):
+        trident = hote.startswith("/srv/media/trident/")
+        hote = lc.chemin_lisible(hote)      # chemins-conteneur-hote-20261229 : série du Trident déplacée sur le pool, lue aussi sans le lien /data/library de la station
+        if trident and not os.path.islink(hote):
             return "H"
         try:
             return "A" if os.path.islink(hote) and os.readlink(hote).startswith("/mnt/debrid/") else "H"
